@@ -1,0 +1,105 @@
+:root {
+  color-scheme: light dark;
+  --plane: light-dark(#f9f9f9, #0b0b0b);
+  --surface: light-dark(#fff, #191919);
+  --ink: light-dark(#191919, #efefef);
+  --ink-2: light-dark(#666, #9c9c9c);
+  --grid: light-dark(#e7e7e7, #303030);
+  --axis: light-dark(#c2c2c2, #474747);
+  --series: light-dark(#257de0, #338ced);
+  --bad: #dc3c3d;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body { display: flex; flex-direction: column; background: var(--plane); color: var(--ink);
+  font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+button, input, select { font: inherit; color: inherit; background: var(--surface);
+  border: 1px solid var(--axis); border-radius: 5px; padding: 3px 8px; min-width: 0; }
+button { cursor: pointer; }
+button:hover:not(:disabled) { background: var(--grid); }
+button:disabled { opacity: .4; cursor: default; }
+:focus-visible { outline: 2px solid var(--series); outline-offset: 1px; }
+
+header { display: flex; align-items: center; gap: 8px; padding: 8px 12px;
+  background: var(--surface); border-bottom: 1px solid var(--grid); }
+.grow { flex: 1; }
+#status { color: var(--ink-2); }
+#status.bad { color: var(--bad); }
+main { flex: 1; display: flex; min-height: 0; }
+
+#palette { width: 168px; padding: 4px 10px 12px; overflow-y: auto; background: var(--surface);
+  border-right: 1px solid var(--grid); }
+#palette h2 { margin: 12px 0 4px; font-size: 12px; font-weight: 500; color: var(--ink-2); }
+#palette button { display: block; width: 100%; text-align: left; border-color: transparent; padding: 4px 6px; }
+
+#canvas { position: relative; flex: 1; overflow: hidden; touch-action: none; cursor: grab; min-width: 0; }
+#canvas.panning { cursor: grabbing; }
+#wires { position: absolute; inset: 0; width: 100%; height: 100%; }
+#nodes { position: absolute; transform-origin: 0 0; }
+#empty { position: absolute; inset: 40% 0 auto; text-align: center; color: var(--ink-2); pointer-events: none; }
+.wire { fill: none; stroke: var(--ink-2); stroke-width: 2; pointer-events: none; }
+.wire-hit { fill: none; stroke: transparent; stroke-width: 16; cursor: pointer; }
+.wire-hit:hover + .wire { stroke: var(--bad); }
+
+.node { position: absolute; width: 220px; background: var(--surface); border: 1px solid var(--axis);
+  border-radius: 8px; cursor: default; }
+.node.selected { border-color: var(--series); box-shadow: 0 0 0 1px var(--series); }
+.node .head { display: flex; align-items: center; gap: 4px; padding: 6px 8px 2px; cursor: move; }
+.node .name { flex: 1; border-color: transparent; background: none; font-weight: 600; padding: 1px 4px; }
+.node .name:hover { border-color: var(--grid); }
+.node .kind { padding: 0 13px 4px; color: var(--ink-2); font-size: 12px; cursor: move; }
+.node .remove { border: 0; background: none; color: var(--ink-2); padding: 0 6px; font-size: 16px; }
+.param { display: grid; grid-template-columns: 1fr 104px; align-items: center; gap: 6px; padding: 2px 12px; }
+.param.wide { grid-template-columns: 1fr; }
+.param span { color: var(--ink-2); }
+.param input, .param select { width: 100%; padding: 2px 6px; }
+.port-row { position: relative; padding: 2px 14px; min-height: 24px; color: var(--ink-2); }
+.port { position: absolute; width: 28px; height: 28px; top: -1px; padding: 0; border: 0;
+  background: none !important; cursor: crosshair; touch-action: none; }
+.port::after { content: ""; position: absolute; inset: 8px; border-radius: 50%;
+  background: var(--surface); border: 2px solid var(--ink-2); }
+.port:hover::after, .port.target::after { background: var(--series); border-color: var(--series); }
+.port.in { left: -15px; }
+.port.out { right: -15px; top: 8px; }
+.result { padding: 4px 12px 10px; min-height: 84px; }
+.result svg { display: block; width: 100%; height: 52px; }
+.result .mean { display: flex; justify-content: space-between; color: var(--ink-2); }
+.result .mean b { color: var(--ink); }
+.error { color: var(--bad); }
+.stale { opacity: .5; }
+
+#inspector { width: 380px; padding: 14px 16px; overflow-y: auto; background: var(--surface);
+  border-left: 1px solid var(--grid); }
+#inspector h1 { margin: 0; font-size: 17px; overflow-wrap: anywhere; }
+#inspector p { margin: 4px 0 12px; color: var(--ink-2); }
+#inspector h2 { font-size: 13px; margin: 18px 0 6px; }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 12px 0; }
+.stats span { display: block; color: var(--ink-2); }
+.stats b { font-size: 20px; font-weight: 600; }
+.modes { display: flex; gap: 4px; margin-bottom: 6px; }
+.modes button[aria-pressed=true] { border-color: var(--series); box-shadow: inset 0 0 0 1px var(--series); }
+.chart { width: 100%; height: 220px; display: block; }
+.chart text { fill: var(--ink-2); font-size: 11px; font-variant-numeric: tabular-nums; }
+.gridline { stroke: var(--grid); } .axis { stroke: var(--axis); }
+.bar { fill: var(--series); } .bar.hot { opacity: .7; }
+.area { fill: var(--series); opacity: .1; }
+.line { fill: none; stroke: var(--series); stroke-width: 2; stroke-linejoin: round; }
+.dot { fill: var(--series); opacity: .55; } .dot.hot { opacity: 1; stroke: var(--ink); }
+.chart.tall { height: 300px; } .stats.two { grid-template-columns: repeat(2, 1fr); }
+.cross { stroke: var(--ink-2); }
+.ask { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; } .ask input { width: 90px; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { text-align: right; padding: 3px 4px; border-bottom: 1px solid var(--grid); font-weight: 400; }
+th { color: var(--ink-2); }
+.scroll { max-height: 260px; overflow-y: auto; }
+summary { cursor: pointer; margin-top: 16px; }
+#tip { position: fixed; z-index: 10; pointer-events: none; background: var(--surface); color: var(--ink-2);
+  border: 1px solid var(--axis); border-radius: 6px; padding: 5px 9px; }
+#tip b { display: block; color: var(--ink); font-size: 14px; }
+dialog { background: var(--surface); color: var(--ink); border: 1px solid var(--axis); border-radius: 10px;
+  width: min(720px, 90vw); }
+dialog h2 { margin: 0 0 10px; font-size: 16px; }
+dialog pre { overflow: auto; max-height: 60vh; padding: 12px; background: var(--plane); border-radius: 6px; }
+dialog form { display: flex; justify-content: flex-end; gap: 8px; }
+@media (max-width: 1000px) { #inspector { width: 290px; } #palette { width: 140px; } }

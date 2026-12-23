@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>distgraph</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<header>
+  <strong id="file">distgraph</strong>
+  <span id="status" role="status"></span>
+  <span class="grow"></span>
+  <button id="undo" title="Ctrl+Z">Annuler</button>
+  <button id="redo" title="Ctrl+Maj+Z">Rétablir</button>
+  <button id="fit">Tout voir</button>
+  <button id="python">Code Python</button>
+</header>
+<main>
+  <nav id="palette" aria-label="Blocs"></nav>
+  <div id="canvas" tabindex="-1">
+    <svg id="wires"><g id="wire-layer"></g></svg>
+    <div id="nodes"></div>
+    <p id="empty" hidden>Clique sur un bloc à gauche pour commencer, puis relie les ronds entre eux.</p>
+  </div>
+  <aside id="inspector" aria-label="Détail du bloc"></aside>
+</main>
+<dialog id="code">
+  <h2>Le même calcul en Python</h2>
+  <pre></pre>
+  <form method="dialog"><button type="button" id="copy">Copier</button><button>Fermer</button></form>
+</dialog>
+<div id="tip" hidden></div>
+<script src="app.js" type="module"></script>
+</html>
