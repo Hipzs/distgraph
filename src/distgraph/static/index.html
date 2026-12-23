@@ -19,7 +19,8 @@
   <div id="canvas" tabindex="-1">
     <svg id="wires"><g id="wire-layer"></g></svg>
     <div id="nodes"></div>
-    <p id="empty" hidden>Clique sur un bloc à gauche pour commencer, puis relie les ronds entre eux.</p>
+    <p id="legend"><span class="t-real"><i></i>réel</span><span class="t-complex"><i></i>complexe</span><span><i class="thick"></i>fil épais : vecteur</span></p>
+    <p id="empty" hidden>Clique sur un bloc à gauche pour commencer, puis tire un fil d'une sortie vers une entrée.</p>
   </div>
   <aside id="inspector" aria-label="Détail du bloc"></aside>
 </main>
@@ -27,6 +28,15 @@
   <h2>Le même calcul en Python</h2>
   <pre></pre>
   <form method="dialog"><button type="button" id="copy">Copier</button><button>Fermer</button></form>
+</dialog>
+<dialog id="matrix">
+  <h2>Matrice de covariance</h2>
+  <p id="matrix-info"></p>
+  <label id="matrix-size">Taille <input type="number" min="1" max="12" step="1"></label>
+  <div class="grid"></div>
+  <p class="error" role="alert"></p>
+  <form method="dialog"><label class="file">Importer un CSV ou un .npy<input type="file" accept=".csv,.txt,.tsv,.npy"></label>
+    <button type="button" id="matrix-hand" hidden>Saisir à la main</button><span class="grow"></span><button>Fermer</button></form>
 </dialog>
 <div id="tip" hidden></div>
 <script src="app.js" type="module"></script>

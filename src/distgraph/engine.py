@@ -9,13 +9,17 @@ Le calcul exact est tenté d'abord ; si aucune méthode ne s'applique
 """
 from __future__ import annotations
 
+import operator
 from functools import reduce
 
 import numpy as np
 from scipy import stats
 from scipy.special import bdtr
 
-from .laws import ComplexNormal, ComplexSamples, Continuous, Discrete, Law, Samples
+from .formulas import describe
+from .laws import (ComplexNormal, ComplexSamples, Continuous, Discrete, Law, Samples, VectorNormal,
+                   VectorSamples)
+from .matrices import check_covariance
 
 DEFAULT_SAMPLES = 200_000
 MAX_PAIRS = 4_000_000     # taille d'une combinaison discrète
@@ -23,19 +27,32 @@ MAX_SUPPORT = 50_000
 MAX_CASES = 20_000        # cas énumérés pour les tirages partagés
 MAX_CDF_COST = 300
 MAX_DRAWS = 200_000_000   # tirages élémentaires d'une simulation
+MAX_STORED = 25_000_000   # valeurs gardées en mémoire par une simulation
 
 
 class NotExact(Exception):
     """Pas de calcul exact disponible : passer à la simulation."""
 
 
+class OutOfRange(IndexError, ValueError):
+    pass
+
+
 class RV:
-    __slots__ = ("op", "inputs", "params", "is_complex", "_law")
+    """Variable aléatoire scalaire (`dim` vaut None) ou vectorielle (`dim` composantes).
+
+    Les opérations s'appliquent composante par composante ; un scalaire combiné à
+    un vecteur est le même tirage pour toutes les composantes.
+    """
+
+    __slots__ = ("op", "inputs", "params", "is_complex", "dim", "_law")
+    __array_ufunc__ = None      # laisse numpy céder la main à nos opérateurs
 
     def __init__(self, op, inputs=(), **params):
         self.op, self.params, self._law = op, params, None
         self.inputs = tuple(as_rv(i) for i in inputs)
         self.is_complex = _complexity(op, self.inputs, params)
+        self.dim = _dimension(op, self.inputs, params)
 
     # --- composition -----------------------------------------------------
     def __add__(self, o): return RV("add", (self, o))
@@ -83,16 +100,32 @@ class RV:
     def repeat(self, n, agg="sum", k=1):
         """Agrège n nouveaux tirages indépendants : sum, mean, max, min,
         kth_largest, kth_smallest, sum_top, sum_bottom."""
-        n, k = int(n), int(k)
-        if agg not in AGGREGATES:
-            raise ValueError(f"Agrégat inconnu : {agg}. Choix : {', '.join(AGGREGATES)}")
+        n = int(n)
         if n < 1:
             raise ValueError("Il faut au moins 1 tirage.")
-        if agg in ("max", "min"):
-            agg, k = {"max": "kth_largest", "min": "kth_smallest"}[agg], 1
-        if agg not in ("sum", "mean") and not 1 <= k <= n:
-            raise ValueError(f"Le rang k doit être entre 1 et {n}.")
+        agg, k = _aggregate_args(agg, k, n)
         return RV("repeat", (self,), n=n, agg=agg, k=k)
+
+    # --- vecteurs --------------------------------------------------------
+    def __len__(self):
+        if self.dim is None:
+            raise TypeError("Cette variable est un nombre, pas un vecteur.")
+        return self.dim
+
+    def __getitem__(self, i):
+        """Composante i, numérotée à partir de 0."""
+        n = len(self)
+        i = operator.index(i)
+        if not -n <= i < n:
+            raise OutOfRange(f"Le vecteur n'a que {n} composantes.")
+        return _component(self, i % n, {})
+
+    def reduce(self, agg="sum", k=1):
+        """Résume les composantes du vecteur ; mêmes agrégats que repeat."""
+        if self.dim is None:
+            raise ValueError("Il faut un vecteur en entrée.")
+        agg, k = _aggregate_args(agg, k, self.dim)
+        return RV("reduce", (self,), agg=agg, k=k)
 
     # --- résultats -------------------------------------------------------
     def law(self) -> Law:
@@ -107,6 +140,14 @@ class RV:
     def exact(self): return self.law().exact
     def mean(self): return self.law().mean
     def std(self): return self.law().std
+    def formula(self):
+        """Formule analytique (lignes LaTeX), ou None si le résultat est simulé."""
+        solver = ExactSolver()
+        try:
+            return describe(self, solver)
+        except NotExact:
+            return None
+
     def cdf(self, x): return self.law().cdf(x)
     def quantile(self, p): return self.law().quantile(p)
 
@@ -118,10 +159,45 @@ class RV:
         return f"<RV {self.op}>"
 
 
+def _aggregate_args(agg, k, n):
+    if agg not in AGGREGATES:
+        raise ValueError(f"Agrégat inconnu : {agg}. Choix : {', '.join(AGGREGATES)}")
+    if agg in ("max", "min"):
+        return {"max": "kth_largest", "min": "kth_smallest"}[agg], 1
+    k = int(k)
+    if agg not in ("sum", "mean") and not 1 <= k <= n:
+        raise ValueError(f"Le rang k doit être entre 1 et {n}.")
+    return agg, k
+
+
+def _dimension(op, inputs, params):
+    if op == "source":
+        return params["law"].dim if isinstance(params["law"], VectorNormal) else None
+    if op in ("component", "reduce"):
+        return None
+    dims = {i.dim for i in inputs} - {None}
+    if len(dims) > 1:
+        raise ValueError(f"Vecteurs de tailles différentes : {' et '.join(map(str, sorted(dims)))}.")
+    return dims.pop() if dims else None
+
+
+def _component(x, i, memo):
+    """Descend jusqu'aux sources : (a + b)[i] devient a[i] + b[i], ce qui garde
+    accessibles les formules exactes de chaque composante."""
+    if x.dim is None:
+        return x
+    if x not in memo:
+        if x.op in ("source", "repeat"):
+            memo[x] = RV("component", (x,), i=i)
+        else:
+            memo[x] = RV(x.op, [_component(n, i, memo) for n in x.inputs], **x.params)
+    return memo[x]
+
+
 def _complexity(op, inputs, params):
     """Le résultat est-il complexe ? Refuse ce qui n'a pas de sens sur des complexes."""
     if op == "source":
-        return isinstance(params["law"], ComplexNormal)
+        return getattr(params["law"], "is_complex", False)
     first = bool(inputs) and inputs[0].is_complex
     if op == "apply" and first:
         if params["f"] not in COMPLEX_FUNCTIONS:
@@ -131,7 +207,7 @@ def _complexity(op, inputs, params):
     if op == "apply" or op == "eq":
         return False
     ordered = (op in ("kth", "gt", "ge") and any(i.is_complex for i in inputs)
-               or op == "repeat" and first and params["agg"] not in ("sum", "mean"))
+               or op in ("repeat", "reduce") and first and params["agg"] not in ("sum", "mean"))
     if ordered or op == "where" and first:
         raise ValueError("Les nombres complexes ne sont pas ordonnés : prends d'abord le module "
                          "ou le module carré.")
@@ -177,6 +253,8 @@ def from_scipy(dist):
         p = dist.pmf(v)
         keep = p > 1e-18
         law = Discrete(v[keep], p[keep])
+        if (dist.dist.name, len(dist.args)) in (("binom", 2), ("poisson", 1)) and not dist.kwds:
+            law.family = dist.dist.name, dist.args
     else:
         law = Continuous.from_scipy(dist)
     return RV("source", law=law, draw=lambda rng, n: dist.rvs(size=n, random_state=rng).astype(float))
@@ -199,6 +277,32 @@ def complex_normal(mu=0, var=1):
     return RV("source", law=law, draw=law.draw)
 
 
+def _vector(mean, cov, is_complex):
+    cov, root = check_covariance(cov, is_complex)
+    mean = np.asarray(mean)
+    if mean.ndim > 1 or mean.ndim == 1 and len(mean) != len(cov):
+        raise ValueError(f"La moyenne doit être un nombre, ou {len(cov)} nombres comme la covariance.")
+    if np.iscomplexobj(mean) and not is_complex:
+        if mean.imag.any():
+            raise ValueError("Une moyenne complexe demande un vecteur complexe.")
+        mean = mean.real
+    mean = np.broadcast_to(mean, len(cov)).astype(complex if is_complex else float)
+    if not np.isfinite(mean).all():
+        raise ValueError("La moyenne doit être finie.")
+    law = VectorNormal(mean, cov, is_complex, root)
+    return RV("source", law=law, draw=law.draw)
+
+
+def normal_vector(mean, cov):
+    """Vecteur gaussien réel de covariance `cov` ; `mean` : un nombre ou un vecteur."""
+    return _vector(mean, cov, False)
+
+
+def complex_normal_vector(mean, cov):
+    """Vecteur gaussien complexe circulaire, avec cov = E[(z - mean)(z - mean)ᴴ]."""
+    return _vector(mean, cov, True)
+
+
 def gamma(shape, scale=1):
     if shape <= 0 or scale <= 0:
         raise ValueError("La forme et l'échelle doivent être strictement positives.")
@@ -211,6 +315,7 @@ def exponential(mean=1):
 
 
 def _kth(xs, k, largest):
+    _not_one_vector(xs)
     k = int(k)
     if not 1 <= k <= len(xs):
         raise ValueError(f"Le rang k doit être entre 1 et {len(xs)}.")
@@ -221,8 +326,15 @@ def kth_largest(k, *xs): return _kth(xs, k, True)
 def kth_smallest(k, *xs): return _kth(xs, k, False)
 def maximum(*xs): return _kth(xs, 1, True)
 def minimum(*xs): return _kth(xs, 1, False)
-def total(*xs): return RV("add", xs)
-def product(*xs): return RV("mul", xs)
+def total(*xs): return RV("add", _not_one_vector(xs))
+def product(*xs): return RV("mul", _not_one_vector(xs))
+
+
+def _not_one_vector(xs):
+    if len(xs) == 1 and as_rv(xs[0]).dim:
+        raise ValueError("Une seule entrée, qui est un vecteur : pour combiner ses composantes, "
+                         "utilise « Résumer le vecteur » (x.reduce).")
+    return xs
 
 
 def where(cond, a, b):
@@ -294,6 +406,7 @@ class ExactSolver:
 
     def __init__(self):
         self.memo, self.failed, self.cases = {}, {}, 0
+        self.forms = {}
 
     def law(self, node, env=None):
         env = env or {}
@@ -316,6 +429,16 @@ class ExactSolver:
             return node.params["law"]
         if node.op == "repeat":
             return _repeat(self.law(node.inputs[0]), **node.params)
+        gaussian = self._gaussian(node)
+        if gaussian is not None:
+            return gaussian
+        if node.op == "component":      # d'un « répéter » non gaussien
+            source = node.inputs[0]
+            return _repeat(self.law(source.inputs[0][node.params["i"]]), **source.params)
+        if node.op == "reduce":
+            return self._reduce(node)
+        if node.dim:
+            raise NotExact
         shared = self._shared(node, env)
         if shared is None:
             return _combine(node, [self.law(i, env) for i in node.inputs])
@@ -326,6 +449,132 @@ class ExactSolver:
         if self.cases > MAX_CASES:
             raise NotExact
         return _mix([self.law(node, env | {shared: float(v)}) for v in pivot.values], pivot.probs)
+
+    def _linear(self, node):
+        """Écrit node = somme des M·source + c, sur des sources gaussiennes.
+
+        Rend ({source: M}, c), M de taille (dim, dim de la source), ou None si node
+        n'est pas une combinaison linéaire. Traite les corrélations exactement.
+        """
+        if node not in self.forms:
+            self.forms[node] = self._linear_form(node)
+        return self.forms[node]
+
+    def _linear_form(self, node):
+        op = node.op
+        if op in ("source", "repeat"):
+            try:
+                law = self.law(node)
+            except (NotExact, ValueError):
+                return None
+            if isinstance(law, Discrete) and law.is_point:
+                return {}, law.values
+            if isinstance(law, (VectorNormal, ComplexNormal)) or getattr(law, "normal", None):
+                size = node.dim or 1
+                return {node: np.eye(size)}, np.zeros(size)
+            return None
+        if op not in ("add", "sub", "mul", "div", "component", "reduce"):
+            return None
+        forms = [self._linear(i) for i in node.inputs]
+        if any(f is None for f in forms):
+            return None
+        if op in ("component", "reduce"):
+            terms, c = forms[0]
+            if op == "component":
+                pick = lambda m: m[[node.params["i"]]]
+            elif node.params["agg"] in ("sum", "mean"):
+                pick = lambda m: getattr(m, node.params["agg"])(axis=0, keepdims=True)
+            else:
+                return None
+            return {s: pick(m) for s, m in terms.items()}, pick(c)
+        if op in ("add", "sub"):
+            out, const = dict(forms[0][0]), forms[0][1]
+            sign = 1 if op == "add" else -1
+            # Un scalaire ajouté à un vecteur s'étend à toutes ses composantes.
+            for terms, c in forms[1:]:
+                const = const + sign * c
+                for s, m in terms.items():
+                    out[s] = out[s] + sign * m if s in out else sign * m
+            return out, const
+        factor, varying = 1.0, None
+        for i, (terms, c) in enumerate(forms):
+            if terms:
+                if varying is not None or op == "div" and i:
+                    return None
+                varying = terms, c
+            elif op == "div" and i:
+                if c[0] == 0:
+                    return None
+                factor /= c[0]
+            else:
+                factor *= c[0]
+        if varying is None:
+            return None if op == "div" else ({}, np.array([factor]))
+        return {s: m * factor for s, m in varying[0].items()}, varying[1] * factor
+
+    def _moments(self, node):
+        """(moyenne, covariance, complexe ?) si node est gaussien, sinon None."""
+        form = self._linear(node)
+        if not form or not form[0]:
+            return None
+        laws = {s: self.law(s) for s in form[0]}
+        kinds = {s.is_complex for s in laws}
+        if len(kinds) > 1:
+            return None         # réel + complexe : gaussien, mais pas circulaire
+        size = node.dim or 1
+        mean, cov = np.broadcast_to(form[1], size), 0
+        for s, m in form[0].items():
+            law = laws[s]
+            if isinstance(law, VectorNormal):
+                mu, c = law.mean, law.cov
+            elif isinstance(law, ComplexNormal):
+                mu, c = np.array([law.mean]), np.array([[law.var]])
+            else:
+                mu, c = np.array([law.normal[0]]), np.array([[law.normal[1] ** 2]])
+            m = np.broadcast_to(m, (size, m.shape[1]))
+            mean, cov = mean + m @ mu, cov + m @ c @ m.T
+            # Variance nulle à l'arrondi près, par exemple x - x.
+            noise = 1e-14 * (np.abs(m) ** 2 @ np.diag(c).real + np.abs(m @ mu) ** 2 * 1e-14)
+            zero = np.diag(cov).real <= noise
+            if zero.any():
+                cov = np.where(zero[:, None] | zero[None, :], 0, cov)
+        return mean, cov, kinds.pop()
+
+    def _gaussian(self, node):
+        moments = self._moments(node)
+        if moments is None:
+            return None
+        mean, cov, is_complex = moments
+        if node.dim:
+            return VectorNormal(mean, cov, is_complex)
+        return _gaussian_law(mean[0], cov[0, 0].real, is_complex)
+
+    def _reduce(self, node):
+        """Composantes indépendantes : on revient aux formules scalaires."""
+        chain, x = [], node.inputs[0]
+        while x.op == "apply":
+            chain.insert(0, x.params["f"])
+            x = x.inputs[0]
+        moments = self._moments(x)
+        if moments is None:
+            raise NotExact
+        mean, cov, is_complex = moments
+        var = np.diag(cov).real
+        if np.abs(cov - np.diag(np.diag(cov))).max() > 1e-12 * var.max():
+            raise NotExact
+
+        def law(m, v):
+            return reduce(lambda l, f: _apply(f, l), chain, _gaussian_law(m, v, is_complex))
+        n, agg, k = len(mean), node.params["agg"], node.params["k"]
+        if np.ptp(var) <= 1e-12 * var.max() and (mean == mean[0]).all():
+            return _repeat(law(mean[0], var[0]), n, agg, k)
+        if agg in ("kth_largest", "kth_smallest"):
+            k = k if agg == "kth_largest" else n - k + 1
+            if n * k <= 1024:
+                return _order([law(m, v) for m, v in zip(mean, var)], k)
+        elif agg == "sum":
+            return _fold(_add, [law(m, v) for m, v in zip(mean, var)])
+        raise NotExact
 
     def _shared(self, node, env):
         """Le plus gros sous-calcul commun à deux entrées qui suffit à isoler ses sources."""
@@ -346,6 +595,14 @@ class ExactSolver:
             if not inner & outer:
                 best, size = n, len(inner)
         return best
+
+
+def _gaussian_law(mean, var, is_complex):
+    if var <= 0:
+        if mean.imag:
+            raise NotExact
+        return Discrete.point(mean.real)
+    return ComplexNormal(mean, var) if is_complex else Continuous.make_normal(float(mean), float(np.sqrt(var)))
 
 
 def _mix(laws, weights):
@@ -484,9 +741,10 @@ def _apply_complex(f, l):
     m = abs(l.mean)
     if f == "abs2":
         return (Continuous.make_gamma(1, l.var) if m == 0
-                else Continuous.from_scipy(stats.ncx2(2, (m / s) ** 2, scale=s * s)))
+                else Continuous.from_scipy(stats.ncx2(2, (m / s) ** 2, scale=s * s), ("rice2", (m, l.var))))
     if f == "abs":
-        return Continuous.from_scipy(stats.rayleigh(scale=s) if m == 0 else stats.rice(m / s, scale=s))
+        return (Continuous.from_scipy(stats.rayleigh(scale=s), ("rayleigh", (l.var,))) if m == 0
+                else Continuous.from_scipy(stats.rice(m / s, scale=s), ("rice", (m, l.var))))
     if f == "phase" and m == 0:
         return Continuous.from_scipy(stats.uniform(-np.pi, 2 * np.pi))
     raise NotExact
@@ -522,7 +780,8 @@ def _apply(f, l):
         def F(x):
             with np.errstate(all="ignore"):
                 return np.where(x > 0, l.F(np.log(np.maximum(x, 1e-300))), 0.0)
-        return Continuous(F, edge(np.exp, l.lo), edge(np.exp, l.hi), cost=l.cost)
+        return Continuous(F, edge(np.exp, l.lo), edge(np.exp, l.hi), cost=l.cost,
+                          family=("lognormal", l.normal) if l.normal else None)
     if f in ("log", "sqrt"):
         if l.cdf(0) > 0:
             raise ValueError("log et racine demandent une distribution positive.")
@@ -577,6 +836,11 @@ def _combine(node, laws):
 def _repeat(l, n, agg, k):
     if n == 1:
         return l
+    if isinstance(l, VectorNormal):
+        if agg not in ("sum", "mean"):
+            raise NotExact
+        a = 1 / n if agg == "mean" else 1
+        return VectorNormal(n * a * l.mean, n * a * a * l.cov, l.is_complex)
     if agg in ("kth_largest", "kth_smallest"):
         k = k if agg == "kth_largest" else n - k + 1
         # Nombre de tirages au-dessus de x : binomiale(n, 1 - F(x)).
@@ -642,7 +906,23 @@ def _draw_cost(node, memo=None):
     memo[node] = True
     if node.op == "repeat":
         return node.params["n"] * _draw_cost(node.inputs[0])
-    return 1 + sum(_draw_cost(i, memo) for i in node.inputs)
+    return (node.dim or 1) + sum(_draw_cost(i, memo) for i in node.inputs)
+
+
+def _aggregate(x, agg, k):
+    """Résume l'axe 1."""
+    n = x.shape[1]
+    if agg == "sum":
+        return x.sum(1)
+    if agg == "mean":
+        return x.mean(1)
+    if agg == "kth_largest":
+        return np.partition(x, n - k, axis=1)[:, n - k]
+    if agg == "kth_smallest":
+        return np.partition(x, k - 1, axis=1)[:, k - 1]
+    if agg == "sum_top":
+        return np.partition(x, n - k, axis=1)[:, n - k:].sum(1)
+    return np.partition(x, k - 1, axis=1)[:, :k].sum(1)
 
 
 class Sampler:
@@ -663,9 +943,15 @@ class Sampler:
         if node.op == "repeat":
             return self._repeat(node)
         xs = [self.sample(i) for i in node.inputs]
+        if node.op == "component":
+            return xs[0][:, node.params["i"]]
+        if node.op == "reduce":
+            return _aggregate(xs[0], **node.params)
+        if node.dim:
+            xs = [x if x.ndim == 2 else x[:, None] for x in xs]
         if node.op == "kth":
             k = node.params["k"]
-            return np.partition(np.stack(xs), len(xs) - k, axis=0)[len(xs) - k]
+            return np.partition(np.stack(np.broadcast_arrays(*xs)), len(xs) - k, axis=0)[len(xs) - k]
         if node.op == "apply":
             return _safe(FUNCTIONS[node.params["f"]], xs[0])
         if node.op == "where":
@@ -677,24 +963,13 @@ class Sampler:
 
     def _repeat(self, node):
         n, agg, k = (node.params[p] for p in ("n", "agg", "k"))
-        out = np.empty(self.n, complex if node.is_complex else float)
-        step = max(1, min(self.n, 2_000_000 // n))
+        size = (node.dim,) if node.dim else ()
+        out = np.empty((self.n, *size), complex if node.is_complex else float)
+        step = max(1, min(self.n, 2_000_000 // (n * (node.dim or 1))))
         for i in range(0, self.n, step):
             m = min(step, self.n - i)
-            x = Sampler(m * n, self.rng).sample(node.inputs[0]).reshape(m, n)
-            if agg == "sum":
-                r = x.sum(1)
-            elif agg == "mean":
-                r = x.mean(1)
-            elif agg == "kth_largest":
-                r = np.partition(x, n - k, axis=1)[:, n - k]
-            elif agg == "kth_smallest":
-                r = np.partition(x, k - 1, axis=1)[:, k - 1]
-            elif agg == "sum_top":
-                r = np.partition(x, n - k, axis=1)[:, n - k:].sum(1)
-            else:
-                r = np.partition(x, k - 1, axis=1)[:, :k].sum(1)
-            out[i:i + m] = r
+            x = Sampler(m * n, self.rng).sample(node.inputs[0]).reshape(m, n, *size)
+            out[i:i + m] = _aggregate(x, agg, k)
         return out
 
 
@@ -710,22 +985,42 @@ def sample(n, *rvs, seed=None):
     return [sampler.sample(r) for r in rvs]
 
 
-def evaluate(nodes, n_samples=DEFAULT_SAMPLES, seed=0):
+def _stored(nodes):
+    """Valeurs gardées par tirage : tous les nœuds atteints, vecteurs compris."""
+    seen, todo = set(), list(nodes)
+    while todo:
+        n = todo.pop()
+        if n not in seen:
+            seen.add(n)
+            if n.op != "repeat":
+                todo.extend(n.inputs)
+    return sum((n.dim or 1) * (1 + n.is_complex) for n in seen)
+
+
+def evaluate(nodes, n_samples=DEFAULT_SAMPLES, seed=0, solver=None):
     """Loi de chaque nœud, ou l'exception `ValueError` qui l'empêche."""
-    solver, samplers, out = ExactSolver(), {}, []
+    solver, out, simulated = solver or ExactSolver(), {}, []
+    nodes = list(nodes)
     for node in nodes:
         solver.cases = 0
         try:
-            try:
-                out.append(solver.law(node))
-            except NotExact:
-                n = min(n_samples, MAX_DRAWS // max(_draw_cost(node), 1))
-                if n < 2_000:
-                    raise ValueError("Simulation trop lourde : réduis le nombre de tirages.")
-                if n not in samplers:
-                    samplers[n] = Sampler(n, seed)
-                kind = ComplexSamples if node.is_complex else Samples
-                out.append(kind(samplers[n].sample(node)))
+            out[node] = solver.law(node)
+        except NotExact:
+            simulated.append(node)
         except ValueError as e:
-            out.append(e)
-    return out
+            out[node] = e
+    if simulated:
+        n_samples = min(n_samples, max(2_000, MAX_STORED // _stored(simulated)))
+    samplers = {}
+    for node in simulated:
+        n = min(n_samples, MAX_DRAWS // max(_draw_cost(node), 1))
+        try:
+            if n < 2_000:
+                raise ValueError("Simulation trop lourde : réduis le nombre de tirages.")
+            if n not in samplers:
+                samplers[n] = Sampler(n, seed)
+            kind = VectorSamples if node.dim else ComplexSamples if node.is_complex else Samples
+            out[node] = kind(samplers[n].sample(node))
+        except ValueError as e:
+            out[node] = e
+    return [out[node] for node in nodes]

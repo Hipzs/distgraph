@@ -1,8 +1,10 @@
+import { math } from "./math.js";
+
 const $ = s => document.querySelector(s);
 const canvas = $("#canvas"), layer = $("#nodes"), wires = $("#wire-layer");
 const SVG = "http://www.w3.org/2000/svg";
 
-let graph, blocks, results = {}, python = "", selected = null, mode = "y";
+let graph, blocks, matrices = {}, results = {}, python = "", selected = null, mode = "y";
 let view = { x: 0, y: 0, k: 1 }, asked = {}, draws = { n: 1000, seed: "" };
 let past = [], future = [], snapshot = "";
 let evalTimer, saveTimer, evalRun = 0;
@@ -27,6 +29,13 @@ const fmt = (x, d = 4) => x == null ? "—"
     : x.toLocaleString("fr-FR", { maximumSignificantDigits: Math.max(d, String(Math.trunc(Math.abs(x))).length) });
 const pct = p => p > 0 && p < 1e-4 ? "< 0,01 %" : p < 1 && p > 0.9999 ? "> 99,99 %"
   : (100 * p).toLocaleString("fr-FR", { maximumFractionDigits: 2 }) + " %";
+// Le graphe et les seules matrices importées qu'il utilise encore.
+function payload(g = graph) {
+  const keys = g.nodes.map(n => n.params.cov?.ref).filter(k => k && matrices[k]);
+  return keys.length ? { ...g, matrices: Object.fromEntries(keys.map(k => [k, matrices[k]])) } : g;
+}
+const typeOf = r => !r || r.error ? null : r.complex ? "complex" : "real";
+const typeName = r => (r.complex ? "complexe" : "réel") + (r.vector ? " × " + r.dim : "");
 const mean = r => !r.complex ? fmt(r.mean)
   : `${fmt(r.mean[0], 3)} ${r.mean[1] < 0 ? "−" : "+"} ${fmt(Math.abs(r.mean[1]), 3)} i`;
 const node = id => graph.nodes.find(n => n.id === id);
@@ -58,7 +67,7 @@ function after(redraw, compute) {
 async function save() {
   const sent = snapshot;
   try {
-    await post("/api/save", { graph: JSON.parse(sent) });
+    await post("/api/save", { graph: payload(JSON.parse(sent)) });
     if (sent === snapshot) status("Enregistré");
   } catch (e) { status(e instanceof TypeError ? "Serveur arrêté : non enregistré" : e.message, true); }
 }
@@ -75,11 +84,17 @@ function schedule() {
 async function compute() {
   const run = ++evalRun, x = asked[selected];
   const query = selected && x !== undefined && x !== "" ? { node: selected, x: +x } : null;
+  // Les vecteurs coûtent cher : un brouillon d'abord, le calcul complet ensuite.
+  const passes = graph.nodes.some(n => n.type === "vector") ? [true, false] : [false];
   try {
-    const r = await post("/api/evaluate", { graph, query });
-    if (run !== evalRun) return;
-    ({ results, python } = r);
-    graph.nodes.forEach(showResult); inspect();
+    for (const draft of passes) {
+      if (!draft && passes.length > 1) await new Promise(ok => setTimeout(ok, 400));
+      if (run !== evalRun) return;
+      const r = await post("/api/evaluate", { graph: payload(), query, draft });
+      if (run !== evalRun) return;
+      ({ results, python } = r);
+      graph.nodes.forEach(showResult); drawWires(); inspect();
+    }
   } catch (e) {
     if (run === evalRun) status(e instanceof TypeError ? "Serveur arrêté : relance distgraph" : e.message, true);
   }
@@ -91,10 +106,10 @@ function add(type) {
   const id = "n" + (1 + Math.max(0, ...graph.nodes.map(n => +n.id.slice(1) || 0)));
   let name = b.label, i = 2;
   while (graph.nodes.some(n => n.name === name)) name = `${b.label} ${i++}`;
-  let x = (r.width / 2 - view.x) / view.k - 110, y = (r.height / 2 - view.y) / view.k - 90;
+  let x = (r.width / 2 - view.x) / view.k - 124, y = (r.height / 2 - view.y) / view.k - 90;
   while (graph.nodes.some(n => Math.abs(n.x - x) < 24 && Math.abs(n.y - y) < 24)) { x += 32; y += 32; }
   graph.nodes.push({ id, type, name, x: Math.round(x), y: Math.round(y),
-    params: Object.fromEntries(b.params.map(p => [p.name, p.default])) });
+    params: Object.fromEntries(b.params.map(p => [p.name, structuredClone(p.default)])) });
   selected = id; changed();
 }
 function remove(id) {
@@ -137,20 +152,27 @@ function renderNode(n) {
   const close = el("button", { className: "remove", title: "Supprimer (Suppr)", "aria-label": "Supprimer " + n.name }, "×");
   close.onclick = () => remove(n.id);
   const box = el("div", { className: "node" + (n.id === selected ? " selected" : "") },
-    el("div", { className: "head" }, name, close), el("div", { className: "kind", title: b.help }, b.label));
+    el("div", { className: "head" }, name, close), el("div", { className: "kind" }, el("b", {}, b.label), el("br"), b.help));
   box.dataset.id = n.id;
   box.style.left = n.x + "px"; box.style.top = n.y + "px";
-  b.inputs.forEach((label, port) => {
+  const ins = el("div");
+  b.inputs.forEach(({ name: label }, port) => {
     const p = el("button", { className: "port in", "aria-label": `Entrée ${label} de ${n.name}` });
     p.dataset.port = port;
-    box.append(el("div", { className: "port-row" }, p, label));
+    ins.append(el("div", { className: "port-row" }, p, label, el("small")));
   });
   const out = el("button", { className: "port out", "aria-label": "Sortie de " + n.name });
-  box.append(out);
+  box.append(el("div", { className: "ports" }, ins, el("div", { className: "port-row right" }, out, b.output, el("small"))));
   for (const p of b.params) {
-    if (p.name === "k" && n.type === "repeat" && !/^(kth|sum_)/.test(n.params.agg)) continue;
+    if (p.name === "k" && (n.type === "repeat" || n.type === "reduce") && !/^(kth|sum_)/.test(n.params.agg)) continue;
     const v = n.params[p.name] ?? p.default;
     let input;
+    if (p.kind === "matrix") {
+      const open = el("button", {}, v.rows ? `${v.rows.length} × ${v.rows.length}, modifier` : `${v.name} (${v.size} × ${v.size})`);
+      open.onclick = () => editMatrix(n);
+      box.append(el("div", { className: "param wide" }, el("span", {}, p.label), open));
+      continue;
+    }
     if (p.kind === "choice") {
       input = el("select", {}, ...p.choices.map(([k, l]) => el("option", { value: k }, l)));
       input.value = v;
@@ -170,10 +192,35 @@ function showResult(n) {
   const box = layer.querySelector(`[data-id="${n.id}"] .result`), r = results[n.id];
   if (!box) return;
   box.classList.remove("stale");
+  showPorts(n);
   if (!r) return box.replaceChildren();
   if (r.error) return box.replaceChildren(el("div", { className: "error" }, r.error));
   box.replaceChildren(sparkline(r.plot),
-    el("div", { className: "mean" }, el("span", {}, "moyenne ", el("b", {}, mean(r))), el("span", {}, r.exact ? "exact" : "simulé")));
+    el("div", { className: "mean" }, r.vector ? el("span", {}, r.dim + " composantes") : el("span", {}, "moyenne ", el("b", {}, mean(r))), el("span", {}, r.exact ? "exact" : "simulé")));
+  const main = r.formula[0] ?? r.marginal?.[0];
+  if (main) {
+    const f = el("span", {}, math(main, false), r.formula.length ? "" : " (par composante)"), line = el("div", { className: "formula", title: "Formule exacte ; détail dans le panneau de droite" }, f);
+    box.append(line);
+    const k = line.clientWidth / f.offsetWidth;
+    if (k < 1) f.style.transform = `scale(${Math.max(k, .6)})`;
+  }
+}
+// Étiquette chaque port avec son type : celui qui passe dans le fil, ou celui attendu.
+function showPorts(n) {
+  const box = layer.querySelector(`[data-id="${n.id}"]`), b = blocks[n.type], r = results[n.id];
+  const paint = (port, res, wired, text) => {
+    const type = typeOf(res);
+    port.className = port.className.replace(/ (wired|t-\w+)/g, "") + (wired && type ? ` wired t-${type}` : "");
+    port.parentElement.querySelector("small").textContent = text;
+  };
+  b.inputs.forEach((inp, i) => {
+    const src = graph.edges.filter(e => e.to === n.id && e.port === i).map(e => results[e.from]).filter(typeOf);
+    const kinds = [...new Set(src.map(typeName))];
+    paint(box.querySelector(`[data-port="${i}"]`), src.find(s => s.complex) ?? src[0], true, kinds.length ? kinds.join(" + ") : inp.accepts + (b.variadic ? ", plusieurs fils" : ""));
+  });
+  paint(box.querySelector(".out"), r, true, typeOf(r) ? typeName(r) : "");
+  box.classList.remove("t-real", "t-complex");
+  if (typeOf(r)) box.classList.add("t-" + typeOf(r));
 }
 
 const portAt = (id, sel) => {
@@ -190,7 +237,7 @@ function drawWires() {
     const hit = svg("path", { d, class: "wire-hit" }), g = svg("g");
     hit.append(svg("title", {}, "Cliquer pour débrancher"));
     hit.addEventListener("click", () => { graph.edges.splice(graph.edges.indexOf(e), 1); changed(); });
-    g.append(hit, svg("path", { d, class: "wire" }));
+    g.append(hit, svg("path", { d, class: `wire${typeOf(results[e.from]) ? " t-" + typeOf(results[e.from]) : ""}${results[e.from]?.vector ? " vector" : ""}` }));
     return g;
   }));
 }
@@ -295,6 +342,57 @@ function range(p) {
   if (a === b) { a -= 1; b += 1; }
   return [a, b];
 }
+// Intervalle 5–95 % et médiane de chaque composante d'un vecteur.
+function bands(s, p, W, H, l, r, t, b) {
+  const n = p.mid.length, step = (W - l - r) / n, lo = Math.min(...p.lo), hi = Math.max(...p.hi);
+  const X = i => l + (i + .5) * step, Y = y => H - b - (y - lo) / (hi - lo || 1) * (H - t - b);
+  if (step >= 5) p.mid.forEach((y, i) => s.append(
+    svg("line", { x1: X(i), x2: X(i), y1: Y(p.lo[i]), y2: Y(p.hi[i]), class: "range", "stroke-width": Math.min(12, step - 2) }),
+    svg("circle", { cx: X(i), cy: Y(y), r: Math.min(4, step / 3), class: "mid" })));
+  else s.append(svg("path", { class: "area", style: "opacity:.3", d: path([...p.hi.map((y, i) => [X(i), Y(y)]), ...p.lo.map((y, i) => [X(i), Y(y)]).reverse()]) + "Z" }),
+    svg("path", { class: "line", d: path(p.mid.map((y, i) => [X(i), Y(y)])) }));
+  return { X, Y, lo, hi, step };
+}
+function tipAt(e, value, ...rest) {
+  const tip = $("#tip");
+  tip.replaceChildren(el("b", {}, value), ...rest); tip.hidden = false;
+  tip.style.left = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8) + "px"; tip.style.top = e.clientY - 24 + "px";
+}
+function bandChart(r) {
+  const W = 348, H = 220, L = 46, B = 24, s = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img", "aria-label": "Intervalle 5 à 95 % et médiane par composante ; valeurs dans la table plus bas." });
+  const p = r.plot, lo = Math.min(...p.lo), hi = Math.max(...p.hi), y0 = y => H - B - (y - lo) / (hi - lo || 1) * (H - B - 10);
+  for (const t of ticks(lo, hi || lo + 1, 4)) s.append(svg("line", { x1: L, x2: W - 10, y1: y0(t), y2: y0(t), class: "gridline" }), svg("text", { x: L - 6, y: y0(t) + 4, "text-anchor": "end" }, fmt(t, 3)));
+  const { X, step } = bands(s, p, W, H, L, 10, 10, B);
+  for (const t of ticks(1, Math.max(2, r.dim), 6)) if (Number.isInteger(t) && t >= 1 && t <= r.dim) s.append(svg("text", { x: X(t - 1), y: H - 7, "text-anchor": "middle" }, t));
+  s.addEventListener("pointermove", e => {
+    const b = s.getBoundingClientRect(), i = Math.max(0, Math.min(r.dim - 1, Math.floor(((e.clientX - b.x) * W / b.width - L) / step)));
+    tipAt(e, fmt(p.mid[i]), `médiane, composante ${i + 1}`, el("br"), `5 à 95 % : ${fmt(p.lo[i])} à ${fmt(p.hi[i])}`);
+  });
+  s.addEventListener("pointerleave", () => $("#tip").hidden = true);
+  return s;
+}
+const rgb = v => { const c = el("canvas", { width: 1, height: 1 }).getContext("2d"); c.fillStyle = v; c.fillRect(0, 0, 1, 1); return [...c.getImageData(0, 0, 1, 1).data]; };
+function heatmap(r) {
+  // Une couleur calculée par le navigateur suit le thème clair ou sombre.
+  const probe = el("i"); document.body.append(probe);
+  const css = v => { probe.style.color = `var(${v})`; return rgb(getComputedStyle(probe).color); };
+  const mid = css("--mid"), pos = css("--complex"), neg = css("--neg"); probe.remove();
+  const n = r.dim, cell = Math.ceil(348 / n), c = el("canvas", { width: n * cell, height: n * cell, className: "heat", role: "img", "aria-label": "Corrélations entre composantes" }), g = c.getContext("2d");
+  const gap = cell > 12 ? 2 : 0;
+  r.corr.forEach((row, i) => row.forEach((v, j) => {
+    const to = v < 0 ? neg : pos, a = Math.min(1, Math.abs(v));
+    g.fillStyle = `rgb(${[0, 1, 2].map(k => Math.round(mid[k] + (to[k] - mid[k]) * a)).join(" ")})`;
+    g.fillRect(j * cell, i * cell, cell - gap, cell - gap);
+  }));
+  c.addEventListener("pointermove", e => {
+    const b = c.getBoundingClientRect(), at = v => Math.max(0, Math.min(n - 1, Math.floor(v * n)));
+    const j = at((e.clientX - b.x) / b.width), i = at((e.clientY - b.y) / b.height);
+    tipAt(e, fmt(r.corr[i][j], 3), `composantes ${i + 1} et ${j + 1}`);
+  });
+  c.addEventListener("pointerleave", () => $("#tip").hidden = true);
+  const bar = el("i"); bar.style.background = r.complex ? "linear-gradient(90deg, var(--mid), var(--complex))" : "linear-gradient(90deg, var(--neg), var(--mid), var(--complex))";
+  return [c, el("div", { className: "scale" }, r.complex ? "0" : "−1", bar, "1")];
+}
 // Nuage de points du plan complexe, à la même échelle sur les deux axes.
 function plane(p, W, H, m) {
   const cut = v => { const s = [...v].sort((a, b) => a - b); return [s[0], s.at(-1)]; };
@@ -334,7 +432,7 @@ function sampling(n) {
       b.disabled = true;
       try {
         const r = await fetch("/api/sample", { method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ graph, nodes: ids(), n: +draws.n, seed: draws.seed === "" ? null : +draws.seed }) });
+          body: JSON.stringify({ graph: payload(), nodes: ids(), n: +draws.n, seed: draws.seed === "" ? null : +draws.seed }) });
         if (!r.ok) throw new Error((await r.json()).error);
         const url = URL.createObjectURL(await r.blob());
         el("a", { href: url, download: (ids().length > 1 ? "tirages" : n.name) + ".csv" }).click();
@@ -352,6 +450,7 @@ function sampling(n) {
 const path = pts => "M" + pts.map(p => p.map(v => v.toFixed(2)).join(",")).join("L");
 function sparkline(p) {
   const W = 194, H = 52, s = svg("svg", { viewBox: `0 0 ${W} ${H}`, "aria-hidden": "true" });
+  if (p.kind === "bands") { bands(s, p, W, H, 2, 2, 3, 3); return s; }
   if (p.kind === "points") {
     const { X, Y } = plane(p, W, H, { l: 2, r: 2, t: 2, b: 2 });
     s.append(...p.x.slice(0, 250).map((x, i) => svg("circle", { cx: X(x), cy: Y(p.y[i]), r: 1, class: "dot" })));
@@ -431,11 +530,30 @@ function inspect() {
   box.classList.remove("stale");
   if (!n) return box.replaceChildren(el("p", {}, "Sélectionne un bloc pour voir sa distribution en détail."));
   const b = blocks[n.type];
-  const parts = [el("h1", {}, n.name), el("p", {}, b.label + (b.help ? ". " + b.help : ""))];
+  box.classList.toggle("t-complex", !!r?.complex);
+  const io = (l, items) => items.length ? el("tr", {}, el("th", {}, l), el("td", {}, items.join(", "))) : "";
+  const flows = b.inputs.map((inp, i) => {
+    const src = graph.edges.filter(e => e.to === n.id && e.port === i).map(e => node(e.from).name + (typeOf(results[e.from]) ? ` (${typeName(results[e.from])})` : ""));
+    return inp.name + " ← " + (src.join(" + ") || "rien de branché");
+  });
+  const parts = [el("h1", {}, n.name), el("p", {}, b.label + ". " + b.help),
+    el("table", { className: "io" }, io(flows.length > 1 ? "Entrées" : "Entrée", flows), io("Sortie", [b.output + (typeOf(r) ? " : " + typeName(r) : "")]))];
+  const formulas = r?.marginal?.length ? [el("h2", {}, "Formule exacte de chaque composante, prise seule"), el("div", { className: "formulas" }, ...r.marginal.map(f => math(f))),
+    el("p", {}, "Les composantes sont corrélées : leur loi commune est simulée.")]
+    : r?.formula?.length ? [el("h2", {}, "Formule exacte"), el("div", { className: "formulas" }, ...r.formula.map(f => math(f)))]
+    : r && !r.error ? [el("p", {}, "Pas de formule exacte ici : résultat simulé.")] : [];
   if (r?.error) parts.push(el("div", { className: "error" }, r.error));
-  else if (r?.complex) {
+  else if (r?.vector) {
+    const of = r.complex ? "Module de chaque composante" : "Chaque composante";
+    parts.push(...formulas, el("h2", {}, of + " : 5 à 95 %, et médiane"), bandChart(r),
+      el("h2", {}, r.complex ? "Corrélation entre composantes (module)" : "Corrélation entre composantes"), ...heatmap(r));
+    if (!r.exact) parts.push(el("p", {}, `Simulé sur ${r.n.toLocaleString("fr-FR")} tirages ; quantiles et corrélations estimés sur ${r.rows.toLocaleString("fr-FR")}.`));
+    parts.push(el("p", {}, "Branche « Résumer le vecteur » pour un maximum ou un k-ième élément, ou « Composante i » pour une seule valeur."), ...sampling(n),
+      el("details", { open: !!open }, el("summary", {}, "Table des composantes"), el("div", { className: "scroll" },
+        table(["i", "Moyenne", "Écart-type", "5 %", "50 %", "95 %"], r.std.map((s, i) => [i + 1, r.complex ? mean({ complex: true, mean: [r.mean.re[i], r.mean.im[i]] }) : fmt(r.mean.re[i]), fmt(s), ...["lo", "mid", "hi"].map(k => fmt(r.plot[k][i], 3))])))));
+  } else if (r?.complex) {
     const stat = (l, v) => el("div", {}, el("span", {}, l), el("b", {}, v));
-    parts.push(el("div", { className: "stats two" }, stat("Moyenne", mean(r)), stat("Écart-type √E|z − μ|²", fmt(r.std))), cloud(r.plot),
+    parts.push(el("div", { className: "stats two" }, stat("Moyenne", mean(r)), stat("Écart-type √E|z − μ|²", fmt(r.std))), ...formulas, cloud(r.plot),
       el("p", {}, `${r.plot.x.length} points tirés. ` + (r.exact ? "Moyenne et écart-type exacts." : `Moyenne et écart-type simulés sur ${r.n.toLocaleString("fr-FR")} tirages.`)),
       el("p", {}, "Pour une courbe, un maximum ou un k-ième élément, ajoute un bloc « Fonction » : module, module carré, partie réelle…"),
       ...sampling(n),
@@ -443,7 +561,7 @@ function inspect() {
         el("div", { className: "scroll" }, table(["Re", "Im", "Module"], r.plot.x.map((x, i) => [fmt(x), fmt(r.plot.y[i]), fmt(Math.hypot(x, r.plot.y[i]))])))));
   } else if (r) {
     const stat = (l, v) => el("div", {}, el("span", {}, l), el("b", {}, fmt(v)));
-    parts.push(el("div", { className: "stats" }, stat("Moyenne", r.mean), stat("Écart-type", r.std), stat("Médiane", r.quantiles[2][1])));
+    parts.push(el("div", { className: "stats" }, stat("Moyenne", r.mean), stat("Écart-type", r.std), stat("Médiane", r.quantiles[2][1])), ...formulas);
     const btn = (m, l) => { const x = el("button", { "aria-pressed": mode === m }, l); x.onclick = () => { mode = m; inspect(); }; return x; };
     parts.push(el("div", { className: "modes" }, btn("y", r.plot.kind === "bars" ? "Probabilités" : "Densité"), btn("cdf", "Cumul")), chart(r.plot));
     if (r.plot.atoms?.length) parts.push(el("h2", {}, "Masses ponctuelles, hors courbe"),
@@ -462,6 +580,52 @@ function inspect() {
   if (focused) $("#ask")?.focus();
 }
 
+// --- matrice de covariance ------------------------------------------------------
+function editMatrix(n) {
+  const box = $("#matrix"), grid = box.querySelector(".grid"), size = box.querySelector("#matrix-size input"), err = box.querySelector(".error");
+  const flip = s => /[ij]/.test(s) ? conj(s) : s;
+  // Conjugué d'une saisie comme 0.5+0.2i : la case symétrique d'une matrice hermitienne.
+  const conj = s => { const t = s.replace(/\s/g, ""), k = Math.max(t.lastIndexOf("+"), t.lastIndexOf("-")); return k < 0 ? "-" + t : k === 0 ? (t[0] === "-" ? t.slice(1) : "-" + t.slice(1)) : t.slice(0, k) + (t[k] === "+" ? "-" : "+") + t.slice(k + 1); };
+  const commit = cov => { n.params.cov = cov; changed(); draw(); };
+  function draw() {
+    const cov = n.params.cov, rows = cov.rows;
+    err.textContent = "";
+    $("#matrix-size").hidden = grid.hidden = !rows; $("#matrix-hand").hidden = !!rows;
+    $("#matrix-info").textContent = rows ? "Une case modifiée met à jour sa symétrique (conjuguée si elle est complexe, par exemple 0.5+0.2i)."
+      : `Importée de ${cov.name} : ${cov.size} × ${cov.size}, ${cov.complex ? "complexe" : "réelle"}. Elle est enregistrée dans le projet.`;
+    if (!rows) return;
+    size.value = rows.length;
+    grid.style.gridTemplateColumns = `repeat(${rows.length}, 1fr)`;
+    grid.replaceChildren(...rows.flatMap((row, i) => row.map((v, j) => {
+      const c = el("input", { value: v, "aria-label": `Ligne ${i + 1}, colonne ${j + 1}` });
+      c.onchange = () => {
+        const next = rows.map(x => [...x]), val = c.value.trim().replace(",", ".") || "0";
+        next[i][j] = val; if (i !== j) next[j][i] = flip(val);
+        const at = [...grid.children].indexOf(document.activeElement);
+        commit({ rows: next }); grid.children[at]?.select();
+      };
+      return c;
+    })));
+  }
+  size.onchange = () => {
+    const k = Math.max(1, Math.min(12, Math.round(+size.value) || 1)), old = n.params.cov.rows;
+    commit({ rows: Array.from({ length: k }, (_, i) => Array.from({ length: k }, (_, j) => old[i]?.[j] ?? (i === j ? "1" : "0"))) });
+  };
+  $("#matrix-hand").onclick = () => commit({ rows: [["1", "0"], ["0", "1"]] });
+  box.querySelector("[type=file]").onchange = async e => {
+    const file = e.target.files[0]; e.target.value = "";
+    if (!file) return;
+    try {
+      const data = await new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result.split(",")[1] ?? ""); f.onerror = no; f.readAsDataURL(file); });
+      const r = await post("/api/matrix", { name: file.name, data });
+      matrices[r.key] = r.matrix;
+      if (r.complex) n.params.kind = "complex";
+      commit({ ref: r.key, name: file.name, size: r.size, complex: r.complex });
+    } catch (x) { err.textContent = x.message; }
+  };
+  draw(); box.showModal();
+}
+
 // --- démarrage ---------------------------------------------------------------
 $("#undo").onclick = () => travel(past, future);
 $("#redo").onclick = () => travel(future, past);
@@ -472,9 +636,11 @@ $("#python").onclick = async () => {
 };
 $("#copy").onclick = async () => { await navigator.clipboard.writeText(python); $("#copy").textContent = "Copié"; };
 addEventListener("resize", drawWires);
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => inspect());
 
 const project = await (await fetch("/api/project")).json();
-graph = { ...project.graph, nodes: project.graph.nodes ?? [], edges: project.graph.edges ?? [] };
+matrices = project.graph.matrices ?? {};
+graph = { nodes: project.graph.nodes ?? [], edges: project.graph.edges ?? [] };
 graph.nodes.forEach((n, i) => { n.params ??= {}; n.x ??= 40 + 260 * (i % 4); n.y ??= 40 + 240 * Math.floor(i / 4); });
 graph.edges.forEach(e => e.port ??= 0);
 blocks = Object.fromEntries(project.blocks.map(b => [b.type, b]));

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import numpy as np
 from scipy.special import expit, gammainc
+from scipy.stats import ncx2
 
 QUANTILES = (0.05, 0.25, 0.5, 0.75, 0.95)
 MAX_BARS = 300
@@ -49,6 +50,8 @@ def _histogram(values, weights, atom=0.01):
 
 
 class Discrete(Law):
+    family = None      # (nom, paramètres) si la loi est classique, pour l'affichage
+
     def __init__(self, values, probs):
         v = np.round(np.asarray(values, float).ravel(), 10) + 0.0
         p = np.asarray(probs, float).ravel()
@@ -100,10 +103,11 @@ class Continuous(Law):
     empiler des mélanges de mélanges à l'infini.
     """
 
-    def __init__(self, F, lo, hi, *, mean=None, std=None, normal=None, gamma=None, cost=1):
+    def __init__(self, F, lo, hi, *, mean=None, std=None, normal=None, gamma=None, family=None, cost=1):
         self.F, self.lo, self.hi, self.cost = F, float(lo), float(hi), cost
         self._mean, self._std = mean, std
         self.normal, self.gamma = normal, gamma   # (mu, sigma) ; (forme, échelle)
+        self.family = family      # (nom, paramètres) des autres lois classiques
         self._grid = None
 
     @classmethod
@@ -118,9 +122,13 @@ class Continuous(Law):
                    mean=shape * scale, std=np.sqrt(shape) * scale, gamma=(shape, scale))
 
     @classmethod
-    def from_scipy(cls, d):
+    def from_scipy(cls, d, family=None):
         lo, hi = d.support()
-        return cls(d.cdf, lo, hi, mean=float(d.mean()), std=float(d.std()))
+        if family is None and d.dist.name == "uniform":
+            family = "uniform", (float(lo), float(hi))
+        if family is None and d.dist.name == "beta" and len(d.args) == 2 and not d.kwds:
+            family = "beta", d.args
+        return cls(d.cdf, lo, hi, mean=float(d.mean()), std=float(d.std()), family=family)
 
     def cdf(self, x):
         return np.clip(self.F(np.asarray(x, float)), 0, 1)
@@ -249,6 +257,7 @@ class ComplexNormal(ComplexLaw):
     """Gaussienne complexe circulaire CN(mu, var), avec var = E|z - mu|²."""
 
     normal = gamma = None
+    is_complex = True
 
     def __init__(self, mu, var):
         self.mean, self.var = complex(mu), float(var)
@@ -284,3 +293,94 @@ class ComplexSamples(ComplexLaw):
     def summary(self):
         return super().summary() | {"n": len(self.samples),
                                     "stderr": _num(self.std / np.sqrt(len(self.samples)))}
+
+
+class VectorLaw(Law):
+    """Loi d'un vecteur ; `mean`, `std` et `corr` sont des tableaux par composante."""
+
+    def _scalar_only(self, *_):
+        raise ValueError("C'est un vecteur : extrais une composante, x[i], ou résume-le, x.reduce(...).")
+
+    cdf = sf_ge = quantile = _scalar_only
+
+    def summary(self):
+        lo, mid, hi = self.bands()
+        mean = np.asarray(self.mean)
+        return {"exact": self.exact, "vector": True, "dim": len(mean), "complex": self.is_complex,
+                "mean": {"re": mean.real.tolist(), "im": mean.imag.tolist()},
+                "std": self.std.tolist(), "corr": self.corr(),
+                "plot": {"kind": "bands", "lo": lo.tolist(), "mid": mid.tolist(), "hi": hi.tolist()}}
+
+
+def _corr(cov, is_complex):
+    d = np.sqrt(np.maximum(np.diag(cov).real, 0))
+    d = np.where(d > 0, d, np.inf)
+    c = cov / np.outer(d, d)
+    return np.round(np.abs(c) if is_complex else c.real, 3).tolist()
+
+
+class VectorNormal(VectorLaw):
+    """Vecteur gaussien réel, ou complexe circulaire avec cov = E[(z-μ)(z-μ)ᴴ]."""
+
+    def __init__(self, mean, cov, is_complex, root=None):
+        self.mean, self.cov, self.is_complex, self.root = mean, cov, is_complex, root
+
+    @property
+    def dim(self):
+        return len(self.mean)
+
+    @property
+    def std(self):
+        return np.sqrt(np.maximum(np.diag(self.cov).real, 0))
+
+    def corr(self):
+        return _corr(self.cov, self.is_complex)
+
+    def bands(self):
+        """Quantiles 5, 50 et 95 % de chaque composante (de son module si complexe)."""
+        s = self.std
+        if not self.is_complex:
+            return self.mean + np.outer([-1.6448536269514729, 0, 1.6448536269514729], s)
+        q = np.array([0.05, 0.5, 0.95])[:, None]
+        m = np.abs(self.mean)
+        if not m.any():
+            return s * np.sqrt(-np.log1p(-q))
+        s = np.maximum(s, 1e-12 * max(s.max(), m.max())) / np.sqrt(2)
+        with np.errstate(all="ignore"):
+            out = np.sqrt(ncx2.ppf(q, 2, (m / s) ** 2)) * s
+        return np.where(np.isfinite(out), out, m)
+
+    def draw(self, rng, n):
+        g = rng.normal(size=(n, self.root.shape[1]))
+        if self.is_complex:
+            g = (g + 1j * rng.normal(size=g.shape)) / np.sqrt(2)
+        return self.mean + g @ self.root.T
+
+
+class VectorSamples(VectorLaw):
+    exact = False
+    ROWS = 50_000      # suffisant pour les quantiles et corrélations affichés
+
+    def __init__(self, samples):
+        self.samples = samples
+        self.is_complex = np.iscomplexobj(samples)
+
+    @property
+    def mean(self):
+        return self.samples.mean(0)
+
+    @property
+    def std(self):
+        return self.samples.std(0)
+
+    def corr(self):
+        x = self.samples[:self.ROWS]
+        x = x - x.mean(0)
+        return _corr(x.T @ x.conj() / len(x), self.is_complex)
+
+    def bands(self):
+        x = self.samples[:self.ROWS]
+        return np.quantile(np.abs(x) if self.is_complex else x, [0.05, 0.5, 0.95], axis=0)
+
+    def summary(self):
+        return super().summary() | {"n": len(self.samples), "rows": min(len(self.samples), self.ROWS)}

@@ -9,14 +9,19 @@ import re
 import unicodedata
 from pathlib import Path
 
+import numpy as np
 from scipy import stats
 
 from . import engine
 from .blocks import BLOCKS
+from .formulas import describe, describe_component
+from .matrices import as_matrix
 
 API = {n: getattr(engine, n) for n in (
-    "complex_normal", "constant", "discrete", "exponential", "from_scipy", "gamma", "kth_largest", "kth_smallest", "maximum", "minimum",
-    "mixture", "normal", "product", "total", "where")}
+    "complex_normal", "complex_normal_vector", "constant", "discrete", "exponential", "from_scipy", "gamma", "kth_largest", "kth_smallest", "maximum", "minimum",
+    "mixture", "normal", "normal_vector", "product", "total", "where")}
+MAX_DIM = 256          # au-delà, passer par Python
+INLINE_DIM = 8
 
 
 class Graph:
@@ -36,7 +41,7 @@ class Graph:
             if e["from"] not in self.nodes or e["to"] not in self.nodes:
                 raise ValueError("Un fil est relié à un bloc absent.")
             self.wires[e["to"]].setdefault(int(e.get("port", 0)), []).append(e["from"])
-        self._built = {}
+        self._built, self._arrays = {}, {}
 
     @classmethod
     def load(cls, path):
@@ -64,14 +69,47 @@ class Graph:
                 done.append(i)
                 del left[i]
 
-    def expression(self, node_id, names):
+    def matrix(self, key):
+        """Matrice importée, ou saisie dans le bloc d'identifiant `key`."""
+        if key not in self._arrays:
+            if key in self.nodes:
+                m = as_matrix(self.nodes[key]["params"]["cov"]["rows"])
+            else:
+                raw = self.data.get("matrices", {}).get(key)
+                if raw is None:
+                    raise ValueError("Matrice importée introuvable : importe-la à nouveau.")
+                m = np.array(raw["re"], float)
+                if raw.get("im"):
+                    m = m + 1j * np.array(raw["im"], float)
+            if max(m.shape) > MAX_DIM:
+                raise ValueError(f"Au plus {MAX_DIM} composantes ici ; au-delà, utilise Python.")
+            self._arrays[key] = m
+        return self._arrays[key]
+
+    def _matrix_code(self, node_id, raw, file):
+        if not isinstance(raw, dict) or not ("rows" in raw or "ref" in raw):
+            raise ValueError("Covariance manquante.")
+        if "ref" not in raw:
+            self.nodes[node_id].setdefault("params", {})["cov"] = raw
+        key = node_id if "rows" in raw else str(raw["ref"])
+        m = self.matrix(key)
+        if file is None:
+            return f"matrix({key!r})"
+        if len(m) <= INLINE_DIM:
+            return repr(m.tolist())
+        return f"Graph.load({file!r}).matrix({key!r})"
+
+    def expression(self, node_id, names, file=None):
         node, block = self.nodes[node_id], BLOCKS[self.nodes[node_id]["type"]]
         raw = node.get("params", {})
         params = {p.name: p.read(raw.get(p.name, p.default)) for p in block.params}
         if block.type == "uniform" and params["a"] >= params["b"]:
             raise ValueError("Le minimum doit être inférieur au maximum.")
+        for p in block.params:
+            if p.kind == "matrix":
+                params[p.name] = self._matrix_code(node_id, params[p.name], file)
         inputs = []
-        for port, label in enumerate(block.inputs):
+        for port, (label, _) in enumerate(block.inputs):
             srcs = self.wires[node_id].get(port, [])
             if not srcs:
                 raise ValueError("Branche au moins une entrée." if block.variadic
@@ -101,7 +139,7 @@ class Graph:
             try:
                 # Sûr : l'expression ne contient que des noms générés ici et des
                 # paramètres convertis en nombres ou choisis dans une liste.
-                scope = {"__builtins__": {"range": range, "complex": complex}, "stats": stats, **API,
+                scope = {"__builtins__": {"range": range, "complex": complex}, "stats": stats, "matrix": self.matrix, **API,
                          **{names[s]: self._built[s] for s in srcs}}
                 self._built[i] = eval(self.expression(i, names), scope)
             except ValueError as e:
@@ -111,38 +149,55 @@ class Graph:
         """{id: Law ou ValueError} pour tous les blocs."""
         self._build()
         ok = {i: v for i, v in self._built.items() if not isinstance(v, ValueError)}
-        laws = dict(zip(ok, engine.evaluate(ok.values(), **options)))
+        self.solver = engine.ExactSolver()
+        laws = dict(zip(ok, engine.evaluate(ok.values(), solver=self.solver, **options)))
         return {i: laws.get(i, self._built[i]) for i in self.nodes}
+
+    def summaries(self, **options):
+        """Tout ce que l'interface affiche, par bloc."""
+        out = {}
+        self.laws = self.evaluate(**options)
+        for i, law in self.laws.items():
+            if isinstance(law, ValueError):
+                out[i] = {"error": str(law)}
+            else:
+                out[i] = law.summary()
+                out[i]["formula"] = describe(self._built[i], self.solver) if law.exact else []
+                if not law.exact and self._built[i].dim:
+                    out[i]["marginal"] = describe_component(self._built[i], self.solver)
+        return out
 
     def sample_csv(self, ids, n, seed=None):
         """CSV de n tirages conjoints ; un bloc complexe donne deux colonnes."""
         rvs = [self.variable(i) for i in ids]
-        if n * sum(1 + r.is_complex for r in rvs) > 5_000_000:
+        if n * sum((r.dim or 1) * (1 + r.is_complex) for r in rvs) > 5_000_000:
             raise ValueError("Fichier trop gros : réduis le nombre de points.")
         head, cols = [], []
         for i, r, x in zip(ids, rvs, engine.sample(n, *rvs, seed=seed)):
             name = self.nodes[i]["name"]
-            head += [f"{name} (re)", f"{name} (im)"] if r.is_complex else [name]
-            cols += [x.real, x.imag] if r.is_complex else [x]
+            for j in range(r.dim or 1):
+                label, c = (f"{name}[{j + 1}]", x[:, j]) if r.dim else (name, x)
+                head += [f"{label} (re)", f"{label} (im)"] if r.is_complex else [label]
+                cols += [c.real, c.imag] if r.is_complex else [c]
         out = io.StringIO()
         w = csv.writer(out, lineterminator="\n")
         w.writerow(head)
         w.writerows(zip(*(c.tolist() for c in cols)))
         return out.getvalue()
 
-    def to_python(self):
-        """Script équivalent, qui ne dépend que de la bibliothèque."""
+    def to_python(self, file="projet.json"):
+        """Script équivalent. Les grandes matrices y sont relues depuis `file`."""
         self._build()
-        names, taken, lines = {}, set(API) | {"stats", "range", "print"}, []
+        names, taken, lines = {}, set(API) | {"Graph", "complex", "stats", "range", "print"}, []
         for i in self.order():
             names[i] = _identifier(self.nodes[i]["name"], taken)
             taken.add(names[i])
             if isinstance(self._built[i], ValueError):
                 lines.append(f"# {names[i]} : {self._built[i]}")
             else:
-                lines.append(f"{names[i]} = {self.expression(i, names)}")
+                lines.append(f"{names[i]} = {self.expression(i, names, file)}")
         body = "\n".join(lines)
-        used = [n for n in API if re.search(rf"\b{n}\(", body)]
+        used = ["Graph"] * ("Graph.load(" in body) + [n for n in API if re.search(rf"\b{n}\(", body)]
         head = ["from scipy import stats"] if "stats." in body else []
         head += [f"from distgraph import {', '.join(used)}"] if used else []
         used_ids = {s for w in self.wires.values() for ss in w.values() for s in ss}

@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import argparse
+import base64
+import hashlib
 import json
 import os
 import threading
@@ -10,13 +12,18 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from pathlib import Path
 
+import numpy as np
+
 from .blocks import catalog
-from .graph import Graph
-from .laws import ComplexLaw
+from .engine import DEFAULT_SAMPLES
+from .graph import MAX_DIM, Graph
+from .matrices import check_covariance, parse_matrix
 
 STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
+          "/math.js": ("math.js", "text/javascript"),
           "/style.css": ("style.css", "text/css")}
-MAX_BODY = 5_000_000
+MAX_BODY = 40_000_000
+DRAFT_SAMPLES = 20_000
 
 EXAMPLE = {
     "nodes": [
@@ -32,15 +39,28 @@ EXAMPLE = {
 }
 
 
-def evaluate(body):
+def evaluate(body, file):
     graph = Graph(body["graph"])
-    laws = graph.evaluate()
-    out = {i: {"error": str(l)} if isinstance(l, ValueError) else l.summary() for i, l in laws.items()}
+    # Un brouillon suffit pendant qu'on modifie ; le calcul complet suit.
+    out = graph.summaries(n_samples=DRAFT_SAMPLES if body.get("draft") else DEFAULT_SAMPLES)
     q = body.get("query")
-    if q and q["node"] in laws and not isinstance(laws[q["node"]], (ValueError, ComplexLaw)):
-        law, x = laws[q["node"]], float(q["x"])
+    if q and "quantiles" in out.get(q["node"], {}):
+        law, x = graph.laws[q["node"]], float(q["x"])
         out[q["node"]]["query"] = {"x": x, "le": float(law.cdf(x)), "ge": law.sf_ge(x)}
-    return {"results": out, "python": graph.to_python()}
+    return {"results": out, "python": graph.to_python(file)}
+
+
+def read_matrix(body):
+    """Fichier importé -> matrice prête à ranger dans le projet."""
+    m = parse_matrix(base64.b64decode(body["data"]), str(body.get("name", "")))
+    if max(m.shape) > MAX_DIM:
+        raise ValueError(f"Au plus {MAX_DIM} composantes ici (reçu : {m.shape[0]} × {m.shape[1]}).")
+    check_covariance(m, True)
+    out = {"re": m.real.tolist()}
+    if np.iscomplexobj(m) and m.imag.any():
+        out["im"] = m.imag.tolist()
+    key = "m" + hashlib.sha256(json.dumps(out).encode()).hexdigest()[:12]
+    return {"key": key, "matrix": out, "size": len(m), "complex": "im" in out}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -92,7 +112,9 @@ class Handler(BaseHTTPRequestHandler):
         try:
             body = json.loads(self.rfile.read(size))
             if self.path == "/api/evaluate":
-                self._send(200, evaluate(body))
+                self._send(200, evaluate(body, str(self.path_file)))
+            elif self.path == "/api/matrix":
+                self._send(200, read_matrix(body))
             elif self.path == "/api/sample":
                 csv = Graph(body["graph"]).sample_csv(body["nodes"], int(body["n"]), body.get("seed"))
                 self._send(200, csv.encode(), "text/csv")

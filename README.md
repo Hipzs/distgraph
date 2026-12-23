@@ -52,6 +52,32 @@ Les complexes n'étant pas ordonnés, maximum et k-ième élément demandent d'a
 `z.abs2()`, `z.real()`, `z.imag()` ou `z.phase()` (bloc « Fonction »).
 Dans l'interface, « Tirer des points » télécharge un CSV, pour un bloc ou pour tous à la fois.
 
+## Vecteurs corrélés
+
+```python
+import numpy as np
+from distgraph import complex_normal_vector, load_matrix, normal_vector
+
+C = load_matrix("covariance.csv")        # ou .npy, ou directement un tableau numpy
+z = complex_normal_vector(0, C)          # C = E[(z - μ)(z - μ)ᴴ]
+z.abs2().reduce("kth_largest", 4)        # 4e plus grande puissance parmi les composantes
+z[0] - 2 * z[1]                          # combinaison linéaire : exacte
+z.sample(1000)                           # tableau (1000, nombre de composantes)
+```
+
+Dans l'interface, un vecteur passe sur **un seul fil** (épais), jusqu'à 256 composantes. Les
+opérations s'appliquent à chaque composante ; « Résumer le vecteur » les combine et
+« Composante i » en extrait une (numérotée à partir de 1, contre 0 en Python).
+La covariance se saisit à la main (jusqu'à 12 × 12) ou s'importe en CSV ou `.npy`. Fichiers CSV :
+virgule, point-virgule, tabulation ou espaces ; complexes écrits `0.5+0.2i` ou `0.5+0.2j`.
+Pendant les modifications, un brouillon à 20 000 tirages s'affiche avant le calcul complet.
+
+## Lire un bloc
+
+Chaque bloc indique ce qu'il représente, le nom et le type de ses entrées et sorties, et la formule
+analytique quand le calcul est exact (détail à droite ; `x.formula()` la rend en LaTeX).
+Couleurs des ports et des fils, comme dans GNU Radio : complexe en bleu, réel en orange.
+
 ## Tirage partagé ou nouveau tirage
 
 - Un bloc branché à deux endroits garde **le même tirage** : `x - x` vaut toujours 0.
@@ -66,10 +92,13 @@ Chaque résultat indique sa méthode (`.exact` en Python).
 |---|---|
 | Lois discrètes, y compris avec tirages partagés | exact, par énumération |
 | Max, min, k-ième élément de lois continues indépendantes | exact, par la répartition |
+| Toute combinaison linéaire de gaussiennes, même corrélées ou à tirage partagé | exact |
+| Composante d'un vecteur gaussien, ou fonction de cette composante | exact |
+| Max, k-ième élément d'un vecteur : composantes indépendantes / corrélées | exact / simulé |
 | Sommes de normales ; discrète + continue ; a·X + b ; exp, log, racine, carré, \|x\| | exact |
 | Gaussienne complexe : sommes, module, module carré, parties ; phase si centrée | exact |
 | Sommes de gamma ou d'exponentielles de même échelle, donc de \|z\|² centrés | exact |
-| Autres sommes ou produits de continues, tirage continu partagé, `max(X, 0)` avec X continue | simulé, 200 000 tirages |
+| Autres sommes ou produits de continues, tirage continu partagé hors combinaison de gaussiennes, `max(X, 0)` avec X continue | simulé, 200 000 tirages (moins pour les grands vecteurs) |
 | Calcul discret trop gros | simulé |
 
 « Exact » veut dire sans simulation, à la précision numérique près. Un moment qui n'existe pas
@@ -80,6 +109,7 @@ ou n'est pas fiable (queue très lourde) s'affiche « — » ; en simulation, ce
 - `engine.py` : variables aléatoires, calcul exact, simulation
 - `laws.py` : représentation d'une loi, statistiques, données des graphiques
 - `blocks.py` : catalogue des blocs ; une entrée ajoutée ici apparaît dans l'interface et l'export
+- `formulas.py` : formules analytiques ; `matrices.py` : lecture et contrôle des covariances
 - `graph.py` : fichier de projet, export Python
 - `server.py`, `static/` : serveur local et interface, sans étape de compilation
 

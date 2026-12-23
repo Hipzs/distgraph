@@ -1,9 +1,12 @@
+import base64
 import copy
+import io
 import json
 import threading
 import urllib.error
 import urllib.request
 
+import numpy as np
 import pytest
 
 from distgraph import Graph
@@ -23,15 +26,46 @@ def test_example_and_python_export():
 def test_every_block_works_with_defaults():
     for b in BLOCKS.values():
         ports = [p for p in range(len(b.inputs)) for _ in range(3 if b.variadic else 1)]
-        g = Graph({"nodes": [{"id": f"d{i}", "type": "die", "name": "d"} for i in range(len(ports))]
+        source = {"type": "vector", "params": {"kind": "real"}} if b.inputs and b.inputs[0][1] == "vecteur" else {"type": "die"}
+        g = Graph({"nodes": [{"id": f"d{i}", "name": "d", **source} for i in range(len(ports))]
                    + [{"id": "x", "type": b.type, "name": "résultat"}],
                    "edges": [{"from": f"d{i}", "to": "x", "port": p} for i, p in enumerate(ports)]})
         law = g.evaluate()["x"]
         assert not isinstance(law, Exception), (b.type, law)
-        json.dumps(law.summary(), allow_nan=False)
+        summary = g.summaries()["x"]
+        json.dumps(summary, allow_nan=False)
+        assert bool(summary["formula"]) == law.exact, b.type
+        assert b.help, b.type
         scope = {}
         exec(g.to_python(), scope)
         assert scope["resultat"].mean() == pytest.approx(law.mean), b.type
+
+
+def test_imported_matrix(server):
+    n = 40
+    m = 0.5 ** abs(np.subtract.outer(np.arange(n), np.arange(n))) * np.exp(1j * np.subtract.outer(np.arange(n), np.arange(n)))
+    buf = io.BytesIO()
+    np.save(buf, m)
+    r = call(server, "/api/matrix", {"name": "h.npy", "data": base64.b64encode(buf.getvalue()).decode()})
+    assert r["size"] == n and r["complex"]
+    graph = {"nodes": [{"id": "v", "type": "vector", "name": "h", "params": {"cov": {"ref": r["key"]}}},
+                       {"id": "s", "type": "reduce", "name": "s", "params": {"agg": "sum"}}],
+             "edges": [{"from": "v", "to": "s"}], "matrices": {r["key"]: r["matrix"]}}
+    call(server, "/api/save", {"graph": graph})
+    out = call(server, "/api/evaluate", {"graph": graph, "draft": True})
+    assert out["results"]["s"]["std"] == pytest.approx(m.sum().real ** 0.5)
+    scope = {}
+    exec(out["python"], scope)                       # relit la matrice dans le projet
+    assert scope["s"].std() == pytest.approx(m.sum().real ** 0.5)
+    assert call_text(server, "/api/sample", {"graph": graph, "nodes": ["v"], "n": 5}).count("(re)") == n
+
+
+def test_correlated_vector_keeps_component_formula():
+    g = Graph({"nodes": [{"id": "v", "type": "vector", "name": "v"},
+                         {"id": "p", "type": "apply", "name": "p", "params": {"f": "abs2"}}],
+               "edges": [{"from": "v", "to": "p"}]})
+    p = g.summaries(n_samples=5000)["p"]
+    assert not p["exact"] and not p["formula"] and "Exp" in p["marginal"][0]
 
 
 def test_errors_stay_local():
@@ -61,12 +95,16 @@ def server(tmp_path):
     s.server_close()
 
 
-def call(server, path, body=None, **headers):
+def call(*args, **headers):
+    return json.loads(call_text(*args, **headers))
+
+
+def call_text(server, path, body=None, **headers):
     req = urllib.request.Request(f"http://127.0.0.1:{server.server_port}{path}",
                                  json.dumps(body).encode() if body else None,
                                  {"Content-Type": "application/json", **headers})
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    return json.loads(opener.open(req).read())
+    return opener.open(req).read().decode()
 
 
 def test_server_roundtrip(server):

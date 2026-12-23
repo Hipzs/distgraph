@@ -9,13 +9,15 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
+from .matrices import parse_number
+
 
 @dataclass
 class Param:
     name: str
     label: str
     default: object
-    kind: str = "float"            # float, int, choice, text
+    kind: str = "float"            # float, int, choice, text, matrix
     min: float | None = None
     max: float | None = None
     choices: list = field(default_factory=list)
@@ -27,6 +29,8 @@ class Param:
             return raw
         if self.kind == "text":
             return str(raw)
+        if self.kind == "matrix":
+            return raw          # lue par Graph, qui a accès aux matrices importées
         try:
             x = float(raw)
         except (TypeError, ValueError):
@@ -51,7 +55,8 @@ class Block:
     group: str
     code: object                    # (entrées: list[str], params: dict) -> expression
     params: list = field(default_factory=list)
-    inputs: list = field(default_factory=list)   # noms des ports
+    inputs: list = field(default_factory=list)   # (nom, type accepté) des ports
+    output: str = "Y"
     variadic: bool = False          # un seul port, qui accepte plusieurs fils
     help: str = ""
 
@@ -83,6 +88,26 @@ def parse_table(text):
     return out
 
 
+def parse_mean(text):
+    """« 0 » ou « 0; 1; 2+1i » -> un nombre ou une liste."""
+    sep = ";" if ";" in text else ","
+    values = [parse_number(t) for t in text.split(sep) if t.strip()]
+    if not values:
+        raise ValueError("Moyenne : écris un nombre, ou un par composante.")
+    values = [z if z.imag else z.real for z in values]
+    return values[0] if len(values) == 1 else values
+
+
+def _vector_code(i, p):
+    name = "complex_normal_vector" if p["kind"] == "complex" else "normal_vector"
+    return f"{name}({parse_mean(p['mean'])!r}, {p['cov']})"
+
+
+def _reduce_code(i, p):
+    k = f", k={p['k']}" if p["agg"].startswith(("kth", "sum_")) else ""
+    return f"{i[0]}.reduce({p['agg']!r}{k})"
+
+
 def _call(name):
     return lambda i, p: f"{name}({', '.join(i)})"
 
@@ -100,78 +125,114 @@ def _scipy(expr):
     return lambda i, p: "from_scipy(stats." + expr.format(**p) + ")"
 
 
-SOURCES, COMBINE, TRANSFORM, LOGIC = "Sources", "Combiner", "Transformer", "Conditions"
+SOURCES, VECTORS, COMBINE, TRANSFORM, LOGIC = ("Sources", "Vecteurs", "Combiner", "Transformer",
+                                               "Conditions")
+REAL, ANY, VEC = "réel", "réel ou complexe", "vecteur"
 
 BLOCKS = {b.type: b for b in [
     Block("die", "Dé", SOURCES, lambda i, p: f"discrete(range(1, {p['sides'] + 1}))",
-          [Param("sides", "Faces", 6, "int", 1, 10000)]),
+          [Param("sides", "Faces", 6, "int", 1, 10000)], output="X",
+          help="Un entier entre 1 et le nombre de faces, tous équiprobables."),
     Block("table", "Table de valeurs", SOURCES, lambda i, p: f"discrete({parse_table(p['table'])!r})",
-          [Param("table", "valeur:poids", "1:0.5, 2:0.3, 10:0.2", "text")],
+          [Param("table", "valeur:poids", "1:0.5, 2:0.3, 10:0.2", "text")], output="X",
           help="Valeurs et poids, ou une simple liste d'observations."),
     Block("constant", "Constante", SOURCES, lambda i, p: f"constant({p['value']!r})",
-          [Param("value", "Valeur", 1)]),
+          [Param("value", "Valeur", 1)], output="X", help="Toujours la même valeur."),
     Block("bernoulli", "Oui / non", SOURCES, lambda i, p: f"discrete([1, 0], [{p['p']!r}, {1 - p['p']!r}])",
-          [Param("p", "Probabilité", 0.5, min=0, max=1)], help="Vaut 1 avec la probabilité donnée, sinon 0."),
+          [Param("p", "Probabilité", 0.5, min=0, max=1)], output="X",
+          help="Vaut 1 avec la probabilité donnée, sinon 0."),
     Block("binomial", "Binomiale", SOURCES, _scipy("binom({n}, {p!r})"),
-          [Param("n", "Essais", 10, "int", 1, 10000), Param("p", "Probabilité", 0.5, min=0, max=1)]),
+          [Param("n", "Essais", 10, "int", 1, 10000), Param("p", "Probabilité", 0.5, min=0, max=1)],
+          output="X", help="Nombre de succès parmi n essais."),
     Block("poisson", "Poisson", SOURCES, _scipy("poisson({lam!r})"),
-          [Param("lam", "Moyenne", 3, min=POS, max=10000)]),
+          [Param("lam", "Moyenne", 3, min=POS, max=10000)], output="X",
+          help="Nombre d'événements rares sur une période."),
     Block("normal", "Normale", SOURCES, lambda i, p: f"normal({p['mu']!r}, {p['sigma']!r})",
-          [Param("mu", "Moyenne", 0), Param("sigma", "Écart-type", 1, min=POS)]),
+          [Param("mu", "Moyenne", 0), Param("sigma", "Écart-type", 1, min=POS)], output="X",
+          help="Gaussienne réelle."),
     Block("complex_normal", "Gaussienne complexe", SOURCES,
           lambda i, p: "complex_normal(" + (f"{p['re']!r}" if p["im"] == 0 else f"complex({p['re']!r}, {p['im']!r})")
           + f", {p['var']!r})",
           [Param("var", "Variance totale", 1, min=POS), Param("re", "Moyenne (re)", 0), Param("im", "Moyenne (im)", 0)],
+          output="z",
           help="Circulaire. Variance totale E|z − μ|² : la moitié sur chaque partie, réelle et imaginaire."),
     Block("uniform", "Uniforme", SOURCES, _scipy("uniform({a!r}, {b!r} - {a!r})"),
-          [Param("a", "Minimum", 0), Param("b", "Maximum", 1)]),
+          [Param("a", "Minimum", 0), Param("b", "Maximum", 1)], output="X",
+          help="Toutes les valeurs de l'intervalle se valent."),
     Block("exponential", "Exponentielle", SOURCES, lambda i, p: f"exponential({p['mean']!r})",
-          [Param("mean", "Moyenne", 1, min=POS)]),
+          [Param("mean", "Moyenne", 1, min=POS)], output="X",
+          help="Temps d'attente sans mémoire."),
     Block("lognormal", "Log-normale", SOURCES, lambda i, p: f"normal({p['mu']!r}, {p['sigma']!r}).apply('exp')",
-          [Param("mu", "μ du log", 0), Param("sigma", "σ du log", 0.5, min=POS, max=5)]),
+          [Param("mu", "μ du log", 0), Param("sigma", "σ du log", 0.5, min=POS, max=5)],
+          output="X", help="Exponentielle d'une gaussienne."),
     Block("gamma", "Gamma", SOURCES, lambda i, p: f"gamma({p['shape']!r}, {p['scale']!r})",
-          [Param("shape", "Forme", 2, min=0.05), Param("scale", "Échelle", 1, min=POS)]),
+          [Param("shape", "Forme", 2, min=0.05), Param("scale", "Échelle", 1, min=POS)], output="X",
+          help="Somme d'exponentielles, généralisée."),
     Block("beta", "Bêta", SOURCES, _scipy("beta({a!r}, {b!r})"),
-          [Param("a", "α", 2, min=0.05), Param("b", "β", 5, min=0.05)]),
+          [Param("a", "α", 2, min=0.05), Param("b", "β", 5, min=0.05)], output="X",
+          help="Une proportion entre 0 et 1."),
 
-    Block("max", "Maximum", COMBINE, _call("maximum"), variadic=True, inputs=["entrées"]),
-    Block("min", "Minimum", COMBINE, _call("minimum"), variadic=True, inputs=["entrées"]),
+    Block("vector", "Vecteur gaussien", VECTORS, _vector_code,
+          [Param("kind", "Type", "complex", "choice", choices=[("real", "réel"), ("complex", "complexe")]),
+           Param("cov", "Covariance", {"rows": [["1", "0.5"], ["0.5", "1"]]}, "matrix"),
+           Param("mean", "Moyenne : un nombre, ou un par composante", "0", "text")],
+          output="x", help="Composantes corrélées, transportées sur un seul fil."),
+    Block("component", "Composante i", VECTORS, lambda i, p: f"{i[0]}[{p['i'] - 1}]",
+          [Param("i", "i", 1, "int", 1)], inputs=[("x", VEC)], output="x_i",
+          help="Extrait une valeur du vecteur (la première porte le numéro 1)."),
+    Block("reduce", "Résumer le vecteur", VECTORS, _reduce_code,
+          [Param("agg", "Garder", "max", "choice", choices=AGG), Param("k", "k", 2, "int", 1)],
+          inputs=[("x", VEC)], help="Combine toutes les composantes en une seule valeur."),
+
+    Block("max", "Maximum", COMBINE, _call("maximum"), variadic=True, inputs=[("entrées", REAL)],
+          help="La plus grande des entrées branchées."),
+    Block("min", "Minimum", COMBINE, _call("minimum"), variadic=True, inputs=[("entrées", REAL)],
+          help="La plus petite des entrées branchées."),
     Block("kth", "k-ième élément", COMBINE,
           lambda i, p: f"kth_{p['side']}({p['k']}, {', '.join(i)})",
           [Param("k", "Rang", 2, "int", 1),
            Param("side", "En partant du", "largest", "choice",
                  choices=[("largest", "plus grand"), ("smallest", "plus petit")])],
-          variadic=True, inputs=["entrées"], help="Le k-ième élément parmi les entrées branchées."),
-    Block("add", "Somme", COMBINE, _call("total"), variadic=True, inputs=["entrées"]),
-    Block("mul", "Produit", COMBINE, _call("product"), variadic=True, inputs=["entrées"]),
-    Block("sub", "Différence", COMBINE, _infix("-"), inputs=["A", "B"], help="A − B"),
-    Block("div", "Quotient", COMBINE, _infix("/"), inputs=["A", "B"], help="A ÷ B"),
+          variadic=True, inputs=[("entrées", REAL)], help="Le k-ième élément parmi les entrées branchées."),
+    Block("add", "Somme", COMBINE, _call("total"), variadic=True, inputs=[("entrées", ANY)],
+          help="La somme des entrées branchées."),
+    Block("mul", "Produit", COMBINE, _call("product"), variadic=True, inputs=[("entrées", ANY)],
+          help="Le produit des entrées branchées."),
+    Block("sub", "Différence", COMBINE, _infix("-"), inputs=[("A", ANY), ("B", ANY)], output="A − B",
+          help="Retire B de A."),
+    Block("div", "Quotient", COMBINE, _infix("/"), inputs=[("A", ANY), ("B", ANY)], output="A ÷ B",
+          help="Divise A par B."),
 
     Block("repeat", "Répéter n fois", TRANSFORM, _repeat_code,
           [Param("n", "Tirages", 4, "int", 1, 100000), Param("agg", "Garder", "sum", "choice", choices=AGG),
-           Param("k", "k", 3, "int", 1)], inputs=["X"],
+           Param("k", "k", 3, "int", 1)], inputs=[("X", ANY)],
           help="Fait n nouveaux tirages indépendants de X, puis les résume."),
     Block("affine", "a·X + b", TRANSFORM, lambda i, p: f"{i[0]} * {p['a']!r} + {p['b']!r}",
-          [Param("a", "a", 1), Param("b", "b", 0)], inputs=["X"]),
+          [Param("a", "a", 1), Param("b", "b", 0)], inputs=[("X", ANY)],
+          output="a·X + b", help="Change l'échelle et décale."),
     Block("apply", "Fonction", TRANSFORM, lambda i, p: f"{i[0]}.apply({p['f']!r})",
-          [Param("f", "Fonction", "abs", "choice", choices=FUN)], inputs=["X"]),
-    Block("fresh", "Nouveau tirage", TRANSFORM, lambda i, p: f"{i[0]}.fresh()", inputs=["X"],
+          [Param("f", "Fonction", "abs", "choice", choices=FUN)], inputs=[("X", ANY)],
+          output="f(X)", help="Applique la fonction à chaque valeur."),
+    Block("fresh", "Nouveau tirage", TRANSFORM, lambda i, p: f"{i[0]}.fresh()", inputs=[("X", ANY)], output="X′",
           help="Copie indépendante de X : même loi, autre tirage."),
 
     Block("compare", "Comparer", LOGIC,
           lambda i, p: f"{i[0]}.eq({i[1]})" if p["op"] == "==" else f"{i[0]} {p['op']} {i[1]}",
-          [Param("op", "Test", ">", "choice", choices=CMP)], inputs=["A", "B"],
+          [Param("op", "Test", ">", "choice", choices=CMP)], inputs=[("A", REAL), ("B", REAL)], output="0 ou 1",
           help="Vaut 1 si le test est vrai, sinon 0. Sa moyenne est la probabilité."),
-    Block("where", "Si / sinon", LOGIC, _call("where"), inputs=["si", "alors", "sinon"]),
+    Block("where", "Si / sinon", LOGIC, _call("where"),
+          inputs=[("si", "0 ou 1"), ("alors", ANY), ("sinon", ANY)],
+          help="Prend « alors » quand « si » n'est pas nul, sinon « sinon »."),
     Block("mixture", "Mélange", LOGIC, lambda i, p: f"mixture({p['p']!r}, {i[0]}, {i[1]})",
-          [Param("p", "Probabilité de A", 0.5, min=0, max=1)], inputs=["A", "B"]),
+          [Param("p", "Probabilité de A", 0.5, min=0, max=1)], inputs=[("A", ANY), ("B", ANY)],
+          help="A avec la probabilité donnée, sinon B."),
 ]}
 
 
 def catalog():
     return [{
         "type": b.type, "label": b.label, "group": b.group, "help": b.help,
-        "inputs": b.inputs, "variadic": b.variadic,
+        "inputs": [{"name": n, "accepts": a} for n, a in b.inputs], "output": b.output, "variadic": b.variadic,
         "params": [{"name": p.name, "label": p.label, "default": p.default, "kind": p.kind,
                     "min": p.min, "max": p.max, "choices": p.choices} for p in b.params],
     } for b in BLOCKS.values()]
