@@ -121,7 +121,7 @@ BLOCKS = {b.type: b for b in [
     Block("complex_normal", "Gaussienne complexe", SOURCES,
           lambda i, p: "complex_normal(" + (f"{p['re']!r}" if p["im"] == 0 else f"complex({p['re']!r}, {p['im']!r})")
           + f", {p['var']!r})",
-          [Param("var", "Variance", 1, min=POS), Param("re", "Moyenne (re)", 0), Param("im", "Moyenne (im)", 0)],
+          [Param("var", "Variance totale", 1, min=POS), Param("re", "Moyenne (re)", 0), Param("im", "Moyenne (im)", 0)],
           help="Circulaire. Variance totale E|z − μ|² : la moitié sur chaque partie, réelle et imaginaire."),
     Block("uniform", "Uniforme", SOURCES, _scipy("uniform({a!r}, {b!r} - {a!r})"),
           [Param("a", "Minimum", 0), Param("b", "Maximum", 1)]),

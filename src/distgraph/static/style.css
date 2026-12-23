@@ -50,7 +50,7 @@ main { flex: 1; display: flex; min-height: 0; }
 .node .name:hover { border-color: var(--grid); }
 .node .kind { padding: 0 13px 4px; color: var(--ink-2); font-size: 12px; cursor: move; }
 .node .remove { border: 0; background: none; color: var(--ink-2); padding: 0 6px; font-size: 16px; }
-.param { display: grid; grid-template-columns: 1fr 104px; align-items: center; gap: 6px; padding: 2px 12px; }
+.param { display: grid; grid-template-columns: 1fr 92px; align-items: center; gap: 6px; padding: 2px 12px; }
 .param.wide { grid-template-columns: 1fr; }
 .param span { color: var(--ink-2); }
 .param input, .param select { width: 100%; padding: 2px 6px; }
