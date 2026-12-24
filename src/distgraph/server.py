@@ -2,8 +2,6 @@
 from __future__ import annotations
 
 import argparse
-import base64
-import hashlib
 import json
 import os
 import threading
@@ -12,55 +10,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from pathlib import Path
 
-import numpy as np
-
-from .blocks import catalog
-from .engine import DEFAULT_SAMPLES
-from .graph import MAX_DIM, Graph
-from .matrices import check_covariance, parse_matrix
+from . import api
+from .graph import Graph
 
 STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
           "/math.js": ("math.js", "text/javascript"),
           "/style.css": ("style.css", "text/css")}
 MAX_BODY = 40_000_000
-DRAFT_SAMPLES = 20_000
-
-EXAMPLE = {
-    "nodes": [
-        {"id": "n1", "type": "die", "name": "Dé", "x": 40, "y": 60, "params": {"sides": 6}},
-        {"id": "n2", "type": "repeat", "name": "4 dés, garder 3", "x": 330, "y": 40,
-         "params": {"n": 4, "agg": "sum_top", "k": 3}},
-        {"id": "n3", "type": "normal", "name": "Adversaire", "x": 40, "y": 400,
-         "params": {"mu": 11, "sigma": 2.5}},
-        {"id": "n4", "type": "compare", "name": "Victoire", "x": 620, "y": 250, "params": {"op": ">"}},
-    ],
-    "edges": [{"from": "n1", "to": "n2", "port": 0}, {"from": "n2", "to": "n4", "port": 0},
-              {"from": "n3", "to": "n4", "port": 1}],
-}
-
-
-def evaluate(body, file):
-    graph = Graph(body["graph"])
-    # Un brouillon suffit pendant qu'on modifie ; le calcul complet suit.
-    out = graph.summaries(n_samples=DRAFT_SAMPLES if body.get("draft") else DEFAULT_SAMPLES)
-    q = body.get("query")
-    if q and "quantiles" in out.get(q["node"], {}):
-        law, x = graph.laws[q["node"]], float(q["x"])
-        out[q["node"]]["query"] = {"x": x, "le": float(law.cdf(x)), "ge": law.sf_ge(x)}
-    return {"results": out, "python": graph.to_python(file)}
-
-
-def read_matrix(body):
-    """Fichier importé -> matrice prête à ranger dans le projet."""
-    m = parse_matrix(base64.b64decode(body["data"]), str(body.get("name", "")))
-    if max(m.shape) > MAX_DIM:
-        raise ValueError(f"Au plus {MAX_DIM} composantes ici (reçu : {m.shape[0]} × {m.shape[1]}).")
-    check_covariance(m, True)
-    out = {"re": m.real.tolist()}
-    if np.iscomplexobj(m) and m.imag.any():
-        out["im"] = m.imag.tolist()
-    key = "m" + hashlib.sha256(json.dumps(out).encode()).hexdigest()[:12]
-    return {"key": key, "matrix": out, "size": len(m), "complex": "im" in out}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -95,8 +51,8 @@ class Handler(BaseHTTPRequestHandler):
             name, mime = STATIC[self.path]
             self._send(200, (files("distgraph") / "static" / name).read_bytes(), mime)
         elif self.path == "/api/project":
-            graph = json.loads(self.path_file.read_text("utf-8")) if self.path_file.exists() else EXAMPLE
-            self._send(200, {"file": self.path_file.name, "graph": graph, "blocks": catalog()})
+            graph = json.loads(self.path_file.read_text("utf-8")) if self.path_file.exists() else None
+            self._send(200, api.project(self.path_file.name, graph))
         else:
             self._send(404, {"error": "Introuvable."})
 
@@ -112,11 +68,11 @@ class Handler(BaseHTTPRequestHandler):
         try:
             body = json.loads(self.rfile.read(size))
             if self.path == "/api/evaluate":
-                self._send(200, evaluate(body, str(self.path_file)))
+                self._send(200, api.evaluate(body, str(self.path_file)))
             elif self.path == "/api/matrix":
-                self._send(200, read_matrix(body))
+                self._send(200, api.read_matrix(body))
             elif self.path == "/api/sample":
-                csv = Graph(body["graph"]).sample_csv(body["nodes"], int(body["n"]), body.get("seed"))
+                csv = api.sample(body)
                 self._send(200, csv.encode(), "text/csv")
             elif self.path == "/api/save":
                 Graph(body["graph"])

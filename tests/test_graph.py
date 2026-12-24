@@ -11,7 +11,8 @@ import pytest
 
 from distgraph import Graph
 from distgraph.blocks import BLOCKS
-from distgraph.server import EXAMPLE, make_server
+from distgraph.api import EXAMPLE, handle_json
+from distgraph.server import make_server
 
 
 def test_example_and_python_export():
@@ -66,6 +67,14 @@ def test_correlated_vector_keeps_component_formula():
                "edges": [{"from": "v", "to": "p"}]})
     p = g.summaries(n_samples=5000)["p"]
     assert not p["exact"] and not p["formula"] and "Exp" in p["marginal"][0]
+
+
+def test_web_entry_point():
+    ok = json.loads(handle_json("/api/evaluate", json.dumps({"graph": EXAMPLE})))["ok"]
+    assert ok["results"]["n1"]["mean"] == 3.5 and "discrete" in ok["python"]
+    csv = json.loads(handle_json("/api/sample", json.dumps({"graph": EXAMPLE, "nodes": ["n1"], "n": 3})))["ok"]
+    assert csv.count("\n") == 4
+    assert "vide" in json.loads(handle_json("/api/matrix", '{"name": "a.csv", "data": ""}'))["error"]
 
 
 def test_errors_stay_local():

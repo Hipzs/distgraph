@@ -17,6 +17,16 @@ modification ; un nouveau projet démarre avec un exemple. Le serveur n'écoute 
 - Clic sur un bloc à gauche : l'ajouter. Tirer d'un rond à un bloc : relier. Clic sur un fil : débrancher.
 - Molette : zoom. Glisser le fond : se déplacer. Suppr : supprimer. Ctrl+Z : annuler.
 
+## Version site web
+
+Le même outil existe sans installation : Python y tourne dans le navigateur (Pyodide), aucun calcul
+ni projet n'est envoyé à un serveur. La première visite télécharge environ 30 Mo.
+Le projet est gardé dans le navigateur ; « Télécharger » et « Ouvrir » l'échangent avec la version locale.
+
+Pour publier : **Settings > Pages > Source > GitHub Actions**, puis **Actions > Tests et site web >
+Run workflow**. Ensuite, chaque modification de `main` met le site à jour si les tests passent.
+Pour l'essayer sur ta machine : `python tools/build_site.py && python -m http.server -d _site`.
+
 ## En Python
 
 ```python
@@ -111,6 +121,7 @@ ou n'est pas fiable (queue très lourde) s'affiche « — » ; en simulation, ce
 - `blocks.py` : catalogue des blocs ; une entrée ajoutée ici apparaît dans l'interface et l'export
 - `formulas.py` : formules analytiques ; `matrices.py` : lecture et contrôle des covariances
 - `graph.py` : fichier de projet, export Python
+- `api.py` : réponses à l'interface, communes au serveur local et au site web
 - `server.py`, `static/` : serveur local et interface, sans étape de compilation
 
 Tests : `pytest`

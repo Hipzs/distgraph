@@ -1,0 +1,73 @@
+"""Ce que l'interface demande au moteur, sans dépendre d'un serveur : utilisé par
+`server.py` en local, et par Pyodide dans la version web (voir tools/build_site.py)."""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+
+import numpy as np
+
+from .blocks import catalog
+from .engine import DEFAULT_SAMPLES
+from .graph import MAX_DIM, Graph
+from .matrices import check_covariance, parse_matrix
+
+DRAFT_SAMPLES = 20_000
+
+EXAMPLE = {
+    "nodes": [
+        {"id": "n1", "type": "die", "name": "Dé", "x": 40, "y": 60, "params": {"sides": 6}},
+        {"id": "n2", "type": "repeat", "name": "4 dés, garder 3", "x": 330, "y": 40,
+         "params": {"n": 4, "agg": "sum_top", "k": 3}},
+        {"id": "n3", "type": "normal", "name": "Adversaire", "x": 40, "y": 400,
+         "params": {"mu": 11, "sigma": 2.5}},
+        {"id": "n4", "type": "compare", "name": "Victoire", "x": 620, "y": 250, "params": {"op": ">"}},
+    ],
+    "edges": [{"from": "n1", "to": "n2", "port": 0}, {"from": "n2", "to": "n4", "port": 0},
+              {"from": "n3", "to": "n4", "port": 1}],
+}
+
+
+def evaluate(body, file):
+    graph = Graph(body["graph"])
+    # Un brouillon suffit pendant qu'on modifie ; le calcul complet suit.
+    out = graph.summaries(n_samples=DRAFT_SAMPLES if body.get("draft") else DEFAULT_SAMPLES)
+    q = body.get("query")
+    if q and "quantiles" in out.get(q["node"], {}):
+        law, x = graph.laws[q["node"]], float(q["x"])
+        out[q["node"]]["query"] = {"x": x, "le": float(law.cdf(x)), "ge": law.sf_ge(x)}
+    return {"results": out, "python": graph.to_python(file)}
+
+
+def read_matrix(body):
+    """Fichier importé -> matrice prête à ranger dans le projet."""
+    m = parse_matrix(base64.b64decode(body["data"]), str(body.get("name", "")))
+    if max(m.shape) > MAX_DIM:
+        raise ValueError(f"Au plus {MAX_DIM} composantes ici (reçu : {m.shape[0]} × {m.shape[1]}).")
+    check_covariance(m, True)
+    out = {"re": m.real.tolist()}
+    if np.iscomplexobj(m) and m.imag.any():
+        out["im"] = m.imag.tolist()
+    key = "m" + hashlib.sha256(json.dumps(out).encode()).hexdigest()[:12]
+    return {"key": key, "matrix": out, "size": len(m), "complex": "im" in out}
+
+
+def sample(body):
+    return Graph(body["graph"]).sample_csv(body["nodes"], int(body["n"]), body.get("seed"))
+
+
+def project(file, graph=None):
+    return {"file": file, "graph": graph or EXAMPLE, "blocks": catalog()}
+
+
+def handle_json(path, text):
+    """Point d'entrée de la version web : JSON (ou CSV) en texte, erreurs comprises."""
+    body = json.loads(text)
+    try:
+        if path == "/api/sample":
+            return json.dumps({"ok": sample(body)})
+        out = read_matrix(body) if path == "/api/matrix" else evaluate(body, "projet.json")
+        return json.dumps({"ok": out}, allow_nan=False)
+    except (ValueError, KeyError, TypeError) as e:
+        return json.dumps({"error": str(e) or "Requête invalide."})

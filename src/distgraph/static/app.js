@@ -39,11 +39,24 @@ const typeName = r => (r.complex ? "complexe" : "réel") + (r.vector ? " × " + 
 const mean = r => !r.complex ? fmt(r.mean)
   : `${fmt(r.mean[0], 3)} ${r.mean[1] < 0 ? "−" : "+"} ${fmt(Math.abs(r.mean[1]), 3)} i`;
 const node = id => graph.nodes.find(n => n.id === id);
+// Deux moteurs possibles : le serveur local, ou Python dans le navigateur (site web).
+const web = document.documentElement.dataset.mode === "web" ? await import("./web.js") : null;
+const saved = web ? "Enregistré dans ce navigateur" : "Enregistré";
 async function post(path, body) {
-  const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (web) return web.call(path, body);
+  let r;
+  try {
+    r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  } catch { throw new Error("Serveur arrêté : relance distgraph"); }
+  if (r.ok && path === "/api/sample") return r.text();
   const data = await r.json();
   if (!r.ok) throw new Error(data.error);
   return data;
+}
+function download(text, name, type) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  el("a", { href: url, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 function status(text, bad = false) { $("#status").textContent = text; $("#status").className = bad ? "bad" : ""; }
 
@@ -68,8 +81,8 @@ async function save() {
   const sent = snapshot;
   try {
     await post("/api/save", { graph: payload(JSON.parse(sent)) });
-    if (sent === snapshot) status("Enregistré");
-  } catch (e) { status(e instanceof TypeError ? "Serveur arrêté : non enregistré" : e.message, true); }
+    if (sent === snapshot) status(saved);
+  } catch (e) { status("Non enregistré. " + e.message, true); }
 }
 function travel(from, to) {
   if (!from.length) return;
@@ -96,7 +109,7 @@ async function compute() {
       graph.nodes.forEach(showResult); drawWires(); inspect();
     }
   } catch (e) {
-    if (run === evalRun) status(e instanceof TypeError ? "Serveur arrêté : relance distgraph" : e.message, true);
+    if (run === evalRun) status(e.message, true);
   }
 }
 
@@ -431,13 +444,9 @@ function sampling(n) {
     b.onclick = async () => {
       b.disabled = true;
       try {
-        const r = await fetch("/api/sample", { method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ graph: payload(), nodes: ids(), n: +draws.n, seed: draws.seed === "" ? null : +draws.seed }) });
-        if (!r.ok) throw new Error((await r.json()).error);
-        const url = URL.createObjectURL(await r.blob());
-        el("a", { href: url, download: (ids().length > 1 ? "tirages" : n.name) + ".csv" }).click();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-      } catch (e) { status(e instanceof TypeError ? "Serveur arrêté : relance distgraph" : e.message, true); }
+        const csv = await post("/api/sample", { graph: payload(), nodes: ids(), n: +draws.n, seed: draws.seed === "" ? null : +draws.seed });
+        download(csv, (ids().length > 1 ? "tirages" : n.name) + ".csv", "text/csv");
+      } catch (e) { status(e.message, true); }
       b.disabled = false;
     };
     return b;
@@ -626,6 +635,13 @@ function editMatrix(n) {
   draw(); box.showModal();
 }
 
+function normalize(g) {
+  const out = { nodes: g.nodes ?? [], edges: g.edges ?? [] };
+  out.nodes.forEach((n, i) => { n.params ??= {}; n.x ??= 40 + 290 * (i % 4); n.y ??= 40 + 300 * Math.floor(i / 4); });
+  out.edges.forEach(e => e.port ??= 0);
+  return out;
+}
+
 // --- démarrage ---------------------------------------------------------------
 $("#undo").onclick = () => travel(past, future);
 $("#redo").onclick = () => travel(future, past);
@@ -638,11 +654,9 @@ $("#copy").onclick = async () => { await navigator.clipboard.writeText(python); 
 addEventListener("resize", drawWires);
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => inspect());
 
-const project = await (await fetch("/api/project")).json();
+const project = web ? await web.project() : await (await fetch("/api/project")).json();
 matrices = project.graph.matrices ?? {};
-graph = { nodes: project.graph.nodes ?? [], edges: project.graph.edges ?? [] };
-graph.nodes.forEach((n, i) => { n.params ??= {}; n.x ??= 40 + 260 * (i % 4); n.y ??= 40 + 240 * Math.floor(i / 4); });
-graph.edges.forEach(e => e.port ??= 0);
+graph = normalize(project.graph);
 blocks = Object.fromEntries(project.blocks.map(b => [b.type, b]));
 snapshot = JSON.stringify(graph);
 $("#file").textContent = project.file; document.title = project.file + " · distgraph";
@@ -655,4 +669,19 @@ for (const g of new Set(project.blocks.map(b => b.group))) {
 $("#undo").disabled = $("#redo").disabled = true;
 $("#empty").hidden = graph.nodes.length > 0;
 selected = graph.nodes.at(-1)?.id ?? null;
-render(); await compute(); fit();
+if (web) {
+  $("#web").hidden = false;
+  $("#save-file").onclick = () => download(JSON.stringify(payload(), null, 2), "projet.json", "application/json");
+  $("#open-file").onchange = async e => {
+    const file = e.target.files[0]; e.target.value = "";
+    if (!file) return;
+    try {
+      const g = JSON.parse(await file.text());
+      if (!Array.isArray(g.nodes) || g.nodes.some(n => !blocks[n.type])) throw new Error();
+      Object.assign(matrices, g.matrices);
+      graph = normalize(g); selected = null; changed(); fit();
+    } catch { status("Ce fichier n'est pas un projet distgraph.", true); }
+  };
+  web.onProgress(text => status(text));
+}
+render(); fit(); await compute(); if (web) status(""); fit();

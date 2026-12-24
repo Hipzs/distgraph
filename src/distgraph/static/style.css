@@ -130,3 +130,4 @@ dialog pre { overflow: auto; max-height: 60vh; padding: 12px; background: var(--
 dialog form { display: flex; justify-content: flex-end; gap: 8px; }
 @media (max-width: 1000px) { #inspector { width: 290px; } #palette { width: 140px; } }
 table.io th, table.io td { text-align: left; vertical-align: top; } table.io th { width: 64px; }
+#web { display: flex; gap: 8px; }
