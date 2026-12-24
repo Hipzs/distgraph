@@ -10,6 +10,7 @@ import math
 import re
 
 import sympy as sp
+from scipy import special, stats
 
 from .engine import NotExact
 from .formulas import independent, num
@@ -31,6 +32,101 @@ class Log10(sp.Function):
     def _latex(self, printer, exp=None):
         body = rf"\log_{{10}}\left({printer._print(self.args[0])}\right)"
         return body if exp is None else rf"\left({body}\right)^{{{exp}}}"
+
+
+def _numeric(f, *args):
+    values = [a.evalf() for a in args]
+    return sp.Float(float(f(*map(float, values)))) if all(v.is_number for v in values) else None
+
+
+class _Inverse(sp.Function):
+    """Réciproque d'une fonction de répartition classique, repérée par la probabilité q de dépasser."""
+
+    def _eval_is_real(self):
+        return True
+
+    def _eval_evalf(self, prec):
+        return _numeric(self.compute, *self.args)
+
+    def _latex(self, printer, exp=None):
+        *p, q = self.args
+        out = rf"{self.symbol(printer, *p)}\left({printer._print(sp.simplify(1 - q))}\right)"
+        return out if exp is None else rf"\left({out}\right)^{{{exp}}}"
+
+
+class NormalInv(_Inverse):
+    compute = staticmethod(lambda q: -special.ndtri(q))
+    symbol = staticmethod(lambda pr: r"\Phi^{-1}")
+
+
+class GammaInv(_Inverse):
+    compute = staticmethod(special.gammainccinv)
+    symbol = staticmethod(lambda pr, k: rf"P_{{{pr._print(k)}}}^{{-1}}")
+
+
+class Chi2Inv(_Inverse):
+    compute = staticmethod(lambda d, nc, q: stats.ncx2.isf(q, d, nc))
+    symbol = staticmethod(lambda pr, d, nc: rf"F_{{\chi'^{{2}}}}^{{-1}}")
+
+
+class BetaInv(sp.Function):
+    """q tel que I_q(a, b) = p."""
+
+    def _eval_is_real(self):
+        return True
+
+    def _eval_evalf(self, prec):
+        return _numeric(special.betaincinv, *self.args)
+
+    def _latex(self, printer, exp=None):
+        a, b, p = map(printer._print, self.args)
+        out = rf"I^{{-1}}\left({p};\, {a},\, {b}\right)"
+        return out if exp is None else rf"\left({out}\right)^{{{exp}}}"
+
+
+def upper(l, q):
+    """Seuil dépassé avec probabilité q, ou None sans forme connue."""
+    kind, *p = l
+    if kind == "normal":
+        return p[0] + sp.sqrt(p[1]) * NormalInv(q)
+    if kind == "gamma":
+        return -p[1] * sp.log(q) if p[0] == 1 else p[1] * GammaInv(p[0], q)
+    if kind == "rayleigh":
+        return sp.sqrt(-p[0] * sp.log(q))
+    if kind in ("ncx2", "rice"):
+        k, e, v = p if kind == "ncx2" else (sp.Integer(1), p[0] ** 2, p[1])
+        s = v / 2 * Chi2Inv(2 * k, 2 * e / v, q)
+        return s if kind == "ncx2" else sp.sqrt(s)
+    if kind == "uniform":
+        return p[1] - (p[1] - p[0]) * q
+    if kind == "lognormal":
+        return sp.exp(p[0] + sp.sqrt(p[1]) * NormalInv(q))
+    if kind == "dbgamma":
+        return 10 * Log10(upper(("gamma", *p), q))
+    if kind == "order":
+        inner, n, k = p
+        if k == 1:
+            q = 1 - (1 - q) ** (1 / n)
+        elif sp.simplify(n - k) == 0:
+            q = q ** (1 / n)
+        else:
+            q = BetaInv(k, n - k + 1, q)
+        return upper(inner, q)
+    return None
+
+
+def notes(s):
+    """Sens des fonctions utilisées dans un seuil."""
+    out = []
+    if s.has(GammaInv):
+        k = next(iter(s.atoms(GammaInv))).args[0]
+        out.append(rf"P_{{{tex(k)}}}(x) = \frac{{\gamma\left({tex(k)},\, x\right)}}{{\Gamma\left({tex(k)}\right)}}")
+    if s.has(Chi2Inv):
+        d, nc, _ = next(iter(s.atoms(Chi2Inv))).args
+        out.append(rf"F_{{\chi'^{{2}}}} : \chi'^{{2}}_{{{tex(d)}}}\left({tex(nc)}\right)")
+    if s.has(BetaInv):
+        out.append(r"I^{-1} : \text{réciproque de la bêta incomplète}")
+    return out
 
 
 DB = 10 / sp.log(10)
@@ -68,7 +164,7 @@ class LiteralSolver:
         return self.memo[node]
 
     def _agrees(self, node, law):
-        if law[0] in ("order", "detect"):
+        if law[0] in ("order", "detect", "tail"):
             return True         # construits sur des lois déjà vérifiées
         numeric = self.solver.law(node)
         mean, var = moments(law)
@@ -87,6 +183,12 @@ class LiteralSolver:
             return node.literal and (node.literal[0], *map(to_sympy, node.literal[1]))
         if op == "given":
             return self._given(*node.inputs)
+        if op == "threshold":
+            l, p = self.law(node.inputs[0]), to_sympy(node.literal[1][0])
+            s = l and upper(l, p if node.params["side"] == "above" else 1 - p)
+            return ("const", s) if s else None
+        if op in ("gt", "ge"):
+            return self._tail(node)
         if op == "detect":
             laws = [self.law(i) for i in node.inputs]
             return ("detect", *laws, to_sympy(node.literal[1][0])) if all(laws) else None
@@ -124,7 +226,7 @@ class LiteralSolver:
         return out
 
     def _form(self, n):
-        if n.op in ("source", "repeat", "component", "reduce", "given"):
+        if n.op in ("source", "repeat", "component", "reduce", "given", "threshold"):
             l = self.law(n)
             if l and l[0] == "const":
                 return {}, l[1]
@@ -167,6 +269,23 @@ class LiteralSolver:
         mean = c + sum(k * self.law(s)[1] for s, k in terms.items())
         var = sp.simplify(sum(k ** 2 * self.law(s)[2] for s, k in terms.items()))
         return ("const", mean) if var == 0 else (kinds.pop(), mean, var)
+
+    def _tail(self, node):
+        """x comparé à un nombre s."""
+        a, b = (self.law(i) or self._linear(i) for i in node.inputs)
+        if not a or not b or (a[0] == "const") == (b[0] == "const"):
+            return None
+        l, s, above = (a, b[1], 1) if b[0] == "const" else (b, a[1], 0)
+        if not cdf(l):
+            return None
+        value = float(self.solver.law(node.inputs[1 if above else 0]).values[0])
+        low = float(self.solver.law(node.inputs[0 if above else 1]).cdf(value))
+        inner = l
+        while inner[0] == "order":
+            inner = inner[1]
+        if inner[0] not in ("normal", "dbgamma") and not (value > 0 and 0 < low < 1):
+            return None         # hors du support : la formule ne vaut plus
+        return "tail", l, s, sp.Integer(above)
 
     def _given(self, x, cond):
         """x sachant a = b, gaussiens."""
@@ -237,6 +356,12 @@ class LiteralSolver:
     @staticmethod
     def _apply(f, l):
         kind, *p = l
+        if kind == "order":         # fonction croissante sur le support : le k-ième reste le k-ième
+            positive = p[0][0] in ("gamma", "ncx2", "rayleigh", "rice", "lognormal")
+            if not (f in ("exp", "db") or positive and f in ("square", "abs2", "db20")):
+                return None
+            inner = LiteralSolver._apply(f, p[0])
+            return inner and ("order", inner, *p[1:])
         if f == "db20":
             f, l = "db", l if kind == "const" else LiteralSolver._apply("abs2", l)
             if not l:
@@ -280,7 +405,7 @@ class LiteralSolver:
             return None
         kind, *p = l
         if agg in ("kth_largest", "kth_smallest"):
-            if kind in ("order", "const", "detect"):
+            if kind in ("order", "const", "detect", "tail"):
                 return None
             return "order", l, n, sp.simplify(k if agg == "kth_largest" else n - k + 1)
         if agg not in ("sum", "mean"):
@@ -359,7 +484,20 @@ def _symbols(l):
 def cdf(l, x="x"):
     """F(x) en LaTeX, ou None sans forme courante."""
     kind, *p = l
-    s = sp.Symbol(x, positive=True)
+    s = sp.Symbol(x, positive=True) if isinstance(x, str) else x
+    if kind == "order":
+        inner, n, k = p
+        c = cdf(inner, x)
+        if not c:
+            return None
+        if k == 1:
+            return rf"\left({c}\right)^{{{tex(n)}}}"
+        q = tail(inner, x)
+        if sp.simplify(n - k) == 0:
+            return rf"1-\left({q}\right)^{{{tex(n)}}}"
+        return rf"1-I_{{{q}}}\left({tex(k)},\, {tex(n - k + 1)}\right)"
+    if kind == "dbgamma" and p[0] == 1 and not isinstance(x, str):
+        x = tex(x)
     if kind == "normal":
         return rf"\Phi\left({tex((s - p[0]) / sp.sqrt(p[1]))}\right)"
     if kind == "gamma":
@@ -381,11 +519,27 @@ def cdf(l, x="x"):
     return None
 
 
+def tail(l, x="x"):
+    """1 - F(x) en LaTeX."""
+    c = cdf(l, x)
+    if not c:
+        return None
+    if c.startswith("1-"):
+        return c[2:]
+    return "1-" + (rf"\left({c}\right)" if l[0] == "uniform" else c)
+
+
 def lines(l):
     kind, *p = l
-    x = sp.Symbol("x", positive=True)
+    if kind == "tail":
+        law, s, above = p
+        direct = s.is_Symbol or s.is_number and not s.atoms(sp.Function)
+        x = s if direct else "s"
+        side = f"X > {tex(s) if direct else 's'}" if above else f"X < {tex(s) if direct else 's'}"
+        return [f"P({side}) = {tail(law, x) if above else cdf(law, x)}"] + ([] if direct else [f"s = {tex(s)}"] + notes(s))
     if kind == "const":
-        return [f"X = {tex(p[0])}"]
+        return [f"X = {tex(p[0])}"] + notes(p[0])
+    x = sp.Symbol("x", positive=True)
     if kind == "normal":
         mu, v = p
         d = sp.Symbol("x", real=True) - mu
@@ -447,33 +601,24 @@ def lines(l):
 
 
 def _detection(h0, h1, pfa):
-    a = tex(pfa)
-    s, S = r"s = F_0^{-1}\left(1-" + a + r"\right)", None
-    if h0[0] == "gamma" and h0[1] == 1:
-        S = -h0[2] * sp.log(pfa)
-        s = "s = " + tex(S)
-    elif h0[0] == "rayleigh":
-        S = sp.sqrt(-h0[1] * sp.log(pfa))
-        s = "s = " + tex(S)
-    elif h0[0] == "normal":
-        mu = "" if h0[1] == 0 else tex(h0[1]) + " + "
-        s = rf"s = {mu}{tex(sp.sqrt(h0[2]))} \, \Phi^{{-1}}\left(1-{a}\right)"
+    a, S = tex(pfa), upper(h0, pfa)
+    s = f"s = {tex(S)}" if S is not None else r"s = F_0^{-1}\left(1-" + a + r"\right)"
     if S is not None and h1[0] == "gamma" and h1[1] == 1:
         pd = rf"P_D = e^{{-\frac{{s}}{{{tex(h1[2])}}}}} = {a}^{{{tex(h0[2] / h1[2])}}}" if h0[0] == "gamma" \
             else rf"P_D = e^{{-\frac{{s}}{{{tex(h1[2])}}}}}"
         return [pd, s]
-    c = cdf(h1, "s")
-    if not c:
-        inner = [t.replace("F_X", "G").replace("F(x)", "F_1(x)") for t in lines(h1)] if h1[0] == "order" else []
-        return [r"P_D = 1-F_1(s)", s] + inner + ([f"F_0(x) = {cdf(h0)}"] if s.startswith("s = F_0") and cdf(h0) else [])
-    return ["P_D = " + (c[2:] if c.startswith("1-") else "1-" + c), s] + \
-        ([f"F_0(x) = {cdf(h0)}"] if s.startswith("s = F_0") and cdf(h0) else [])
+    after = [s] + (notes(S) if S is not None else [f"F_0(x) = {cdf(h0)}"] if cdf(h0) else [])
+    t = tail(h1, "s")
+    if t:
+        return [f"P_D = {t}"] + after
+    inner = [x.replace("F_X", "G").replace("F(x)", "F_1(x)") for x in lines(h1)] if h1[0] == "order" else []
+    return [r"P_D = 1-F_1(s)"] + after + inner
 
 
 def expectation(l, value):
     kind, *p = l
-    if kind == "detect":
-        return ""
+    if kind in ("detect", "tail"):
+        return rf"E[Y] = P(\text{{vrai}}) \approx {num(value)}" if kind == "tail" else ""
     if kind == "order":
         inner, n, k = p
         if inner[0] == "gamma" and inner[1] == 1:
@@ -512,4 +657,9 @@ def describe_literal(node, solver):
     law = solver.law(node)
     if not law or not _symbols(law):
         return None
+    if node.op == "threshold":
+        s = solver.solver.law(node).values[0]
+        side = ">" if node.params["side"] == "above" else "<"
+        return {"lines": [rf"s = {tex(law[1])}"] + notes(law[1]),
+                "expectation": rf"P(X {side} s) = {tex(to_sympy(node.literal[1][0]))},\; s \approx {num(s)}"}
     return {"lines": lines(law), "expectation": expectation(law, solver.solver.law(node).mean)}

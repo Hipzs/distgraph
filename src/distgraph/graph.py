@@ -20,7 +20,7 @@ from .variables import check_name, variable
 
 API = {n: getattr(engine, n) for n in (
     "complex_normal", "complex_normal_vector", "constant", "constant_modulus", "discrete", "exponential", "from_scipy", "gamma", "kth_largest", "kth_smallest", "maximum", "minimum",
-    "detect", "given", "mixture", "normal", "normal_vector", "product", "total", "uniform", "where")}
+    "detect", "given", "mixture", "normal", "normal_vector", "product", "threshold", "total", "uniform", "where")}
 MAX_DIM = 256          # au-delà, passer par Python
 INLINE_DIM = 8
 OTHER_NAMES = {"Graph", "complex", "matrix", "print", "range", "stats", "variable"}

@@ -266,6 +266,10 @@ BLOCKS = {b.type: b for b in [
           [Param("p", "Probabilité de A", 0.5, min=0, max=1)], inputs=[("A", ANY), ("B", ANY)],
           help="A avec la probabilité donnée, sinon B."),
 
+    Block("threshold", "Seuil", DECISION, lambda i, p: f"threshold({i[0]}, {p['p']!r}, {p['side']!r})",
+          [Param("side", "Régler", "above", "choice", choices=[("above", "P(X > s)"), ("below", "P(X < s)")]),
+           Param("p", "à la valeur", 0.001, min=1e-9, max=1 - 1e-9)], inputs=[("X", REAL)], output="s",
+          help="Calcule s d'après la loi de X. Branche ensuite s sur « Comparer »."),
     Block("detect", "Test de détection", DECISION, lambda i, p: f"detect({i[0]}, {i[1]}, pfa={p['pfa']!r})",
           [Param("pfa", "Fausse alarme Pfa", 0.001, min=1e-9, max=0.999)],
           inputs=[("H0 : bruit seul", REAL), ("H1 : avec signal", REAL)], output="0 ou 1",

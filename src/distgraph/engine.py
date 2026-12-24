@@ -221,6 +221,8 @@ def _dimension(op, inputs, params):
         return getattr(params["law"], "dim", None)
     if op in ("component", "reduce"):
         return None
+    if op == "threshold" and inputs[0].dim:
+        raise ValueError("Le seuil porte sur un nombre : résume d'abord le vecteur, ou prends un élément.")
     if op == "detect" and any(i.dim for i in inputs):
         raise ValueError("Le test compare deux nombres : résume d'abord chaque vecteur.")
     dims = {i.dim for i in inputs} - {None}
@@ -260,7 +262,7 @@ def _complexity(op, inputs, params):
         if inputs[1].is_complex:
             raise ValueError("La condition doit valoir 0 ou 1 : utilise « Comparer ».")
         return first
-    ordered = (op in ("kth", "gt", "ge", "detect") and any(i.is_complex for i in inputs)
+    ordered = (op in ("kth", "gt", "ge", "detect", "threshold") and any(i.is_complex for i in inputs)
                or op in ("repeat", "reduce") and first and params["agg"] not in ("sum", "mean"))
     if ordered or op == "where" and first:
         raise ValueError("Les nombres complexes ne sont pas ordonnés : prends d'abord le module "
@@ -439,6 +441,22 @@ def detect(h0, h1, pfa):
     return _tag(RV("detect", (h0, h1), pfa=float(pfa)), ("detect", (pfa,)))
 
 
+def threshold(x, p, side="above"):
+    """Seuil s tel que P(x > s) = p, ou P(x < s) = p avec side="below".
+
+    C'est un nombre, réglé sur la loi de x : on peut le comparer à x ou à toute autre variable.
+    """
+    if side not in ("above", "below"):
+        raise ValueError('Seuil : choisis "above" ou "below".')
+    if not 1e-9 <= p <= 1 - 1e-9:
+        raise ValueError("La probabilité doit être entre 1e-9 et 1 - 1e-9.")
+    return _tag(RV("threshold", (as_rv(x),), p=float(p), side=side), ("threshold", (p,)))
+
+
+def _level(p, side):
+    return 1 - p if side == "above" else p
+
+
 def given(x, cond):
     """Loi de x sachant que cond est vrai : given(x, x > 2), given(cible, alarme).
 
@@ -508,6 +526,8 @@ def _reaches(node, stop):
         if n in seen or n in stop:
             continue
         seen.add(n)
+        if n.op == "threshold":         # un nombre, même si sa valeur vient d'une loi
+            continue
         if n.op in ("source", "repeat", "given"):
             if not (n.op == "source" and isinstance(n.params["law"], Discrete)
                     and n.params["law"].is_point):
@@ -574,6 +594,8 @@ class ExactSolver:
             return _repeat(self.law(node.inputs[0]), **node.params)
         if node.op == "given":
             return self._given(*node.inputs)
+        if node.op == "threshold":
+            return Discrete.point(self.law(node.inputs[0]).quantile(_level(**node.params)))
         if node.op == "detect":         # le seuil ne dépend que de la loi de h0
             h0, h1 = node.inputs
             seuil = self.law(h0).quantile(1 - node.params["pfa"])
@@ -758,7 +780,7 @@ class ExactSolver:
 
     def _linear_form(self, node):
         op = node.op
-        if op in ("source", "repeat", "given"):
+        if op in ("source", "repeat", "given", "threshold"):
             try:
                 law = self.law(node)
             except (NotExact, ValueError):
@@ -1175,7 +1197,12 @@ def _apply(f, l):
         def F(x):
             with np.errstate(all="ignore"):
                 return np.where(x > 0, l.F(np.log(np.maximum(x, 1e-300))), 0.0)
-        return Continuous(F, edge(np.exp, l.lo), edge(np.exp, l.hi), cost=l.cost,
+        mean = std = None
+        if l.normal and l.normal[1] < 15:
+            mu, v = l.normal[0], l.normal[1] ** 2
+            mean = float(np.exp(mu + v / 2))
+            std = mean * float(np.sqrt(np.expm1(v)))
+        return Continuous(F, edge(np.exp, l.lo), edge(np.exp, l.hi), cost=l.cost, mean=mean, std=std,
                           family=("lognormal", l.normal) if l.normal else None)
     if f in ("log", "sqrt"):
         if l.cdf(0) > 0:
@@ -1347,6 +1374,8 @@ class Sampler:
             return self._repeat(node)
         if node.op == "given":
             return self._given(node)
+        if node.op == "threshold":
+            return np.full(self.n, self._threshold(node))
         xs = [self.sample(i) for i in node.inputs]
         if node.op == "component":
             return xs[0][:, node.params["i"]]
@@ -1367,6 +1396,16 @@ class Sampler:
         for x in xs[1:]:
             out = _safe(BINARY[node.op], out, x)
         return out
+
+    def _threshold(self, node):
+        x, (p, side) = node.inputs[0], (node.params["p"], node.params["side"])
+        try:
+            return ExactSolver().law(x).quantile(_level(p, side))
+        except NotExact:
+            if self.n * min(p, 1 - p) < 20:
+                raise ValueError(f"Probabilité trop faible pour une simulation : au moins {20 / self.n:.0e} "
+                                 "ici, sauf si la loi de X est exacte.") from None
+            return Samples(Sampler(self.n, self.rng).sample(x)).quantile(_level(p, side))
 
     def _detect(self, node, x0, x1):
         pfa = node.params["pfa"]
@@ -1424,7 +1463,7 @@ def _stored(nodes):
         n = todo.pop()
         if n not in seen:
             seen.add(n)
-            if n.op not in ("repeat", "given"):
+            if n.op not in ("repeat", "given", "threshold"):
                 todo.extend(n.inputs)
     return sum((n.dim or 1) * (1 + n.is_complex) for n in seen)
 

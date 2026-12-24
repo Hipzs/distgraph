@@ -155,6 +155,22 @@ alors une expression, `sigma^2` ou `2*n+1`. La formule littérale existe pour le
 constant avec ou sans bruit, les modules et modules carrés, leurs sommes et le k-ième parmi n ; ailleurs,
 seule la formule chiffrée s'affiche. Elle est recoupée avec le calcul numérique avant d'être montrée.
 
+## Seuil calculé
+
+```python
+from distgraph import threshold, prob
+
+t = normal(0, 1).repeat(16, "max")      # n'importe quelle statistique
+s = threshold(t, 1e-3)                  # P(t > s) = 0,001
+prob(normal(2, 1) > s)                  # probabilité de dépasser ce seuil
+threshold(t, 0.05, "below")             # P(t < s) = 0,05
+```
+
+Bloc « Seuil » : `s` est un nombre, à brancher où tu veux, en général sur « Comparer ». Avec des variables,
+la formule de `s` s'affiche pour les lois gaussiennes, gamma, Rayleigh, Rice, uniformes, log-normales et
+en dB, ainsi que pour le maximum, le minimum et le k-ième de n tirages de ces lois. Le seuil est simulé quand la
+loi de X l'est. Si X est discrète, la probabilité obtenue peut être plus petite que celle demandée.
+
 ## Test de détection à fausse alarme fixée
 
 ```python

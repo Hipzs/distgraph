@@ -220,6 +220,8 @@ def describe(node, solver):
         return [rf"P_D = 1-F_1(s) \approx {num(law.mean)}",
                 rf"s = F_0^{{-1}}\left(1-{pfa}\right) \approx {num(h0.quantile(1 - node.params['pfa']))}"] \
             + _where(h0, "0") + _where(h1, "1")
+    if node.op == "threshold":
+        return _threshold(node, law, solver)
     if node.op == "given":
         return _given(node, law, solver)
     if solver.iid(node):        # la loi d'une composante suffit
@@ -246,6 +248,43 @@ def describe(node, solver):
         return [r"P(Y=y) = \sum_s P(S=s) \, P(Y=y \mid S=s)", r"S = \text{tirage partagé entre les entrées}"]
     laws = [solver.law(i) for i in node.inputs]
     return _operation(node, laws, law)
+
+
+def _threshold(node, law, solver):
+    x, p, above = node.inputs[0], num(node.params["p"]), node.params["side"] == "above"
+    level = f"1-{p}" if above else p
+    source, value = solver.law(x), rf" \approx {num(law.values[0])}"
+    first = rf"P(X {'>' if above else '<'} s) = {p}"
+    if isinstance(source, Discrete):
+        s = float(law.values[0])
+        got = 1 - float(source.cdf(s)) if above else 1 - source.sf_ge(s)
+        return [first.replace("=", r"\le"), rf"s = {num(s)}", rf"P(X {'>' if above else '<'} {num(s)}) = {num(got)}"] \
+            + _where(source, "X")
+    if source.gamma and source.gamma[0] == 1:
+        inner = p if above else rf"\left(1-{p}\right)"
+        return [first, rf"s = -{num(source.gamma[1])} \ln {inner}" + value] + _where(source, "X")
+    if source.normal:
+        mu, sd = source.normal
+        front = "" if mu == 0 else num(mu) + "+"
+        return [first, rf"s = {front}{num(sd)} \, \Phi^{{-1}}\left({level}\right)" + value]
+    order = None
+    if x.op == "repeat":
+        order = solver.law(x.inputs[0]), x.params
+    elif x.op == "reduce" and _same_components(x.inputs[0], solver) and solver.iid(x.inputs[0]):
+        order = solver.law(x.inputs[0][0]), {"n": x.inputs[0].dim, **x.params}
+    if order and order[1]["agg"] in ("kth_largest", "kth_smallest") and isinstance(order[0], Continuous):
+        one, n = order[0], order[1]["n"]
+        k = order[1]["k"] if order[1]["agg"] == "kth_largest" else n - order[1]["k"] + 1
+        if k == 1:
+            s = rf"s = F_1^{{-1}}\left(\left({level}\right)^{{1/{n}}}\right)"
+        elif k == n:
+            q = p if above else rf"\left(1-{p}\right)"
+            s = rf"s = F_1^{{-1}}\left(1-{q}^{{1/{n}}}\right)"
+        else:
+            s = rf"s = F_1^{{-1}}\left(1-q\right),\; I_q\left({k},\, {n - k + 1}\right) = {p if above else '1-' + p}"
+        return [first, s + ("" if 1 < k < n else value)] + ([f"s {value.strip()}"] if 1 < k < n else []) \
+            + (_where(one, "1") or [r"F_1 : \text{répartition d'un seul tirage}"])
+    return [first, rf"s = F_X^{{-1}}\left({level}\right)" + value] + _where(source, "X")
 
 
 def _given(node, law, solver):
@@ -347,6 +386,11 @@ def _operation(node, laws, law):
             return [rf"P(A {rel} B) = \sum_{{a {rel} b}} P(A=a) \, P(B=b) = {p}"] + inputs(["A", "B"])
         if op == "eq":
             return [r"P(A = B) = 0"]
+        for i, name in enumerate("AB"):         # comparaison à un nombre
+            if discrete[1 - i] and laws[1 - i].is_point:
+                v = num(laws[1 - i].values[0])
+                left = f"1-F_A({v})" if i == 0 else f"F_B({v})"
+                return [rf"P({'A' if i == 0 else v} {rel} {v if i == 0 else 'B'}) = {left} = {p}"] + _where(laws[i], name)
         if discrete[1]:
             return [rf"P(A {rel} B) = \sum_b P(B=b) \left(1-F_A(b)\right) = {p}"] + inputs(["A", "B"])
         if discrete[0]:
