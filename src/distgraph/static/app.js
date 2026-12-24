@@ -153,15 +153,56 @@ function renderVariables() {
 }
 
 // --- graphe ----------------------------------------------------------------
-function add(type) {
-  const b = blocks[type], r = canvas.getBoundingClientRect();
-  insert(type, b.label, Object.fromEntries(b.params.map(p => [p.name, structuredClone(p.default)])),
-    (r.width / 2 - view.x) / view.k - 124, (r.height / 2 - view.y) / view.k - 90);
+const defaults = b => Object.fromEntries(b.params.map(p => [p.name, structuredClone(p.default)]));
+// Ajoute un bloc sous le point (x, y) de l'écran, ou au centre.
+function add(type, at) {
+  const b = blocks[type], r = canvas.getBoundingClientRect(), [x, y] = at ?? [r.x + r.width / 2, r.y + r.height / 2];
+  insert(type, b.label, defaults(b), (x - r.x - view.x) / view.k - 124, (y - r.y - view.y) / view.k - (at ? 16 : 90));
+}
+// Entrée de la palette : un clic ajoute au centre, un glissement pose le bloc où on le lâche.
+function paletteItem(type, label, title) {
+  const b = el("button", { title: title + " Clique, ou glisse vers le graphe." }, label);
+  let dragged = false;
+  b.onclick = () => { if (!dragged) add(type); };
+  b.onpointerdown = e => {
+    if (e.button) return;
+    dragged = false;
+    let ghost = null;
+    const over = ev => canvas.contains(document.elementFromPoint(ev.clientX, ev.clientY));
+    drag(e, ev => {
+      if (!ghost && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 6) return;
+      if (!ghost) { dragged = true; ghost = el("div", { id: "ghost" }, label); document.body.append(ghost); }
+      ghost.style.left = ev.clientX + "px"; ghost.style.top = ev.clientY + "px";
+      ghost.classList.toggle("ok", over(ev));
+    }, ev => {
+      ghost?.remove();
+      if (ghost && ev.type === "pointerup" && over(ev)) add(type, [ev.clientX, ev.clientY]);
+    });
+  };
+  return b;
+}
+// Le bloc « Source » : changer de loi garde le bloc, sa place et ses fils.
+function lawPicker(n) {
+  const laws = Object.values(blocks).filter(b => b.law);
+  const pick = el("select", {}, ...[...new Set(laws.map(b => b.law))].map(g => el("optgroup", { label: g },
+    ...laws.filter(b => b.law === g).map(b => el("option", { value: b.type }, b.label)))));
+  pick.value = n.type; pick.setAttribute("aria-label", "Loi de " + n.name); pick.dataset.key = n.id + ":law";
+  pick.onchange = () => {
+    const old = blocks[n.type].label, b = blocks[pick.value];
+    if (n.name.replace(/ \d+$/, "") === old) n.name = freeName(b.label, n);     // nom jamais personnalisé
+    n.type = b.type; n.params = defaults(b);
+    changed();
+  };
+  return el("label", { className: "law" }, el("b", {}, "Source"), pick);
+}
+function freeName(base, except) {
+  let name = base, i = 2;
+  while (graph.nodes.some(n => n !== except && n.name === name)) name = `${base} ${i++}`;
+  return name;
 }
 function insert(type, base, params, x, y) {
   const id = "n" + (1 + Math.max(0, ...graph.nodes.map(n => +n.id.slice(1) || 0)));
-  let name = base, i = 2;
-  while (graph.nodes.some(n => n.name === name)) name = `${base} ${i++}`;
+  const name = freeName(base);
   while (graph.nodes.some(n => Math.abs(n.x - x) < 24 && Math.abs(n.y - y) < 24)) { x += 32; y += 32; }
   graph.nodes.push({ id, type, name, x: Math.round(x), y: Math.round(y), params });
   selected = id; changed();
@@ -218,7 +259,7 @@ function renderNode(n) {
   const close = el("button", { className: "remove", title: "Supprimer (Suppr)", "aria-label": "Supprimer " + n.name }, "×");
   close.onclick = () => remove(n.id);
   const box = el("div", { className: "node" + (n.id === selected ? " selected" : "") },
-    el("div", { className: "head" }, name, close), el("div", { className: "kind" }, el("b", {}, b.label), el("br"), b.help));
+    el("div", { className: "head" }, name, close), el("div", { className: "kind" }, ...(b.law ? [lawPicker(n)] : [el("b", {}, b.label), el("br")]), b.help));
   box.dataset.id = n.id;
   box.style.left = n.x + "px"; box.style.top = n.y + "px";
   const ins = el("div");
@@ -642,7 +683,7 @@ function inspect() {
     const src = graph.edges.filter(e => e.to === n.id && e.port === i).map(e => node(e.from).name + (typeOf(results[e.from]) ? ` (${typeName(results[e.from])})` : ""));
     return inp.name + " ← " + (src.join(" + ") || "rien de branché");
   });
-  const parts = [el("h1", {}, n.name), el("p", {}, b.label + ". " + b.help),
+  const parts = [el("h1", {}, n.name), el("p", {}, (b.law ? "Source : " + b.label.toLowerCase() : b.label) + ". " + b.help),
     el("table", { className: "io" }, io(flows.length > 1 ? "Entrées" : "Entrée", flows), io("Sortie", [b.output + (typeOf(r) ? " : " + typeName(r) : "")]))];
   const formulas = r?.marginal?.length ? [el("h2", {}, "Formule exacte de chaque composante, prise seule"), el("div", { className: "formulas" }, ...r.marginal.map(f => math(f))),
     el("p", {}, "La loi jointe de toutes les composantes, elle, est simulée.")]
@@ -773,9 +814,8 @@ snapshot = JSON.stringify(graph);
 $("#file").textContent = project.file; document.title = project.file + " · distgraph";
 for (const g of new Set(project.blocks.map(b => b.group))) {
   $("#palette").append(el("h2", {}, g));
-  for (const b of project.blocks.filter(b => b.group === g)) {
-    const x = el("button", { title: b.help }, b.label); x.onclick = () => add(b.type); $("#palette").append(x);
-  }
+  if (g === "Sources") $("#palette").append(paletteItem("normal", "Source", "Une valeur aléatoire ; la loi se choisit dans le bloc."));
+  else for (const b of project.blocks.filter(b => b.group === g)) $("#palette").append(paletteItem(b.type, b.label, b.help));
 }
 $("#undo").disabled = $("#redo").disabled = true;
 $("#empty").hidden = graph.nodes.length > 0;

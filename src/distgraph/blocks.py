@@ -252,10 +252,19 @@ BLOCKS = {b.type: b for b in [
           help="Règle le seuil sur H0 pour tenir la fausse alarme, puis donne la probabilité de détection."),
 ]}
 
+# L'interface réunit toutes les sources en un seul bloc : ces lois sont ses choix.
+LAWS = {
+    "Continues": ["normal", "uniform", "exponential", "gamma", "beta", "lognormal"],
+    "Complexes": ["complex_normal", "modulus"],
+    "Discrètes": ["die", "bernoulli", "binomial", "poisson", "table", "constant"],
+    "Vecteurs": ["vector"],
+}
+
 
 def catalog():
+    law = {t: family for family, types in LAWS.items() for t in types}
     return [{
-        "type": b.type, "label": b.label, "group": b.group, "help": b.help,
+        "type": b.type, "label": b.label, "group": b.group, "help": b.help, "law": law.get(b.type),
         "inputs": [{"name": n, "accepts": a} for n, a in b.inputs], "output": b.output, "variadic": b.variadic,
         "params": [{"name": p.name, "label": p.label, "default": p.default, "kind": p.kind,
                     "min": p.min, "max": p.max, "choices": p.choices} for p in b.params],

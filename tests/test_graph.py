@@ -80,6 +80,17 @@ def test_vector_product_keeps_component_formula():
     assert out["p"]["expectation"].endswith("= 2")
 
 
+def test_zero_median_is_displayed_as_zero():
+    from distgraph import normal
+    assert dict(normal(0, 1).law().summary()["quantiles"])[0.5] == 0
+
+
+def test_every_source_is_offered_as_a_law():
+    from distgraph.blocks import BLOCKS, LAWS
+    offered = [t for types in LAWS.values() for t in types]
+    assert sorted(offered) == sorted(t for t, b in BLOCKS.items() if not b.inputs)
+
+
 def test_web_entry_point():
     ok = json.loads(handle_json("/api/evaluate", json.dumps({"graph": EXAMPLE})))["ok"]
     assert ok["results"]["n1"]["mean"] == 3.5 and "discrete" in ok["python"]

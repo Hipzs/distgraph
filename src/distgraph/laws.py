@@ -20,6 +20,8 @@ class Law:
 
     def summary(self):
         q = self.quantile(np.array(QUANTILES))
+        if np.isfinite(self.std):       # un zéro calculé à 1e-17 près s'affiche 0
+            q = np.where(np.abs(q) < 1e-12 * self.std, 0.0, q)
         return {
             "exact": self.exact,
             "mean": _num(self.mean),

@@ -14,7 +14,9 @@ distgraph mon_projet.json
 L'interface s'ouvre dans le navigateur. Le projet est enregistré dans le fichier à chaque
 modification ; un nouveau projet démarre avec un exemple. Le serveur n'écoute que sur ta machine.
 
-- Clic sur un bloc à gauche : l'ajouter. Tirer d'un rond à un bloc : relier. Clic sur un fil : débrancher.
+- Clic sur un bloc à gauche : l'ajouter au centre. Le glisser vers le graphe : le poser où tu veux.
+- Toutes les lois sont dans le bloc « Source » : choisis-la dans la liste en haut du bloc. En changer garde les fils.
+- Tirer d'un rond à un bloc : relier. Clic sur un fil : débrancher.
 - Molette : zoom. Glisser le fond : se déplacer. Suppr : supprimer. Ctrl+Z : annuler.
 - Ctrl+C puis Ctrl+V : dupliquer le bloc sélectionné, avec ses réglages mais sans ses fils.
 
@@ -73,7 +75,7 @@ q = constant_modulus(1, phases=4)        # QPSK : 4 phases équiprobables, 2πk/
 v = constant_modulus(1, dim=64)          # 64 composantes de phases indépendantes
 ```
 
-Bloc « Module constant » dans l'interface. Multiplié par une gaussienne complexe centrée
+Dans l'interface : bloc « Source », loi « Module constant ». Multiplié par une gaussienne complexe centrée
 indépendante, le résultat est exact : c'est encore une gaussienne complexe.
 
 ## Vecteurs corrélés
@@ -167,7 +169,7 @@ ou n'est pas fiable (queue très lourde) s'affiche « — » ; en simulation, ce
 
 - `engine.py` : variables aléatoires, calcul exact, simulation
 - `laws.py` : représentation d'une loi, statistiques, données des graphiques
-- `blocks.py` : catalogue des blocs ; une entrée ajoutée ici apparaît dans l'interface et l'export
+- `blocks.py` : catalogue des blocs ; une entrée ajoutée ici apparaît dans l'interface et l'export (une source va aussi dans `LAWS`)
 - `variables.py`, `literal.py` : variables et formules littérales (sympy)
 - `formulas.py` : formules analytiques ; `matrices.py` : lecture et contrôle des covariances
 - `graph.py` : fichier de projet, export Python
