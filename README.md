@@ -171,6 +171,18 @@ la formule de `s` s'affiche pour les lois gaussiennes, gamma, Rayleigh, Rice, un
 en dB, ainsi que pour le maximum, le minimum et le k-ième de n tirages de ces lois. Le seuil est simulé quand la
 loi de X l'est. Si X est discrète, la probabilité obtenue peut être plus petite que celle demandée.
 
+## Trouver une variable, par exemple le SNR
+
+```python
+g = Graph.load("projet.json")
+g.solve("Détection", "snr", 0.9)        # valeur de snr pour laquelle Pd = 0,9
+```
+
+Dans l'interface : « Trouver une variable », dans le détail d'un bloc. Toute variable convient (SNR, amplitude,
+nombre d'éléments…), et la cible est l'espérance du bloc, donc Pd pour un test. La recherche part de la valeur
+actuelle et rend la solution la plus proche ; la formule s'affiche quand l'équation a une forme close.
+Pour un SNR en dB, crée `snr` et écris l'amplitude `sigma*10^(snr/20)`.
+
 ## Test de détection à fausse alarme fixée
 
 ```python

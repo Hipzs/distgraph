@@ -747,6 +747,60 @@ function rocChart(d, small = false) {
 }
 
 // --- panneau de détail -------------------------------------------------------
+// 𝔼 (ou Pd) selon une variable, avec la solution trouvée.
+function solutionChart(q, label) {
+  const [W, H, L, R, T, B] = [348, 200, 46, 12, 10, 36], pts = q.result.points, xs = pts.map(p => p[0]), ys = [...pts.map(p => p[1]), q.goal];
+  const x0 = xs[0], x1 = xs.at(-1), prob01 = Math.min(...ys) >= 0 && Math.max(...ys) <= 1 && Math.max(...ys) > .3, y0 = prob01 ? 0 : Math.min(...ys), y1 = prob01 ? 1 : Math.max(...ys);
+  const X = v => L + (v - x0) / (x1 - x0) * (W - L - R), Y = v => H - B - (v - y0) / (y1 - y0 || 1) * (H - T - B);
+  const s = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img", "aria-label": `${label} selon ${q.variable}` });
+  for (const t of ticks(y0, y1, 4)) s.append(svg("line", { x1: L, x2: W - R, y1: Y(t), y2: Y(t), class: "gridline" }), svg("text", { x: L - 6, y: Y(t) + 4, "text-anchor": "end" }, fmt(t)));
+  for (const t of ticks(x0, x1, 5)) s.append(svg("text", { x: X(t), y: H - 20, "text-anchor": "middle" }, fmt(t)));
+  const cross = svg("line", { y1: T, y2: H - B, class: "cross", visibility: "hidden" });
+  s.append(svg("text", { x: (L + W - R) / 2, y: H - 4, "text-anchor": "middle" }, q.variable), svg("path", { class: "line", d: path(pts.map(([x, y]) => [X(x), Y(y)])) }), svg("circle", { cx: X(q.result.value), cy: Y(q.result.mean), r: 5, class: "mid" }), cross);
+  s.addEventListener("pointermove", e => {
+    const b = s.getBoundingClientRect(), px = (e.clientX - b.x) * W / b.width, p = pts.reduce((a, c) => Math.abs(X(c[0]) - px) < Math.abs(X(a[0]) - px) ? c : a);
+    cross.setAttribute("x1", X(p[0])); cross.setAttribute("x2", X(p[0])); cross.setAttribute("visibility", "visible");
+    tipAt(e, `${label} = ${fmt(p[1])}`, `pour ${q.variable} = ${fmt(p[0])}`);
+  });
+  s.addEventListener("pointerleave", () => { $("#tip").hidden = true; cross.setAttribute("visibility", "hidden"); });
+  return s;
+}
+let quest = {};
+// « Quelle valeur de snr donne Pd = 0,9 ? »
+function solving(n, r) {
+  const names = graph.variables.map(v => v.name), label = r.detection ? "Pd" : "𝔼", q = quest;
+  if (!names.length) return [el("h2", {}, "Trouver une variable"), el("p", {}, `Ajoute une variable, par exemple un SNR, et je cherche la valeur qui donne ${r.detection ? "la Pd voulue" : "l'𝔼 voulue"}.`)];
+  if (q.node !== n.id) Object.assign(q, { node: n.id, target: r.detection || n.type === "compare" ? "0,9" : "", result: null, error: "" });
+  if (!names.includes(q.variable)) q.variable = names.find(v => /snr|rsb/i.test(v)) ?? names[0];
+  if (q.at !== snapshot) { q.result = null; q.error = ""; }
+  const pick = el("select", { "aria-label": "Variable à trouver" }, ...names.map(v => el("option", { value: v }, v))), target = el("input", { value: q.target, inputMode: "decimal", "aria-label": `${label} voulue` });
+  pick.value = q.variable; pick.dataset.key = "solve:variable"; target.dataset.key = "solve:target";
+  const go = el("button", { disabled: !!q.busy }, q.busy ? "Recherche…" : "Trouver");
+  pick.onchange = () => { q.variable = pick.value; q.result = null; q.error = ""; inspect(); };
+  target.oninput = () => { q.target = target.value; };
+  target.onkeydown = e => { if (e.key === "Enter") go.click(); };
+  go.onclick = async () => {
+    const goal = numeric(target.value), run = quest = { ...quest, target: target.value, goal, at: snapshot, result: null, error: "" };
+    if (typeof goal !== "number") { run.error = "Écris la valeur voulue, par exemple 0,9."; return inspect(); }
+    run.busy = true; inspect();
+    try { run.result = await post("/api/solve", { graph: payload(), node: n.id, variable: run.variable, target: goal }); }
+    catch (e) { run.error = e.message; }
+    run.busy = false;
+    if (quest === run) inspect();
+  };
+  const out = [el("h2", {}, "Trouver une variable"), el("div", { className: "solve" }, pick, el("label", {}, `pour ${label} =`, target), go)];
+  if (q.error) out.push(el("div", { className: "error" }, q.error));
+  if (q.result) {
+    const s = q.result, use = el("button", {}, "Utiliser cette valeur");
+    use.onclick = () => { graph.variables.find(v => v.name === q.variable).value = +s.value.toPrecision(10); changed(); };
+    out.push(el("div", { className: "found" }, el("b", {}, `${q.variable} = ${fmt(s.value)}`), use));
+    if (s.formula.length) out.push(el("div", { className: "formulas" }, ...s.formula.map(f => math(f))));
+    if (s.points.length > 2) out.push(solutionChart(q, label));
+    const off = Math.abs(s.mean - q.goal) > 1e-3 * Math.max(Math.abs(q.goal), 1e-9);
+    out.push(el("p", {}, (s.whole ? `Plus proche entier qui atteint la cible : ${label} = ${fmt(s.mean)}. ` : off && s.exact ? `${label} saute par paliers : ${fmt(s.mean)} ici. ` : "") + (s.exact ? "Calcul exact, au plus près de la valeur actuelle." : "Valeur approchée : ce bloc est simulé.")));
+  }
+  return out;
+}
 function table(head, rows) {
   return el("table", {}, el("thead", {}, el("tr", {}, ...head.map(h => el("th", {}, h)))),
     el("tbody", {}, ...rows.map(r => el("tr", {}, ...r.map(c => el("td", {}, c))))));
@@ -791,7 +845,7 @@ function inspect() {
         table(["i", "𝔼", "Écart-type", "5 %", "50 %", "95 %"], r.std.map((s, i) => [i + 1, r.complex ? mean({ complex: true, mean: [r.mean.re[i], r.mean.im[i]] }) : fmt(r.mean.re[i]), fmt(s), ...["lo", "mid", "hi"].map(k => fmt(r.plot[k][i], 3))])))));
   } else if (r?.detection) {
     const d = r.detection, stat = (l, v) => el("div", {}, el("span", {}, l), el("b", {}, v));
-    parts.push(el("div", { className: "stats" }, stat("Détection Pd", prob(d.pd)), stat("Fausse alarme", prob(d.pfa)), stat("Seuil", fmt(d.threshold))));
+    parts.push(el("div", { className: "stats" }, stat("Détection Pd", prob(d.pd)), stat("Fausse alarme", prob(d.pfa)), stat("Seuil", fmt(d.threshold))), ...solving(n, r));
     if (Math.abs(d.pfa - d.target) > 0.05 * d.target) parts.push(el("p", {}, `Fausse alarme demandée : ${prob(d.target)}. Le seuil ne peut pas l'atteindre exactement avec ces valeurs.`));
     parts.push(...formulas, el("h2", {}, "Courbe COR : détection selon la fausse alarme"), rocChart(d),
       el("p", {}, d.h0_exact && d.h1_exact ? "Calcul exact." : `Simulé : ${[!d.h0_exact && "seuil (H0)", !d.h1_exact && "détection (H1)"].filter(Boolean).join(" et ")}.`),
@@ -817,6 +871,7 @@ function inspect() {
     parts.push(el("h2", {}, "Probabilité d'un seuil"), el("label", { className: "ask" }, "Seuil", ask));
     if (r.query && asked[n.id] !== "") parts.push(table(["", "Probabilité"], [["X ≥ " + fmt(r.query.x), pct(r.query.ge)], ["X ≤ " + fmt(r.query.x), pct(r.query.le)]]));
     parts.push(el("h2", {}, "Quantiles"), table(r.quantiles.map(([p]) => Math.round(p * 100) + " %"), [r.quantiles.map(([, v]) => fmt(v))]));
+    if (n.type !== "threshold" && !b.law) parts.splice(parts.indexOf(formulas[0]), 0, ...solving(n, r));
     parts.push(...sampling(n), el("details", { open: !!open }, el("summary", {}, "Table des valeurs"),
       el("div", { className: "scroll" }, table(["x", r.plot.kind === "bars" ? "P(X = x)" : "Densité", "P(X ≤ x)"],
         r.plot.x.map((x, i) => [fmt(x), r.plot.kind === "bars" ? pct(r.plot.y[i]) : fmt(r.plot.y[i], 3), pct(r.plot.cdf[i])])))));
@@ -882,7 +937,7 @@ function normalize(g) {
 $("#undo").onclick = () => travel(past, future);
 $("#redo").onclick = () => travel(future, past);
 $("#fit").onclick = fit;
-$("#example").onclick = () => { graph = normalize(structuredClone(project.detection)); results = {}; selected = "n6"; changed(); fit(); };
+$("#example").onclick = () => { graph = normalize(structuredClone(project.detection)); results = {}; quest = {}; selected = "n6"; changed(); fit(); };
 $("#python").onclick = async () => {
   clearTimeout(evalTimer); await compute();
   $("#code pre").textContent = python; $("#copy").textContent = "Copier"; $("#code").showModal();
@@ -920,7 +975,7 @@ if (web) {
       const g = JSON.parse(await file.text());
       if (!Array.isArray(g.nodes) || g.nodes.some(n => !blocks[n.type])) throw new Error();
       Object.assign(matrices, g.matrices);
-      graph = normalize(g); results = {}; selected = null; changed(); fit();
+      graph = normalize(g); results = {}; quest = {}; selected = null; changed(); fit();
     } catch { status("Ce fichier n'est pas un projet distgraph.", true); }
   };
   web.onProgress(text => status(text));

@@ -12,7 +12,7 @@ import re
 import sympy as sp
 from scipy import special, stats
 
-from .engine import NotExact
+from .engine import ExactSolver, NotExact
 from .formulas import independent, num
 from .variables import to_sympy
 
@@ -663,3 +663,56 @@ def describe_literal(node, solver):
         return {"lines": [rf"s = {tex(law[1])}"] + notes(law[1]),
                 "expectation": rf"P(X {side} s) = {tex(to_sympy(node.literal[1][0]))},\; s \approx {num(s)}"}
     return {"lines": lines(law), "expectation": expectation(law, solver.solver.law(node).mean)}
+
+
+def solve_formula(node, name, value, target):
+    """Valeur de la variable `name` en fonction de l'espérance voulue, ou [] sans forme close."""
+    try:
+        return _solve_formula(node, name, value, target)
+    except (NotImplementedError, NotExact, ValueError, TypeError, ZeroDivisionError, AttributeError):
+        return []
+
+
+def _solve_formula(node, name, value, target):
+    solver = LiteralSolver(ExactSolver())
+    law, values = solver.law(node), values_of(node)
+    v = next((s for s in values if s.name == name), None)
+    if not law or v is None:
+        return []
+    kind = law[0]
+    goal = sp.Symbol("P_D" if kind == "detect" else "P_voulue" if kind == "tail" else "E_voulue",
+                     **({"positive": True} if target > 0 else {"real": True}))
+    if any(s.name == goal.name for s in values):
+        return []
+    if kind == "detect":
+        parts = upper(law[2], goal), upper(law[1], law[3])
+    elif kind == "tail":
+        parts = upper(law[1], goal if law[3] else 1 - goal), law[2]
+    elif kind == "order":
+        return []
+    else:
+        parts = moments(law)[0], goal
+    if None in parts:
+        return []
+    eq = (parts[0] - parts[1]).replace(Log10, lambda a: sp.log(a) / sp.log(10))
+    if any(f.has(v) for f in eq.atoms(sp.Function) if not isinstance(f, (sp.log, sp.exp))):
+        return []               # la variable est enfermée dans une réciproque sans forme close
+    # En dB : on résout en u = 10^(c v), puis on repasse au logarithme.
+    powers = [p for p in eq.atoms(sp.Pow) if p.base == 10 and p.exp.has(v)]
+    unknown, back = v, lambda e: e
+    if powers:
+        rates = [sp.simplify(p.exp / v) for p in powers]
+        if any(r.has(v) for r in rates):
+            return []
+        u, c = sp.Dummy("u", positive=True), min(rates, key=lambda r: abs(float(r)))
+        eq = eq.subs({p: u ** (r / c) for p, r in zip(powers, rates)})
+        unknown, back = u, lambda e: Log10(sp.simplify(e)) / c
+    if eq.has(v) and unknown != v:
+        return []
+    env = {**values, goal: target}
+    for root in sp.solve(eq, unknown):
+        root = back(root)
+        got = complex(sp.N(root.subs(env)))
+        if abs(got - value) <= 1e-6 * max(1, abs(value)):
+            return [f"{tex(v)} = {tex(root)}"] + notes(root)
+    return []

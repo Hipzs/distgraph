@@ -71,6 +71,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, api.evaluate(body, str(self.path_file)))
             elif self.path == "/api/matrix":
                 self._send(200, api.read_matrix(body))
+            elif self.path == "/api/solve":
+                self._send(200, api.solve(body))
             elif self.path == "/api/sample":
                 csv = api.sample(body)
                 self._send(200, csv.encode(), "text/csv")

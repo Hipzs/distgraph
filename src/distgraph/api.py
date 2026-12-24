@@ -72,6 +72,11 @@ def sample(body):
     return Graph(body["graph"]).sample_csv(body["nodes"], int(body["n"]), body.get("seed"))
 
 
+def solve(body):
+    from .solve import solve as run
+    return run(Graph(body["graph"]), body["node"], body["variable"], body["target"])
+
+
 def project(file, graph=None):
     return {"file": file, "graph": graph or EXAMPLE, "blocks": catalog(), "detection": DETECTION}
 
@@ -82,7 +87,7 @@ def handle_json(path, text):
     try:
         if path == "/api/sample":
             return json.dumps({"ok": sample(body)})
-        out = read_matrix(body) if path == "/api/matrix" else evaluate(body, "projet.json")
+        out = {"/api/matrix": read_matrix, "/api/solve": solve}.get(path, lambda b: evaluate(b, "projet.json"))(body)
         return json.dumps({"ok": out}, allow_nan=False)
     except (ValueError, KeyError, TypeError) as e:
         return json.dumps({"error": str(e) or "Requête invalide."})

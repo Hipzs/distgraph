@@ -170,3 +170,8 @@ table.io th, table.io td { text-align: left; vertical-align: top; } table.io th 
   .actions button, .modes button, .ask button { min-height: 40px; } .ask { flex-wrap: wrap; }
   #legend { gap: 10px; font-size: 11px; } dialog { width: 96vw; max-width: 96vw; padding: 14px; } dialog form { flex-wrap: wrap; }
 }
+.solve { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.solve label { display: flex; gap: 6px; align-items: center; }
+.solve input { width: 72px; }
+.found { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 12px 0; }
+.found b { font-size: 18px; }

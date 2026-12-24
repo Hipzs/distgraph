@@ -71,7 +71,7 @@ class LiteralFloat(Literal, float):
 
 
 def literal(value, code, names):
-    out = LiteralInt(value) if value == int(value) else LiteralFloat(value)
+    out = LiteralInt(value) if value == int(value) and abs(value) < 2 ** 53 else LiteralFloat(value)
     out.code, out.names = code, names
     return out
 
