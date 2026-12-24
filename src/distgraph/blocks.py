@@ -99,7 +99,7 @@ def parse_mean(text):
     sep = ";" if ";" in text else ","
     values = [parse_number(t) for t in text.split(sep) if t.strip()]
     if not values:
-        raise ValueError("Moyenne : écris un nombre, ou un par composante.")
+        raise ValueError("Moyenne : écris un nombre, ou un par élément.")
     values = [z if z.imag else z.real for z in values]
     return values[0] if len(values) == 1 else values
 
@@ -108,7 +108,7 @@ def _vector_code(i, p):
     if p["corr"] == "iid":
         mean = parse_mean(p["mean"])
         if isinstance(mean, list):
-            raise ValueError("Composantes de même loi : écris une seule moyenne, ou choisis la covariance « matrice ».")
+            raise ValueError("Éléments de même loi : écris une seule moyenne, ou choisis la covariance « matrice ».")
         return (f"complex_normal({mean!r}, {p['var']!r})" if p["kind"] == "complex"
                 else f"normal({mean!r}, {p['var']!r} ** 0.5)") + f".vector({p['n']!r})"
     name = "complex_normal_vector" if p["kind"] == "complex" else "normal_vector"
@@ -204,16 +204,16 @@ BLOCKS = {b.type: b for b in [
           [Param("kind", "Type", "complex", "choice", choices=[("real", "réel"), ("complex", "complexe")]),
            Param("corr", "Covariance", "iid", "choice",
                  choices=[("iid", "aucune"), ("matrix", "matrice")]),
-           Param("n", "Composantes", 8, "int", 1, 256), Param("var", "Variance", 1, min=POS),
+           Param("n", "dim", 8, "int", 1, 256), Param("var", "Variance", 1, min=POS),
            Param("cov", "Matrice", {"rows": [["1", "0.5"], ["0.5", "1"]]}, "matrix"),
-           Param("mean", "Moyenne : un nombre, ou un par composante", "0", "text")],
+           Param("mean", "Moyenne : un nombre, ou un par élément", "0", "text")],
           output="x", help="Plusieurs gaussiennes sur un seul fil : indépendantes, ou corrélées par une matrice."),
-    Block("component", "Composante i", VECTORS, lambda i, p: f"{i[0]}[{p['i'] - 1}]",
+    Block("component", "Élément i", VECTORS, lambda i, p: f"{i[0]}[{p['i'] - 1}]",
           [Param("i", "i", 1, "int", 1)], inputs=[("x", VEC)], output="x_i",
           help="Extrait une valeur du vecteur (la première porte le numéro 1)."),
     Block("reduce", "Résumer le vecteur", VECTORS, _reduce_code,
           [Param("agg", "Garder", "max", "choice", choices=AGG), Param("k", "k", 2, "int", 1)],
-          inputs=[("x", VEC)], help="Combine toutes les composantes en une seule valeur."),
+          inputs=[("x", VEC)], help="Combine tous les éléments en une seule valeur."),
 
     Block("max", "Maximum", COMBINE, _call("maximum"), variadic=True, inputs=[("entrées", REAL)],
           help="La plus grande des entrées branchées."),
@@ -278,7 +278,7 @@ def _with_dim(block):
     one = block.code
     if block.type != "lognormal":       # la sienne se place avant l'exponentielle
         block.code = lambda i, p: one(i, p) + _vec(p["dim"])
-    block.params.append(Param("dim", "Composantes", 1, "int", 1, 256))
+    block.params.append(Param("dim", "dim", 1, "int", 1, 256))
 
 
 for _b in BLOCKS.values():

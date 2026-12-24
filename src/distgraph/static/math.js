@@ -32,6 +32,7 @@ export function math(tex, display = true) {
     const t = toks[i++] ?? "";
     if (t === "{") { i--; return group(); }
     if (/^\d/.test(t)) return m("mn", [t.replace("{,}", ",")]);
+    if (t === "E" && toks[i] === "[") return m("mi", ["𝔼"]);        // espérance, à ne pas confondre avec une énergie E
     if (/^[A-Za-zχ]$/.test(t)) return m("mi", [t]);
     if (t[0] !== "\\") return m("mo", [t === "-" ? "−" : t], "()|".includes(t) ? { stretchy: "false" } : {});
     const c = t.slice(1);

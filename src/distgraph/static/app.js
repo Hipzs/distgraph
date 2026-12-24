@@ -285,7 +285,7 @@ function renderNode(n) {
     if (p.kind === "choice") {
       input = el("select", {}, ...p.choices.map(([k, l]) => el("option", { value: k }, l)));
       input.value = v;
-    } else input = el("input", { value: v, ...(p.kind === "text" ? {} : { title: (p.name === "dim" ? "Plus de 1 : un vecteur de tirages indépendants, tous de cette loi. " : "") + "Un nombre, ou une expression avec tes variables : 2*sigma^2" }) });
+    } else input = el("input", { value: v, ...(p.kind === "text" ? {} : { title: (p.label === "dim" ? "Plus de 1 : un vecteur de tirages indépendants, tous de cette loi. " : "") + "Un nombre, ou une expression avec tes variables : 2*sigma^2" }) });
     input.dataset.key = n.id + ":" + p.name;
     const update = redraw => {
       n.params[p.name] = p.kind === "text" || p.kind === "choice" ? input.value : numeric(input.value);
@@ -296,6 +296,10 @@ function renderNode(n) {
       const d = { ArrowUp: 1, ArrowDown: -1 }[e.key], v = numeric(input.value);
       if (d && typeof v === "number") { e.preventDefault(); input.value = Math.max(p.min ?? -Infinity, v + d); update(false); }
     };
+    if (p.label === "dim") {        // juste sous la loi, dans l'en-tête
+      box.querySelector(".law").after(el("label", { className: "law" }, el("b", {}, "dim"), input));
+      continue;
+    }
     box.append(el("label", { className: "param" + (p.kind === "text" || p.name === "agg" || n.type === "apply" ? " wide" : "") }, el("span", {}, p.label), input));
   }
   box.append(el("div", { className: "result" }));
@@ -309,10 +313,10 @@ function showResult(n) {
   if (!r) return box.replaceChildren();
   if (r.error) return box.replaceChildren(el("div", { className: "error" }, r.error));
   box.replaceChildren(r.detection ? rocChart(r.detection, true) : sparkline(r.plot),
-    el("div", { className: "mean" }, r.vector ? el("span", {}, r.dim + " composantes") : r.detection ? el("span", { title: "Probabilité de détection" }, "Pd ", el("b", {}, prob(r.detection.pd))) : el("span", {}, "espérance ", el("b", {}, mean(r))), el("span", {}, r.exact ? "exact" : "simulé")));
+    el("div", { className: "mean" }, r.vector ? el("span", {}, "dim = ", el("b", {}, r.dim)) : r.detection ? el("span", { title: "Probabilité de détection" }, "Pd ", el("b", {}, prob(r.detection.pd))) : el("span", { title: "Espérance" }, "𝔼 = ", el("b", {}, mean(r))), el("span", {}, r.exact ? "exact" : "simulé")));
   const main = r.literal?.lines[0] ?? r.formula[0] ?? r.marginal?.[0];
   if (main) {
-    const f = el("span", {}, math(main, false), r.formula.length && !r.iid ? "" : " (par composante)"), line = el("div", { className: "formula", title: "Formule exacte ; détail dans le panneau de droite" }, f);
+    const f = el("span", {}, math(main, false), r.formula.length && !r.iid ? "" : " (chaque élément)"), line = el("div", { className: "formula", title: "Formule exacte ; détail dans le panneau de droite" }, f);
     box.append(line);
     const k = line.clientWidth / f.offsetWidth;
     if (k < 1) f.style.transform = `scale(${Math.max(k, .6)})`;
@@ -485,14 +489,14 @@ function tipAt(e, value, ...rest) {
   tip.style.left = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8) + "px"; tip.style.top = e.clientY - 24 + "px";
 }
 function bandChart(r) {
-  const W = 348, H = 220, L = 46, B = 24, s = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img", "aria-label": "Intervalle 5 à 95 % et médiane par composante ; valeurs dans la table plus bas." });
+  const W = 348, H = 220, L = 46, B = 24, s = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img", "aria-label": "Intervalle 5 à 95 % et médiane par élément ; valeurs dans la table plus bas." });
   const p = r.plot, [lo, hi] = extent(p), y0 = y => H - B - (y - lo) / (hi - lo || 1) * (H - B - 10);
   for (const t of ticks(lo, hi, 4)) s.append(svg("line", { x1: L, x2: W - 10, y1: y0(t), y2: y0(t), class: "gridline" }), svg("text", { x: L - 6, y: y0(t) + 4, "text-anchor": "end" }, fmt(t, 3)));
   const { X, step } = bands(s, p, W, H, L, 10, 10, B);
   for (const t of ticks(1, Math.max(2, r.dim), 6)) if (Number.isInteger(t) && t >= 1 && t <= r.dim) s.append(svg("text", { x: X(t - 1), y: H - 7, "text-anchor": "middle" }, t));
   s.addEventListener("pointermove", e => {
     const b = s.getBoundingClientRect(), i = Math.max(0, Math.min(r.dim - 1, Math.floor(((e.clientX - b.x) * W / b.width - L) / step)));
-    tipAt(e, fmt(p.mid[i]), `médiane, composante ${i + 1}`, el("br"), `5 à 95 % : ${fmt(p.lo[i])} à ${fmt(p.hi[i])}`);
+    tipAt(e, fmt(p.mid[i]), `médiane, élément ${i + 1}`, el("br"), `5 à 95 % : ${fmt(p.lo[i])} à ${fmt(p.hi[i])}`);
   });
   s.addEventListener("pointerleave", () => $("#tip").hidden = true);
   return s;
@@ -503,7 +507,7 @@ function heatmap(r) {
   const probe = el("i"); document.body.append(probe);
   const css = v => { probe.style.color = `var(${v})`; return rgb(getComputedStyle(probe).color); };
   const mid = css("--mid"), pos = css("--complex"), neg = css("--neg"); probe.remove();
-  const n = r.dim, cell = Math.ceil(348 / n), c = el("canvas", { width: n * cell, height: n * cell, className: "heat", role: "img", "aria-label": "Corrélations entre composantes" }), g = c.getContext("2d");
+  const n = r.dim, cell = Math.ceil(348 / n), c = el("canvas", { width: n * cell, height: n * cell, className: "heat", role: "img", "aria-label": "Corrélations entre éléments" }), g = c.getContext("2d");
   const gap = cell > 12 ? 2 : 0;
   r.corr.forEach((row, i) => row.forEach((v, j) => {
     const to = v < 0 ? neg : pos, a = Math.min(1, Math.abs(v));
@@ -513,7 +517,7 @@ function heatmap(r) {
   c.addEventListener("pointermove", e => {
     const b = c.getBoundingClientRect(), at = v => Math.max(0, Math.min(n - 1, Math.floor(v * n)));
     const j = at((e.clientX - b.x) / b.width), i = at((e.clientY - b.y) / b.height);
-    tipAt(e, fmt(r.corr[i][j], 3), `composantes ${i + 1} et ${j + 1}`);
+    tipAt(e, fmt(r.corr[i][j], 3), `éléments ${i + 1} et ${j + 1}`);
   });
   c.addEventListener("pointerleave", () => $("#tip").hidden = true);
   const bar = el("i"); bar.style.background = r.complex ? "linear-gradient(90deg, var(--mid), var(--complex))" : "linear-gradient(90deg, var(--neg), var(--mid), var(--complex))";
@@ -686,11 +690,11 @@ function inspect() {
   });
   const parts = [el("h1", {}, n.name), el("p", {}, (b.law ? "Source : " + b.label.toLowerCase() : b.label) + ". " + b.help),
     el("table", { className: "io" }, io(flows.length > 1 ? "Entrées" : "Entrée", flows), io("Sortie", [b.output + (typeOf(r) ? " : " + typeName(r) : "")]))];
-  const formulas = r?.marginal?.length ? [el("h2", {}, "Formule exacte de chaque composante, prise seule"), el("div", { className: "formulas" }, ...r.marginal.map(f => math(f))),
-    el("p", {}, "La loi jointe de toutes les composantes, elle, est simulée.")]
+  const formulas = r?.marginal?.length ? [el("h2", {}, "Formule exacte de chaque élément, pris seul"), el("div", { className: "formulas" }, ...r.marginal.map(f => math(f))),
+    el("p", {}, "La loi jointe de tous les éléments, elle, est simulée.")]
     : r?.formula?.length ? [el("h2", {}, "Formule exacte"), el("div", { className: "formulas" }, ...r.formula.map(f => math(f)))]
     : r && !r.error ? [el("p", {}, "Pas de formule exacte ici : résultat simulé.")] : [];
-  if (r?.expectation && !r.detection) formulas.push(el("h2", {}, r.marginal?.length || r.iid ? "Espérance de chaque composante" : "Espérance"), el("div", { className: "formulas" }, math(r.expectation)));
+  if (r?.expectation && !r.detection) formulas.push(el("h2", {}, r.marginal?.length || r.iid ? "𝔼 de chaque élément" : "𝔼"), el("div", { className: "formulas" }, math(r.expectation)));
   if (r?.literal) {
     formulas[0].textContent = "Avec les valeurs actuelles";
     formulas.unshift(el("h2", {}, "Formule avec tes variables"),
@@ -698,13 +702,13 @@ function inspect() {
   }
   if (r?.error) parts.push(el("div", { className: "error" }, r.error));
   else if (r?.vector) {
-    const of = r.complex ? "Module de chaque composante" : "Chaque composante";
+    const of = r.complex ? "Module de chaque élément" : "Chaque élément";
     parts.push(...formulas, el("h2", {}, of + " : 5 à 95 %, et médiane"), bandChart(r),
-      el("h2", {}, r.complex ? "Corrélation entre composantes (module)" : "Corrélation entre composantes"), ...heatmap(r));
+      el("h2", {}, r.complex ? "Corrélation entre éléments (module)" : "Corrélation entre éléments"), ...heatmap(r));
     if (!r.exact) parts.push(el("p", {}, `Simulé sur ${r.n.toLocaleString("fr-FR")} tirages ; quantiles et corrélations estimés sur ${r.rows.toLocaleString("fr-FR")}.`));
-    parts.push(el("p", {}, "Branche « Résumer le vecteur » pour un maximum ou un k-ième élément, ou « Composante i » pour une seule valeur."), ...sampling(n),
-      el("details", { open: !!open }, el("summary", {}, "Table des composantes"), el("div", { className: "scroll" },
-        table(["i", "Espérance", "Écart-type", "5 %", "50 %", "95 %"], r.std.map((s, i) => [i + 1, r.complex ? mean({ complex: true, mean: [r.mean.re[i], r.mean.im[i]] }) : fmt(r.mean.re[i]), fmt(s), ...["lo", "mid", "hi"].map(k => fmt(r.plot[k][i], 3))])))));
+    parts.push(el("p", {}, "Branche « Résumer le vecteur » pour un maximum ou un k-ième élément, ou « Élément i » pour une seule valeur."), ...sampling(n),
+      el("details", { open: !!open }, el("summary", {}, "Table des éléments"), el("div", { className: "scroll" },
+        table(["i", "𝔼", "Écart-type", "5 %", "50 %", "95 %"], r.std.map((s, i) => [i + 1, r.complex ? mean({ complex: true, mean: [r.mean.re[i], r.mean.im[i]] }) : fmt(r.mean.re[i]), fmt(s), ...["lo", "mid", "hi"].map(k => fmt(r.plot[k][i], 3))])))));
   } else if (r?.detection) {
     const d = r.detection, stat = (l, v) => el("div", {}, el("span", {}, l), el("b", {}, v));
     parts.push(el("div", { className: "stats" }, stat("Détection Pd", prob(d.pd)), stat("Fausse alarme", prob(d.pfa)), stat("Seuil", fmt(d.threshold))));
@@ -714,20 +718,20 @@ function inspect() {
       el("p", {}, "Le test déclare une détection quand la valeur dépasse le seuil. La sortie vaut 1 dans ce cas, avec les valeurs de H1."));
   } else if (r?.complex) {
     const stat = (l, v) => el("div", {}, el("span", {}, l), el("b", {}, v));
-    parts.push(el("div", { className: "stats two" }, stat("Espérance", mean(r)), stat("Écart-type √E|z − μ|²", fmt(r.std))), ...formulas, cloud(r.plot),
-      el("p", {}, `${r.plot.x.length} points tirés. ` + (r.exact ? "Espérance et écart-type exacts." : `Espérance et écart-type simulés sur ${r.n.toLocaleString("fr-FR")} tirages.`)),
+    parts.push(el("div", { className: "stats two" }, stat("𝔼", mean(r)), stat("Écart-type √E|z − μ|²", fmt(r.std))), ...formulas, cloud(r.plot),
+      el("p", {}, `${r.plot.x.length} points tirés. ` + (r.exact ? "𝔼 et écart-type exacts." : `𝔼 et écart-type simulés sur ${r.n.toLocaleString("fr-FR")} tirages.`)),
       el("p", {}, "Pour une courbe, un maximum ou un k-ième élément, ajoute un bloc « Fonction » : module, module carré, partie réelle…"),
       ...sampling(n),
       el("details", { open: !!open }, el("summary", {}, "Table des points"),
         el("div", { className: "scroll" }, table(["Re", "Im", "Module"], r.plot.x.map((x, i) => [fmt(x), fmt(r.plot.y[i]), fmt(Math.hypot(x, r.plot.y[i]))])))));
   } else if (r) {
     const stat = (l, v) => el("div", {}, el("span", {}, l), el("b", {}, fmt(v)));
-    parts.push(el("div", { className: "stats" }, stat("Espérance", r.mean), stat("Écart-type", r.std), stat("Médiane", r.quantiles[2][1])), ...formulas);
+    parts.push(el("div", { className: "stats" }, stat("𝔼", r.mean), stat("Écart-type", r.std), stat("Médiane", r.quantiles[2][1])), ...formulas);
     const btn = (m, l) => { const x = el("button", { "aria-pressed": mode === m }, l); x.onclick = () => { mode = m; inspect(); }; return x; };
     parts.push(el("div", { className: "modes" }, btn("y", r.plot.kind === "bars" ? "Probabilités" : "Densité"), btn("cdf", "Cumul")), chart(r.plot));
     if (r.plot.atoms?.length) parts.push(el("h2", {}, "Masses ponctuelles, hors courbe"),
       el("div", { className: "scroll" }, table(["x", "P(X = x)"], r.plot.atoms.map(([x, p]) => [fmt(x), pct(p)]))));
-    parts.push(el("p", {}, r.exact ? "Calcul exact." : `Simulé sur ${r.n.toLocaleString("fr-FR")} tirages ; erreur type sur l'espérance : ${fmt(r.stderr, 2)}.`));
+    parts.push(el("p", {}, r.exact ? "Calcul exact." : `Simulé sur ${r.n.toLocaleString("fr-FR")} tirages ; erreur type sur 𝔼 : ${fmt(r.stderr, 2)}.`));
     const ask = el("input", { id: "ask", type: "number", step: "any", value: asked[n.id] ?? "" });
     ask.oninput = () => { asked[n.id] = ask.value; clearTimeout(evalTimer); evalTimer = setTimeout(compute, 200); };
     parts.push(el("h2", {}, "Probabilité d'un seuil"), el("label", { className: "ask" }, "Seuil", ask));

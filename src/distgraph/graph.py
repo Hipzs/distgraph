@@ -94,7 +94,7 @@ class Graph:
                 if raw.get("im"):
                     m = m + 1j * np.array(raw["im"], float)
             if max(m.shape) > MAX_DIM:
-                raise ValueError(f"Au plus {MAX_DIM} composantes ici ; au-delà, utilise Python.")
+                raise ValueError(f"Au plus {MAX_DIM} éléments ici ; au-delà, utilise Python.")
             self._arrays[key] = m
         return self._arrays[key]
 

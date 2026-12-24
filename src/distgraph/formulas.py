@@ -247,7 +247,7 @@ def describe(node, solver):
 
 
 def independent(n):
-    return rf"{n} \; \text{{composantes indépendantes, chacune de cette loi}}"
+    return rf"{n} \; \text{{éléments indépendants, chacun de cette loi}}"
 
 
 def describe_component(x, solver):

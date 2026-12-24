@@ -85,7 +85,7 @@ x = exponential(2).vector(64)            # 64 tirages indépendants, sans matric
 x.reduce("kth_largest", 4)               # 4e plus grand : exact
 ```
 
-Dans l'interface : paramètre « Composantes » du bloc « Source », pour toute loi. Les opérations composante
+Dans l'interface : paramètre « dim » du bloc « Source », pour toute loi. Les opérations composante
 par composante entre de tels vecteurs, comme signal + bruit, gardent des résumés exacts.
 
 ## Vecteurs corrélés
@@ -103,7 +103,7 @@ z.sample(1000)                           # tableau (1000, nombre de composantes)
 
 Dans l'interface, un vecteur passe sur **un seul fil** (épais), jusqu'à 256 composantes. Les
 opérations s'appliquent à chaque composante ; « Résumer le vecteur » les combine et
-« Composante i » en extrait une (numérotée à partir de 1, contre 0 en Python).
+« Élément i » en extrait un (numéroté à partir de 1, contre 0 en Python).
 La covariance se saisit à la main (jusqu'à 12 × 12) ou s'importe en CSV ou `.npy`. Fichiers CSV :
 virgule, point-virgule, tabulation ou espaces ; complexes écrits `0.5+0.2i` ou `0.5+0.2j`.
 Pendant les modifications, un brouillon à 20 000 tirages s'affiche avant le calcul complet.

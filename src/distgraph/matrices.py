@@ -81,6 +81,6 @@ def check_covariance(cov, allow_complex):
     cov = (cov + cov.conj().T) / 2
     w, v = np.linalg.eigh(cov)
     if w[-1] <= 0 or w[0] < -1e-6 * w[-1]:
-        raise ValueError("Covariance impossible : une combinaison des composantes aurait une variance "
+        raise ValueError("Covariance impossible : une combinaison des éléments aurait une variance "
                          f"négative ou nulle partout (plus petite valeur propre : {w[0]:.3g}).")
     return cov, v * np.sqrt(np.maximum(w, 0))

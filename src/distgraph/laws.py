@@ -301,7 +301,7 @@ class VectorLaw(Law):
     """Loi d'un vecteur ; `mean`, `std` et `corr` sont des tableaux par composante."""
 
     def _scalar_only(self, *_):
-        raise ValueError("C'est un vecteur : extrais une composante, x[i], ou résume-le, x.reduce(...).")
+        raise ValueError("C'est un vecteur : extrais un élément, x[i], ou résume-le, x.reduce(...).")
 
     cdf = sf_ge = quantile = _scalar_only
 

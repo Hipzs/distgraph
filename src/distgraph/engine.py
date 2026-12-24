@@ -122,7 +122,7 @@ class RV:
             raise ValueError("vector(n) s'applique à une loi de départ, comme normal() ou exponential().")
         size, n = n, int(n)
         if n < 1:
-            raise ValueError("Il faut au moins 1 composante.")
+            raise ValueError("Il faut au moins 1 élément.")
         law, one = self.params["law"], self.params["draw"]
         if isinstance(law, ComplexNormal):      # reste gaussien : combinaisons linéaires exactes
             law = VectorNormal(np.full(n, law.mean), law.var * np.eye(n), True)
@@ -142,7 +142,7 @@ class RV:
         n = len(self)
         i = operator.index(i)
         if not -n <= i < n:
-            raise OutOfRange(f"Le vecteur n'a que {n} composantes.")
+            raise OutOfRange(f"Le vecteur n'a que {n} éléments.")
         return _component(self, i % n, {})
 
     def reduce(self, agg="sum", k=1):
@@ -399,7 +399,7 @@ def product(*xs): return RV("mul", _not_one_vector(xs))
 
 def _not_one_vector(xs):
     if len(xs) == 1 and as_rv(xs[0]).dim:
-        raise ValueError("Une seule entrée, qui est un vecteur : pour combiner ses composantes, "
+        raise ValueError("Une seule entrée, qui est un vecteur : pour combiner ses éléments, "
                          "utilise « Résumer le vecteur » (x.reduce).")
     return xs
 
