@@ -6,8 +6,8 @@ const m = (tag, kids = [], attrs = {}) => {
   e.append(...kids);
   return e;
 };
-const SYM = { mu: "μ", sigma: "σ", Sigma: "Σ", pi: "π", Phi: "Φ", Gamma: "Γ", gamma: "γ", chi: "χ", ln: "ln", det: "det" };
-const OPS = { sim: "∼", le: "≤", ge: "≥", ne: "≠", cdot: "⋅", in: "∈", notin: "∉", mid: "∣", ldots: "…", "{": "{", "}": "}" };
+const SYM = { mu: "μ", sigma: "σ", Sigma: "Σ", pi: "π", Phi: "Φ", Gamma: "Γ", gamma: "γ", chi: "χ", ln: "ln", cos: "cos", theta: "θ", lambda: "λ", alpha: "α", beta: "β", det: "det" };
+const OPS = { sim: "∼", le: "≤", approx: "≈", infty: "∞", ge: "≥", ne: "≠", cdot: "⋅", in: "∈", notin: "∉", mid: "∣", ldots: "…", "{": "{", "}": "}" };
 const CAL = { N: "𝒩", C: "𝒞", U: "𝒰", B: "ℬ", P: "𝒫" };
 
 export function math(tex, display = true) {
@@ -39,6 +39,7 @@ export function math(tex, display = true) {
     if (c === "binom") return m("mrow", [m("mo", ["("]), m("mfrac", [group(), group()], { linethickness: "0" }), m("mo", [")"])]);
     if (c === "sqrt") return m("msqrt", [group()]);
     if (c === "sum" || c === "prod") return m("mo", [c === "sum" ? "∑" : "∏"], { largeop: "true" });
+    if (c === "int") return m("mo", ["∫"], { largeop: "true" });
     if (c === "left") { const open = toks[i++], r = row(x => x === "\\right"); i++; return m("mrow", [m("mo", [open]), ...r, m("mo", [toks[i++]])]); }
     if (c === "text") return m("mtext", [raw().replace(/^\s|\s$/g, "\u00a0")]);
     if (c === "mathcal") return m("mi", [[...raw()].map(x => CAL[x] ?? x).join("")]);

@@ -62,6 +62,19 @@ Les complexes n'étant pas ordonnés, maximum et k-ième élément demandent d'a
 `z.abs2()`, `z.real()`, `z.imag()` ou `z.phase()` (bloc « Fonction »).
 Dans l'interface, « Tirer des points » télécharge un CSV, pour un bloc ou pour tous à la fois.
 
+## Module constant
+
+```python
+from distgraph import constant_modulus
+
+s = constant_modulus(2)                  # 2·exp(iθ), θ uniforme sur le cercle
+q = constant_modulus(1, phases=4)        # QPSK : 4 phases équiprobables, 2πk/4
+v = constant_modulus(1, dim=64)          # 64 composantes de phases indépendantes
+```
+
+Bloc « Module constant » dans l'interface. Multiplié par une gaussienne complexe centrée
+indépendante, le résultat est exact : c'est encore une gaussienne complexe.
+
 ## Vecteurs corrélés
 
 ```python
@@ -86,6 +99,8 @@ Pendant les modifications, un brouillon à 20 000 tirages s'affiche avant le cal
 
 Chaque bloc indique ce qu'il représente, le nom et le type de ses entrées et sorties, et la formule
 analytique quand le calcul est exact (détail à droite ; `x.formula()` la rend en LaTeX).
+L'espérance est donnée avec sa formule et sa valeur (`x.mean()`, `x.mean_formula()`) ; en simulation,
+seule la valeur est connue, avec son erreur type.
 Couleurs des ports et des fils, comme dans GNU Radio : complexe en bleu, réel en orange.
 
 ## Tirage partagé ou nouveau tirage

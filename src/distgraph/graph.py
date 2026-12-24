@@ -14,11 +14,11 @@ from scipy import stats
 
 from . import engine
 from .blocks import BLOCKS
-from .formulas import describe, describe_component
+from .formulas import describe, describe_component, expectation
 from .matrices import as_matrix
 
 API = {n: getattr(engine, n) for n in (
-    "complex_normal", "complex_normal_vector", "constant", "discrete", "exponential", "from_scipy", "gamma", "kth_largest", "kth_smallest", "maximum", "minimum",
+    "complex_normal", "complex_normal_vector", "constant", "constant_modulus", "discrete", "exponential", "from_scipy", "gamma", "kth_largest", "kth_smallest", "maximum", "minimum",
     "mixture", "normal", "normal_vector", "product", "total", "where")}
 MAX_DIM = 256          # au-delà, passer par Python
 INLINE_DIM = 8
@@ -163,8 +163,11 @@ class Graph:
             else:
                 out[i] = law.summary()
                 out[i]["formula"] = describe(self._built[i], self.solver) if law.exact else []
+                out[i]["expectation"] = expectation(self._built[i], self.solver) if law.exact else ""
                 if not law.exact and self._built[i].dim:
                     out[i]["marginal"] = describe_component(self._built[i], self.solver)
+                    if out[i]["marginal"]:
+                        out[i]["expectation"] = expectation(self._built[i][0], self.solver)
         return out
 
     def sample_csv(self, ids, n, seed=None):

@@ -103,6 +103,12 @@ def _vector_code(i, p):
     return f"{name}({parse_mean(p['mean'])!r}, {p['cov']})"
 
 
+def _modulus_code(i, p):
+    phases = f", phases={p['m']}" if p["phase"] == "psk" else ""
+    dim = f", dim={p['dim']}" if p["dim"] > 1 else ""
+    return f"constant_modulus({p['radius']!r}{phases}{dim})"
+
+
 def _reduce_code(i, p):
     k = f", k={p['k']}" if p["agg"].startswith(("kth", "sum_")) else ""
     return f"{i[0]}.reduce({p['agg']!r}{k})"
@@ -156,6 +162,12 @@ BLOCKS = {b.type: b for b in [
           [Param("var", "Variance totale", 1, min=POS), Param("re", "Moyenne (re)", 0), Param("im", "Moyenne (im)", 0)],
           output="z",
           help="Circulaire. Variance totale E|z − μ|² : la moitié sur chaque partie, réelle et imaginaire."),
+    Block("modulus", "Module constant", SOURCES, _modulus_code,
+          [Param("radius", "Module A", 1, min=POS),
+           Param("phase", "Phase", "uniform", "choice",
+                 choices=[("uniform", "uniforme"), ("psk", "M phases")]),
+           Param("m", "M", 4, "int", 2, 1024), Param("dim", "Composantes", 1, "int", 1, 256)],
+          output="z", help="Amplitude fixe, phase aléatoire (uniforme, ou M phases : PSK)."),
     Block("uniform", "Uniforme", SOURCES, _scipy("uniform({a!r}, {b!r} - {a!r})"),
           [Param("a", "Minimum", 0), Param("b", "Maximum", 1)], output="X",
           help="Toutes les valeurs de l'intervalle se valent."),

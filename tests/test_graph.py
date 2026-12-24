@@ -36,6 +36,7 @@ def test_every_block_works_with_defaults():
         summary = g.summaries()["x"]
         json.dumps(summary, allow_nan=False)
         assert bool(summary["formula"]) == law.exact, b.type
+        assert bool(summary["expectation"]) == law.exact, b.type
         assert b.help, b.type
         scope = {}
         exec(g.to_python(), scope)
@@ -67,6 +68,16 @@ def test_correlated_vector_keeps_component_formula():
                "edges": [{"from": "v", "to": "p"}]})
     p = g.summaries(n_samples=5000)["p"]
     assert not p["exact"] and not p["formula"] and "Exp" in p["marginal"][0]
+
+
+def test_vector_product_keeps_component_formula():
+    g = Graph({"nodes": [{"id": "s", "type": "modulus", "name": "s", "params": {"dim": 3}},
+                         {"id": "h", "type": "vector", "name": "h", "params": {"cov": {"rows": [[2, 1, 0], [1, 2, 0], [0, 0, 2]]}}},
+                         {"id": "y", "type": "mul", "name": "y"}, {"id": "p", "type": "apply", "name": "p", "params": {"f": "abs2"}}],
+               "edges": [{"from": "s", "to": "y"}, {"from": "h", "to": "y"}, {"from": "y", "to": "p"}]})
+    out = g.summaries(n_samples=5000)
+    assert "CN" in out["y"]["marginal"][0] and "moyenne } 2" in out["p"]["marginal"][0]
+    assert out["p"]["expectation"].endswith("= 2")
 
 
 def test_web_entry_point():

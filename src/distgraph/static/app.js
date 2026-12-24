@@ -98,7 +98,7 @@ async function compute() {
   const run = ++evalRun, x = asked[selected];
   const query = selected && x !== undefined && x !== "" ? { node: selected, x: +x } : null;
   // Les vecteurs coûtent cher : un brouillon d'abord, le calcul complet ensuite.
-  const passes = graph.nodes.some(n => n.type === "vector") ? [true, false] : [false];
+  const passes = graph.nodes.some(n => n.type === "vector" || n.params.dim > 1) ? [true, false] : [false];
   try {
     for (const draft of passes) {
       if (!draft && passes.length > 1) await new Promise(ok => setTimeout(ok, 400));
@@ -178,6 +178,7 @@ function renderNode(n) {
   box.append(el("div", { className: "ports" }, ins, el("div", { className: "port-row right" }, out, b.output, el("small"))));
   for (const p of b.params) {
     if (p.name === "k" && (n.type === "repeat" || n.type === "reduce") && !/^(kth|sum_)/.test(n.params.agg)) continue;
+    if (p.name === "m" && n.type === "modulus" && n.params.phase !== "psk") continue;
     const v = n.params[p.name] ?? p.default;
     let input;
     if (p.kind === "matrix") {
@@ -209,7 +210,7 @@ function showResult(n) {
   if (!r) return box.replaceChildren();
   if (r.error) return box.replaceChildren(el("div", { className: "error" }, r.error));
   box.replaceChildren(sparkline(r.plot),
-    el("div", { className: "mean" }, r.vector ? el("span", {}, r.dim + " composantes") : el("span", {}, "moyenne ", el("b", {}, mean(r))), el("span", {}, r.exact ? "exact" : "simulé")));
+    el("div", { className: "mean" }, r.vector ? el("span", {}, r.dim + " composantes") : el("span", {}, "espérance ", el("b", {}, mean(r))), el("span", {}, r.exact ? "exact" : "simulé")));
   const main = r.formula[0] ?? r.marginal?.[0];
   if (main) {
     const f = el("span", {}, math(main, false), r.formula.length ? "" : " (par composante)"), line = el("div", { className: "formula", title: "Formule exacte ; détail dans le panneau de droite" }, f);
@@ -355,9 +356,14 @@ function range(p) {
   if (a === b) { a -= 1; b += 1; }
   return [a, b];
 }
+// Bornes verticales ; des valeurs toutes égales sont placées au milieu, à partir de 0.
+function extent(p) {
+  const lo = Math.min(...p.lo), hi = Math.max(...p.hi);
+  return hi - lo > 1e-9 * Math.abs(hi) ? [lo, hi] : hi ? [Math.min(0, 2 * hi), Math.max(0, 2 * hi)] : [-1, 1];
+}
 // Intervalle 5–95 % et médiane de chaque composante d'un vecteur.
 function bands(s, p, W, H, l, r, t, b) {
-  const n = p.mid.length, step = (W - l - r) / n, lo = Math.min(...p.lo), hi = Math.max(...p.hi);
+  const n = p.mid.length, step = (W - l - r) / n, [lo, hi] = extent(p);
   const X = i => l + (i + .5) * step, Y = y => H - b - (y - lo) / (hi - lo || 1) * (H - t - b);
   if (step >= 5) p.mid.forEach((y, i) => s.append(
     svg("line", { x1: X(i), x2: X(i), y1: Y(p.lo[i]), y2: Y(p.hi[i]), class: "range", "stroke-width": Math.min(12, step - 2) }),
@@ -373,8 +379,8 @@ function tipAt(e, value, ...rest) {
 }
 function bandChart(r) {
   const W = 348, H = 220, L = 46, B = 24, s = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img", "aria-label": "Intervalle 5 à 95 % et médiane par composante ; valeurs dans la table plus bas." });
-  const p = r.plot, lo = Math.min(...p.lo), hi = Math.max(...p.hi), y0 = y => H - B - (y - lo) / (hi - lo || 1) * (H - B - 10);
-  for (const t of ticks(lo, hi || lo + 1, 4)) s.append(svg("line", { x1: L, x2: W - 10, y1: y0(t), y2: y0(t), class: "gridline" }), svg("text", { x: L - 6, y: y0(t) + 4, "text-anchor": "end" }, fmt(t, 3)));
+  const p = r.plot, [lo, hi] = extent(p), y0 = y => H - B - (y - lo) / (hi - lo || 1) * (H - B - 10);
+  for (const t of ticks(lo, hi, 4)) s.append(svg("line", { x1: L, x2: W - 10, y1: y0(t), y2: y0(t), class: "gridline" }), svg("text", { x: L - 6, y: y0(t) + 4, "text-anchor": "end" }, fmt(t, 3)));
   const { X, step } = bands(s, p, W, H, L, 10, 10, B);
   for (const t of ticks(1, Math.max(2, r.dim), 6)) if (Number.isInteger(t) && t >= 1 && t <= r.dim) s.append(svg("text", { x: X(t - 1), y: H - 7, "text-anchor": "middle" }, t));
   s.addEventListener("pointermove", e => {
@@ -548,9 +554,10 @@ function inspect() {
   const parts = [el("h1", {}, n.name), el("p", {}, b.label + ". " + b.help),
     el("table", { className: "io" }, io(flows.length > 1 ? "Entrées" : "Entrée", flows), io("Sortie", [b.output + (typeOf(r) ? " : " + typeName(r) : "")]))];
   const formulas = r?.marginal?.length ? [el("h2", {}, "Formule exacte de chaque composante, prise seule"), el("div", { className: "formulas" }, ...r.marginal.map(f => math(f))),
-    el("p", {}, "Les composantes sont corrélées : leur loi commune est simulée.")]
+    el("p", {}, "La loi jointe de toutes les composantes, elle, est simulée.")]
     : r?.formula?.length ? [el("h2", {}, "Formule exacte"), el("div", { className: "formulas" }, ...r.formula.map(f => math(f)))]
     : r && !r.error ? [el("p", {}, "Pas de formule exacte ici : résultat simulé.")] : [];
+  if (r?.expectation) formulas.push(el("h2", {}, r.marginal?.length ? "Espérance de chaque composante" : "Espérance"), el("div", { className: "formulas" }, math(r.expectation)));
   if (r?.error) parts.push(el("div", { className: "error" }, r.error));
   else if (r?.vector) {
     const of = r.complex ? "Module de chaque composante" : "Chaque composante";
@@ -559,23 +566,23 @@ function inspect() {
     if (!r.exact) parts.push(el("p", {}, `Simulé sur ${r.n.toLocaleString("fr-FR")} tirages ; quantiles et corrélations estimés sur ${r.rows.toLocaleString("fr-FR")}.`));
     parts.push(el("p", {}, "Branche « Résumer le vecteur » pour un maximum ou un k-ième élément, ou « Composante i » pour une seule valeur."), ...sampling(n),
       el("details", { open: !!open }, el("summary", {}, "Table des composantes"), el("div", { className: "scroll" },
-        table(["i", "Moyenne", "Écart-type", "5 %", "50 %", "95 %"], r.std.map((s, i) => [i + 1, r.complex ? mean({ complex: true, mean: [r.mean.re[i], r.mean.im[i]] }) : fmt(r.mean.re[i]), fmt(s), ...["lo", "mid", "hi"].map(k => fmt(r.plot[k][i], 3))])))));
+        table(["i", "Espérance", "Écart-type", "5 %", "50 %", "95 %"], r.std.map((s, i) => [i + 1, r.complex ? mean({ complex: true, mean: [r.mean.re[i], r.mean.im[i]] }) : fmt(r.mean.re[i]), fmt(s), ...["lo", "mid", "hi"].map(k => fmt(r.plot[k][i], 3))])))));
   } else if (r?.complex) {
     const stat = (l, v) => el("div", {}, el("span", {}, l), el("b", {}, v));
-    parts.push(el("div", { className: "stats two" }, stat("Moyenne", mean(r)), stat("Écart-type √E|z − μ|²", fmt(r.std))), ...formulas, cloud(r.plot),
-      el("p", {}, `${r.plot.x.length} points tirés. ` + (r.exact ? "Moyenne et écart-type exacts." : `Moyenne et écart-type simulés sur ${r.n.toLocaleString("fr-FR")} tirages.`)),
+    parts.push(el("div", { className: "stats two" }, stat("Espérance", mean(r)), stat("Écart-type √E|z − μ|²", fmt(r.std))), ...formulas, cloud(r.plot),
+      el("p", {}, `${r.plot.x.length} points tirés. ` + (r.exact ? "Espérance et écart-type exacts." : `Espérance et écart-type simulés sur ${r.n.toLocaleString("fr-FR")} tirages.`)),
       el("p", {}, "Pour une courbe, un maximum ou un k-ième élément, ajoute un bloc « Fonction » : module, module carré, partie réelle…"),
       ...sampling(n),
       el("details", { open: !!open }, el("summary", {}, "Table des points"),
         el("div", { className: "scroll" }, table(["Re", "Im", "Module"], r.plot.x.map((x, i) => [fmt(x), fmt(r.plot.y[i]), fmt(Math.hypot(x, r.plot.y[i]))])))));
   } else if (r) {
     const stat = (l, v) => el("div", {}, el("span", {}, l), el("b", {}, fmt(v)));
-    parts.push(el("div", { className: "stats" }, stat("Moyenne", r.mean), stat("Écart-type", r.std), stat("Médiane", r.quantiles[2][1])), ...formulas);
+    parts.push(el("div", { className: "stats" }, stat("Espérance", r.mean), stat("Écart-type", r.std), stat("Médiane", r.quantiles[2][1])), ...formulas);
     const btn = (m, l) => { const x = el("button", { "aria-pressed": mode === m }, l); x.onclick = () => { mode = m; inspect(); }; return x; };
     parts.push(el("div", { className: "modes" }, btn("y", r.plot.kind === "bars" ? "Probabilités" : "Densité"), btn("cdf", "Cumul")), chart(r.plot));
     if (r.plot.atoms?.length) parts.push(el("h2", {}, "Masses ponctuelles, hors courbe"),
       el("div", { className: "scroll" }, table(["x", "P(X = x)"], r.plot.atoms.map(([x, p]) => [fmt(x), pct(p)]))));
-    parts.push(el("p", {}, r.exact ? "Calcul exact." : `Simulé sur ${r.n.toLocaleString("fr-FR")} tirages ; erreur type sur la moyenne : ${fmt(r.stderr, 2)}.`));
+    parts.push(el("p", {}, r.exact ? "Calcul exact." : `Simulé sur ${r.n.toLocaleString("fr-FR")} tirages ; erreur type sur l'espérance : ${fmt(r.stderr, 2)}.`));
     const ask = el("input", { id: "ask", type: "number", step: "any", value: asked[n.id] ?? "" });
     ask.oninput = () => { asked[n.id] = ask.value; clearTimeout(evalTimer); evalTimer = setTimeout(compute, 200); };
     parts.push(el("h2", {}, "Probabilité d'un seuil"), el("label", { className: "ask" }, "Seuil", ask));

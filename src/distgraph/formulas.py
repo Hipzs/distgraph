@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from .laws import ComplexNormal, Continuous, Discrete, VectorNormal
+from .laws import Circle, CircleVector, ComplexNormal, Continuous, Discrete, VectorNormal
 
 
 def num(x):
@@ -46,6 +46,16 @@ def _family(law):
         if law.is_point:
             return [f"X = {num(law.values[0])}"]
         return _discrete_family(law)
+    if isinstance(law, (Circle, CircleVector)):
+        vector = isinstance(law, CircleVector)
+        c, k = (law.component, "_k") if vector else (law, "")
+        front = "" if c.radius == 1 else num(c.radius) + r" \, "
+        angle = r"\mathcal{U}\left(-\pi,\, \pi\right)" if not c.phases else None
+        lines = [rf"{'z' if vector else 'Z'}{k} = {front}e^{{i\theta{k}}}",
+                 rf"\theta{k} \sim {angle}" if angle else
+                 rf"P\left(\theta{k} = \frac{{2\pi m}}{{{c.phases}}}\right) = \frac{{1}}{{{c.phases}}},\; "
+                 rf"m = 0,\, \ldots,\, {c.phases - 1}"]
+        return lines + ([rf"\theta_1,\, \ldots,\, \theta_{{{law.dim}}} \; \text{{indépendants}}"] if vector else [])
     if isinstance(law, VectorNormal):
         n = law.dim
         if law.is_complex:
@@ -91,6 +101,10 @@ def _named(law):
         return [rf"X \sim \text{{Beta}}\left({num(a)},\, {num(b)}\right)",
                 rf"f(x) = \frac{{\Gamma({num(a + b)})}}{{\Gamma({num(a)}) \Gamma({num(b)})}} "
                 rf"x^{{{num(a - 1)}}} (1-x)^{{{num(b - 1)}}},\; 0 \le x \le 1"]
+    if name == "arcsine":
+        r, = p
+        return [rf"X = {'' if r == 1 else num(r)} \cos \theta,\; \theta \sim \mathcal{{U}}\left(-\pi,\, \pi\right)",
+                rf"f(x) = \frac{{1}}{{\pi \sqrt{{{num(r * r)}-x^2}}}},\; |x| < {num(r)}"]
     if name == "rayleigh":
         v, = p
         return [rf"X \sim \text{{Rayleigh}},\; E[X^2] = {num(v)}",
@@ -222,17 +236,27 @@ def describe(node, solver):
 def describe_component(x, solver):
     """Formule commune à toutes les composantes d'un vecteur simulé, si elle existe :
     leur loi jointe n'est pas connue, mais chacune, prise seule, l'est."""
-    y = x
-    while y.op == "apply":
-        y = y.inputs[0]
-    if solver._moments(y) is None or not _same_components(x, solver):
-        return []
     try:
-        return describe(x[0], solver)
+        keys = {_identity(solver.law(x[i])) for i in range(x.dim)}
+        return describe(x[0], solver) if len(keys) == 1 and None not in keys else []
     except Exception as e:
         if type(e).__name__ != "NotExact":
             raise
         return []
+
+
+def _identity(law):
+    """De quoi reconnaître deux lois égales, ou None si la loi n'a pas de nom."""
+    def close(*xs):
+        return tuple(complex(f"{complex(x).real:.9g}") + 1j * float(f"{complex(x).imag:.9g}") for x in xs)
+    if isinstance(law, Circle):
+        return "circle", law.phases, close(law.radius)
+    if isinstance(law, ComplexNormal):
+        return "cn", close(law.mean, law.var)
+    if isinstance(law, Discrete):
+        return ("point", close(law.values[0])) if law.is_point else None
+    named = law.normal and ("normal", law.normal) or law.gamma and ("gamma", law.gamma) or law.family
+    return named and (named[0], close(*named[1]))
 
 
 def _same_components(x, solver):
@@ -296,3 +320,116 @@ def _operation(node, laws, law):
              "abs2": r"F(y) = F_X(\sqrt{y})-F_X(-\sqrt{y}),\; y \ge 0",
              "exp": r"F(y) = F_X(\ln y),\; y > 0", "log": r"F(y) = F_X(e^y)",
              "sqrt": r"F(y) = F_X(y^2),\; y \ge 0"}.get(f, "F(y) = F_X(y)")] + inputs()
+
+
+# --- espérance ---------------------------------------------------------------------
+def _closed_mean(law):
+    """(variable, formule littérale, expression chiffrée) d'une loi connue, sinon None."""
+    if isinstance(law, (VectorNormal,)):
+        return (r"\mathbf{z}" if law.is_complex else r"\mathbf{x}"), r"\mathbf{\mu}", ""
+    if isinstance(law, CircleVector):
+        return r"\mathbf{z}", "0", ""
+    if isinstance(law, Circle):
+        return "Z", "0", ""
+    if isinstance(law, ComplexNormal):
+        return "Z", r"\mu", num(law.mean)
+    if isinstance(law, Discrete):
+        if law.is_point:
+            return "X", num(law.values[0]), ""
+        if law.family and law.family[0] == "binom":
+            n, p = law.family[1]
+            return "X", "n p", rf"{n} \cdot {num(p)}"
+        if law.family and law.family[0] == "poisson":
+            return "X", r"\lambda", num(law.family[1][0])
+        return None
+    if law.normal:
+        return "X", r"\mu", num(law.normal[0])
+    if law.gamma:
+        k, t = law.gamma
+        return ("X", r"\theta", num(t)) if k == 1 else ("X", r"k \theta", rf"{num(k)} \cdot {num(t)}")
+    if law.family is None:
+        return None
+    name, p = law.family
+    if name == "uniform":
+        return "X", r"\frac{a+b}{2}", rf"\frac{{{num(p[0])}{'-' if p[1] < 0 else '+'}{num(abs(p[1]))}}}{{2}}"
+    if name == "beta":
+        return "X", r"\frac{\alpha}{\alpha+\beta}", rf"\frac{{{num(p[0])}}}{{{num(p[0])}+{num(p[1])}}}"
+    if name == "rayleigh":
+        return "X", r"\frac{\sqrt{\pi \sigma^2}}{2}", rf"\frac{{\sqrt{{\pi \cdot {num(p[0])}}}}}{{2}}"
+    if name == "rice":
+        return "X", r"\frac{\sqrt{\pi \sigma^2}}{2} L_{1/2}\left(-\frac{|\mu|^2}{\sigma^2}\right)", ""
+    if name == "rice2":
+        return "X", r"|\mu|^2+\sigma^2", rf"{num(p[0])}^2+{num(p[1])}"
+    if name == "lognormal":
+        return "X", r"e^{\mu+\frac{\sigma^2}{2}}", rf"e^{{{num(p[0])}+\frac{{{num(p[1] ** 2)}}}{{2}}}}"
+    if name == "arcsine":
+        return "X", "0", ""
+    return None
+
+
+def _order_mean(law, n, agg, k):
+    """k-ième de n tirages indépendants : formes closes classiques."""
+    if agg not in ("kth_largest", "kth_smallest") or not isinstance(law, Continuous):
+        return None
+    k = k if agg == "kth_largest" else n - k + 1
+    if law.gamma and law.gamma[0] == 1:
+        return (rf"\theta \sum_{{j={k}}}^{{{n}}} \frac{{1}}{{j}}",
+                rf"{num(law.gamma[1])} \left(\frac{{1}}{{{k}}}+\ldots+\frac{{1}}{{{n}}}\right)" if n > k else "")
+    if law.family and law.family[0] == "uniform":
+        a, b = law.family[1]
+        return rf"a+(b-a) \frac{{{n - k + 1}}}{{{n + 1}}}", ""
+    return None
+
+
+def _equals(value, shown=""):
+    """« = 0,5 », ou « ≈ 0,8845 » si l'affichage arrondit."""
+    text = num(value)
+    if text == shown:
+        return ""
+    back = complex(float(f"{value.real:.4g}"), float(f"{value.imag:.4g}"))
+    exact = abs(back - value) <= 1e-9 * max(abs(value), 1e-9)
+    return (" = " if exact else r" \approx ") + text
+
+
+def expectation(node, solver):
+    """Espérance d'un résultat exact, en une ligne LaTeX : formule puis valeur."""
+    law = solver.law(node)
+    closed = _closed_mean(law)
+    if closed:
+        var, formula, numbers = closed
+        line = f"E[{var}] = {formula}" + (f" = {numbers}" if numbers else "")
+        return line if node.dim else line + _equals(law.mean, numbers or formula)
+    if np.isnan(law.mean):
+        return r"E[Y] \; \text{: infinie, ou trop sensible à la queue pour être calculée}"
+    value = _equals(law.mean)
+    if node.op in ("repeat", "component", "reduce"):
+        if node.op == "component" and node.inputs[0].op == "repeat":
+            source = node.inputs[0]
+            inner, p = solver.law(source.inputs[0][node.params["i"]]), source.params
+        elif node.op == "repeat":
+            inner, p = solver.law(node.inputs[0]), node.params
+        elif node.op == "reduce" and _same_components(node.inputs[0], solver):
+            inner, p = solver.law(node.inputs[0][0]), {"n": node.inputs[0].dim, **node.params}
+        else:
+            inner = None
+        if inner is not None:
+            if p["agg"] in ("sum", "mean"):
+                front = rf"{p['n']} \, " if p["agg"] == "sum" else ""
+                return rf"E[Y] = {front}E[X]" + value
+            order = _order_mean(inner, **p)
+            if order:
+                return f"E[Y] = {order[0]}" + (f" = {order[1]}" if order[1] else "") + value
+    if node.op in ("add", "sub") and len(node.inputs) == 2:      # vrai même si X et Y sont liés
+        return rf"E[Z] = E[X] {'+' if node.op == 'add' else '-'} E[Y]" + value
+    if node.op == "add":
+        return rf"E[Z] = \sum_{{i=1}}^{{{len(node.inputs)}}} E[X_i]" + value
+    if node.op == "mul" and len(node.inputs) == 2 and solver._shared(node, {}) is None:
+        return r"E[Z] = E[X] \, E[Y]" + value
+    if node.op in ("gt", "ge", "eq"):
+        rel = {"gt": ">", "ge": r"\ge", "eq": "="}[node.op]
+        return rf"E[Y] = P(A {rel} B)" + value
+    if isinstance(law, Discrete):
+        return r"E[X] = \sum_x x \, P(X=x)" + value
+    if law.lo >= 0:
+        return r"E[X] = \int_0^{\infty} \left(1-F(x)\right) dx" + value
+    return r"E[X] = \int_0^{\infty} \left(1-F(x)\right) dx - \int_{-\infty}^0 F(x) \, dx" + value

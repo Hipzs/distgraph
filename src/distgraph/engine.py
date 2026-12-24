@@ -9,6 +9,7 @@ Le calcul exact est tenté d'abord ; si aucune méthode ne s'applique
 """
 from __future__ import annotations
 
+import math
 import operator
 from functools import reduce
 
@@ -16,8 +17,8 @@ import numpy as np
 from scipy import stats
 from scipy.special import bdtr
 
-from .formulas import describe
-from .laws import (ComplexNormal, ComplexSamples, Continuous, Discrete, Law, Samples, VectorNormal,
+from .formulas import describe, expectation
+from .laws import (Circle, CircleVector, ComplexLaw, ComplexNormal, ComplexSamples, Continuous, Discrete, Law, Samples, VectorNormal,
                    VectorSamples)
 from .matrices import check_covariance
 
@@ -148,6 +149,14 @@ class RV:
         except NotExact:
             return None
 
+    def mean_formula(self):
+        """Espérance en LaTeX (formule et valeur), ou None si le résultat est simulé."""
+        solver = ExactSolver()
+        try:
+            return expectation(self, solver)
+        except NotExact:
+            return None
+
     def cdf(self, x): return self.law().cdf(x)
     def quantile(self, p): return self.law().quantile(p)
 
@@ -172,7 +181,7 @@ def _aggregate_args(agg, k, n):
 
 def _dimension(op, inputs, params):
     if op == "source":
-        return params["law"].dim if isinstance(params["law"], VectorNormal) else None
+        return getattr(params["law"], "dim", None)
     if op in ("component", "reduce"):
         return None
     dims = {i.dim for i in inputs} - {None}
@@ -274,6 +283,24 @@ def complex_normal(mu=0, var=1):
     if not (np.isfinite(var) and np.isfinite(mu) and var > 0):
         raise ValueError("La variance doit être strictement positive, et la moyenne finie.")
     law = ComplexNormal(mu, var)
+    return RV("source", law=law, draw=law.draw)
+
+
+def constant_modulus(radius=1, phases=None, dim=None):
+    """Complexe de module fixe et de phase aléatoire : radius·exp(iθ).
+
+    θ est uniforme sur le cercle, ou tiré parmi `phases` angles 2πk/phases
+    (2 : BPSK, 4 : QPSK…). `dim` donne un vecteur de composantes indépendantes.
+    """
+    if not (np.isfinite(radius) and radius > 0):
+        raise ValueError("Le module doit être strictement positif.")
+    if phases is not None and (phases != int(phases) or phases < 2):
+        raise ValueError("Il faut au moins 2 phases.")
+    law = Circle(radius, phases and int(phases))
+    if dim is not None:
+        if dim < 1:
+            raise ValueError("Il faut au moins 1 composante.")
+        law = CircleVector(law, int(dim))
     return RV("source", law=law, draw=law.draw)
 
 
@@ -432,8 +459,10 @@ class ExactSolver:
         gaussian = self._gaussian(node)
         if gaussian is not None:
             return gaussian
-        if node.op == "component":      # d'un « répéter » non gaussien
+        if node.op == "component":      # d'un vecteur non gaussien
             source = node.inputs[0]
+            if source.op == "source":
+                return source.params["law"].component
             return _repeat(self.law(source.inputs[0][node.params["i"]]), **source.params)
         if node.op == "reduce":
             return self._reduce(node)
@@ -611,7 +640,7 @@ def _mix(laws, weights):
                         np.concatenate([l.probs * w for l, w in zip(laws, weights)]))
     if len(laws) == 1:
         return laws[0]
-    if any(isinstance(l, (Discrete, ComplexNormal)) for l in laws):
+    if any(isinstance(l, (Discrete, ComplexLaw)) for l in laws):
         raise NotExact    # masses ponctuelles + partie continue, ou mélange complexe
     cost = _cost(sum(l.cost for l in laws))
     return Continuous(lambda x: sum(w * l.F(x) for l, w in zip(laws, weights)),
@@ -639,6 +668,10 @@ def _affine(l, a, b):
         return Discrete.point(b)
     if isinstance(l, ComplexNormal):
         return ComplexNormal(a * l.mean + b, a * a * l.var)
+    if isinstance(l, Circle):
+        if b or a < 0 and l.phases and l.phases % 2:
+            raise NotExact
+        return Circle(abs(a) * l.radius, l.phases)
     if l.gamma and a > 0 and b == 0:
         return Continuous.make_gamma(l.gamma[0], a * l.gamma[1])
     if l.normal:
@@ -675,6 +708,15 @@ def _mul(a, b):
         a, b = b, a
     if isinstance(a, Discrete) and len(a.values) <= MAX_CDF_COST:
         return _mix([_affine(b, v, 0) for v in a.values], a.probs)
+    if isinstance(b, Circle):
+        a, b = b, a
+    if isinstance(a, Circle):
+        if isinstance(b, Circle):
+            finite = a.phases and b.phases
+            return Circle(a.radius * b.radius, math.lcm(a.phases, b.phases) if finite else None)
+        if isinstance(b, ComplexNormal) and b.mean == 0:
+            # Une gaussienne circulaire centrée ne change pas de loi par rotation.
+            return ComplexNormal(0, a.radius ** 2 * b.var)
     raise NotExact
 
 
@@ -750,11 +792,28 @@ def _apply_complex(f, l):
     raise NotExact
 
 
+def _apply_circle(f, l):
+    r = l.radius
+    if f in ("abs", "abs2"):
+        return Discrete.point(r if f == "abs" else r * r)
+    if f == "square":
+        return Circle(r * r, l.phases and l.phases // math.gcd(l.phases, 2)) if l.phases != 2 \
+            else Discrete.point(r * r)
+    if l.phases:
+        return Discrete(FUNCTIONS[f](l.values), np.full(l.phases, 1 / l.phases))
+    if f == "phase":
+        return Continuous.from_scipy(stats.uniform(-np.pi, 2 * np.pi))
+    return Continuous(lambda x: 0.5 + np.arcsin(np.clip(x / r, -1, 1)) / np.pi, -r, r,
+                      mean=0.0, std=r / np.sqrt(2), family=("arcsine", (r,)))
+
+
 def _apply(f, l):
     if isinstance(l, Discrete):
         return Discrete(_safe(FUNCTIONS[f], l.values), l.probs)
     if isinstance(l, ComplexNormal):
         return _apply_complex(f, l)
+    if isinstance(l, Circle):
+        return _apply_circle(f, l)
     if f == "real":
         return l
     if f == "imag":

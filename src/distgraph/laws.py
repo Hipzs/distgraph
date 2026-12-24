@@ -384,3 +384,51 @@ class VectorSamples(VectorLaw):
 
     def summary(self):
         return super().summary() | {"n": len(self.samples), "rows": min(len(self.samples), self.ROWS)}
+
+
+class Circle(ComplexLaw):
+    """Module constant : radius·exp(iθ), θ uniforme, ou parmi `phases` angles 2πk/phases."""
+
+    normal = gamma = None
+    is_complex = True
+    mean = 0j
+
+    def __init__(self, radius, phases=None):
+        self.radius, self.phases = float(radius), phases
+
+    @property
+    def std(self):
+        return self.radius
+
+    @property
+    def values(self):
+        """Les points possibles, quand il y en a un nombre fini."""
+        z = self.radius * np.exp(2j * np.pi * np.arange(self.phases) / self.phases)
+        return np.round(z.real, 12) + 0.0 + 1j * (np.round(z.imag, 12) + 0.0)
+
+    def draw(self, rng, n):
+        if self.phases:
+            return self.values[rng.integers(self.phases, size=n)]
+        return self.radius * np.exp(1j * rng.uniform(-np.pi, np.pi, n))
+
+    def points(self, n):
+        return self.draw(np.random.default_rng(0), n)
+
+
+class CircleVector(VectorLaw):
+    """Composantes indépendantes, toutes de loi `component`."""
+
+    is_complex = True
+
+    def __init__(self, component, dim):
+        self.component, self.dim = component, dim
+        self.mean, self.std = np.zeros(dim, complex), np.full(dim, component.radius)
+
+    def corr(self):
+        return np.eye(self.dim).tolist()
+
+    def bands(self):
+        return np.full((3, self.dim), self.component.radius)
+
+    def draw(self, rng, n):
+        return self.component.draw(rng, (n, self.dim))

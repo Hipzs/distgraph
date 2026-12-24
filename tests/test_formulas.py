@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 from scipy import special, stats
 
-from distgraph import (complex_normal, complex_normal_vector, die, exponential, from_scipy, maximum,
+from distgraph import (complex_normal, complex_normal_vector, constant_modulus, die, exponential, from_scipy, gamma, maximum,
                        minimum, normal, normal_vector)
 
 
@@ -96,7 +96,7 @@ def latex_value(text, env):
 @pytest.mark.parametrize("rv", [
     normal(1, 2), exponential(3), complex_normal(0, 2).abs2(), abs(complex_normal(0, 3)),
     abs(complex_normal(2, 3)), complex_normal(2, 3).abs2(), from_scipy(stats.beta(2, 5)),
-    from_scipy(stats.uniform(1, 4)), normal(0.3, 0.7).apply("exp"), exponential(2).repeat(3),
+    from_scipy(stats.uniform(1, 4)), constant_modulus(2).real(), normal(0.3, 0.7).apply("exp"), exponential(2).repeat(3),
 ])
 def test_displayed_density_matches_the_law(rv):
     line = rv.formula()[1].split("=", 1)[1].split(r",\;")[0]
@@ -109,3 +109,33 @@ def test_displayed_density_matches_the_law(rv):
     h = 1e-4 * rv.std()
     slope = float(rv.cdf(x + h) - rv.cdf(x - h)) / (2 * h)
     assert latex_value(line, env) == pytest.approx(slope, rel=2e-3)
+
+
+@pytest.mark.parametrize("rv", [
+    normal(1.5, 2), exponential(3), gamma(2.5, 2), abs(complex_normal(0, 3)), complex_normal(2, 3).abs2(),
+    from_scipy(stats.beta(2, 5)), from_scipy(stats.uniform(-4, 3)), from_scipy(stats.binom(10, 0.3)),
+    normal(0.3, 0.7).apply("exp"), constant_modulus(2).abs2(), constant_modulus(2).real(),
+])
+def test_displayed_expectation_matches_the_law(rv):
+    """La partie chiffrée de la formule redonne la valeur calculée."""
+    parts = re.split(r" = | \\approx ", rv.mean_formula())
+    numeric = [p for p in parts[1:] if not re.search(r"\\(mu|sigma|theta|alpha|beta|lambda)|[abknp]\b", p)]
+    assert numeric
+    for p in numeric:
+        assert latex_value(p, {"e": np.e, r"\pi": np.pi}) == pytest.approx(rv.mean(), rel=1e-3, abs=1e-9)
+
+
+def test_expectation_of_operations():
+    x = die()
+    assert rv_has(x + maximum(x, die()), "E[X] + E[Y]", r"\approx 7{,}972")
+    assert rv_has(exponential(2).repeat(8, "kth_largest", 4), r"\theta \sum_{j=4}^{8}", r"\approx 1{,}769")
+    u = from_scipy(stats.uniform(1, 2)).repeat(4, "kth_largest", 1)
+    assert rv_has(u, r"a+(b-a) \frac{4}{5}", "= 2{,}6") and u.mean() == pytest.approx(2.6)
+    assert rv_has(complex_normal(1 - 2j, 1), r"E[Z] = \mu = 1-2i")
+    assert rv_has(die() > 3, "P(A > B)", "= 0{,}5")
+    assert rv_has(exponential().apply("exp"), "infinie")
+    assert (exponential() * exponential()).mean_formula() is None
+
+
+def rv_has(rv, *parts):
+    return all(p in rv.mean_formula() for p in parts)
