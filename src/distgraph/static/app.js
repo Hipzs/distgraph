@@ -155,14 +155,28 @@ function renderVariables() {
 // --- graphe ----------------------------------------------------------------
 function add(type) {
   const b = blocks[type], r = canvas.getBoundingClientRect();
+  insert(type, b.label, Object.fromEntries(b.params.map(p => [p.name, structuredClone(p.default)])),
+    (r.width / 2 - view.x) / view.k - 124, (r.height / 2 - view.y) / view.k - 90);
+}
+function insert(type, base, params, x, y) {
   const id = "n" + (1 + Math.max(0, ...graph.nodes.map(n => +n.id.slice(1) || 0)));
-  let name = b.label, i = 2;
-  while (graph.nodes.some(n => n.name === name)) name = `${b.label} ${i++}`;
-  let x = (r.width / 2 - view.x) / view.k - 124, y = (r.height / 2 - view.y) / view.k - 90;
+  let name = base, i = 2;
+  while (graph.nodes.some(n => n.name === name)) name = `${base} ${i++}`;
   while (graph.nodes.some(n => Math.abs(n.x - x) < 24 && Math.abs(n.y - y) < 24)) { x += 32; y += 32; }
-  graph.nodes.push({ id, type, name, x: Math.round(x), y: Math.round(y),
-    params: Object.fromEntries(b.params.map(p => [p.name, structuredClone(p.default)])) });
+  graph.nodes.push({ id, type, name, x: Math.round(x), y: Math.round(y), params });
   selected = id; changed();
+}
+// Copier-coller : le bloc et ses réglages, sans ses fils.
+let copied = null;
+function copy() {
+  const n = node(selected);
+  copied = structuredClone({ type: n.type, name: n.name.replace(/ \d+$/, ""), params: n.params, x: n.x, y: n.y });
+  const text = `« ${n.name} » copié`;
+  status(text); setTimeout(() => $("#status").textContent === text && status(""), 2000);
+}
+function paste() {
+  const { type, name, params, x, y } = structuredClone(copied);
+  insert(type, name, params, x + 32, y + 32);
 }
 function remove(id) {
   graph.nodes = graph.nodes.filter(n => n.id !== id);
@@ -380,8 +394,16 @@ canvas.addEventListener("wheel", e => {
   applyView();
 }, { passive: false });
 addEventListener("keydown", e => {
+  // Un texte sélectionné garde le copier habituel ; sinon Ctrl+C copie le bloc, même depuis un de ses champs.
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "c" && selected && !e.target.closest("dialog, #palette, #inspector")) {
+    const f = e.target, inField = f.matches("input") && f.selectionStart !== f.selectionEnd;
+    if (inField || String(getSelection())) return;
+    e.preventDefault(); if (f !== document.body) f.blur();
+    return copy();
+  }
   if (e.target.closest("input, select, dialog")) return;
   if ((e.key === "Delete" || e.key === "Backspace") && selected) { e.preventDefault(); remove(selected); }
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "v" && copied) { e.preventDefault(); paste(); }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? travel(future, past) : travel(past, future); }
 });
 

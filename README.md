@@ -16,6 +16,7 @@ modification ; un nouveau projet démarre avec un exemple. Le serveur n'écoute 
 
 - Clic sur un bloc à gauche : l'ajouter. Tirer d'un rond à un bloc : relier. Clic sur un fil : débrancher.
 - Molette : zoom. Glisser le fond : se déplacer. Suppr : supprimer. Ctrl+Z : annuler.
+- Ctrl+C puis Ctrl+V : dupliquer le bloc sélectionné, avec ses réglages mais sans ses fils.
 
 ## Version site web
 
