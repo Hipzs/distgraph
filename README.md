@@ -18,6 +18,8 @@ modification ; un nouveau projet démarre avec un exemple. Le serveur n'écoute 
 - Toutes les lois sont dans le bloc « Source » : choisis-la dans la liste en haut du bloc. En changer garde les fils.
 - Tirer d'un rond à un bloc : relier. Clic sur un fil : débrancher.
 - Molette : zoom. Glisser le fond : se déplacer. Suppr : supprimer. Ctrl+Z : annuler.
+- Sur téléphone : « + Bloc » ouvre la liste, « Résultat » le détail du bloc choisi. Pincer pour zoomer ; toucher une sortie, puis
+  une entrée, pour relier.
 - Ctrl+C puis Ctrl+V : dupliquer le bloc sélectionné, avec ses réglages mais sans ses fils.
 
 ## Version site web

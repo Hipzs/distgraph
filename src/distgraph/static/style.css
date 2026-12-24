@@ -17,6 +17,7 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { height: 100%; margin: 0; }
+body { height: 100dvh; overflow: hidden; }
 body { display: flex; flex-direction: column; background: var(--plane); color: var(--ink);
   font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
 button, input, select { font: inherit; color: inherit; background: var(--surface);
@@ -139,3 +140,33 @@ table.io th, table.io td { text-align: left; vertical-align: top; } table.io th 
 #ghost { position: fixed; z-index: 20; pointer-events: none; transform: translate(-50%, -50%); padding: 6px 12px; font-weight: 600; background: var(--surface); border: 1px dashed var(--axis); border-radius: 8px; opacity: .7; }
 #ghost.ok { border: 1px solid var(--accent); opacity: 1; }
 .law { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; } .law b { min-width: 42px; } .law select, .law input { flex: 1; width: 0; color: var(--ink); padding: 1px 6px; font-size: 13px; }
+.actions { display: flex; gap: 6px; margin: 8px 0; }
+.port.armed::after { outline: 3px solid var(--ink); outline-offset: 2px; }
+.chart, .heat { touch-action: pan-y; }
+#bar { display: none; }
+/* Au doigt : cibles plus grandes, et 16 px pour que l'iPhone ne zoome pas sur les champs. */
+@media (pointer: coarse) {
+  input, select, #palette #variables input { font-size: 16px; }
+  .port { width: 44px; height: 44px; top: -4px; } .port::after { inset: 14px; }
+  .port.in { left: -23px; } .port.out { right: -23px; }
+  .node .remove { min-width: 34px; min-height: 34px; } .wire-hit { stroke-width: 28; }
+}
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
+  header { overflow-x: auto; white-space: nowrap; padding: 6px 8px; scrollbar-width: none; }
+  header button, header .file { flex: none; padding: 8px 12px; } header > * { order: 2; } #undo, #redo, #fit { order: 1; } #file, .grow { display: none; }
+  #status { position: fixed; z-index: 6; top: 56px; left: 50%; transform: translateX(-50%); max-width: 92vw; white-space: normal; padding: 4px 12px;
+    background: var(--surface); border: 1px solid var(--grid); border-radius: 14px; pointer-events: none; }
+  #status:empty { display: none; }
+  main { position: relative; }
+  #palette, #inspector { display: none; position: absolute; z-index: 5; inset: auto 0 0; width: auto; max-height: 68%; padding: 8px 14px 16px;
+    border: 0; border-top: 1px solid var(--axis); border-radius: 14px 14px 0 0; box-shadow: 0 -4px 20px rgb(0 0 0 / .15); overscroll-behavior: contain; }
+  [data-sheet=palette] #palette { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; } [data-sheet=detail] #inspector { display: block; }
+  #palette h2, #variables { grid-column: 1 / -1; } #palette h2 { margin: 8px 0 0; }
+  #palette button { min-height: 42px; padding: 6px 10px; border-color: var(--grid); } #palette #variables .remove { min-width: 42px; }
+  #variables input { padding: 8px; }
+  #bar { display: flex; gap: 8px; padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--grid); }
+  #bar button { flex: 1; min-height: 44px; font-weight: 600; } #bar [aria-pressed=true] { background: var(--ink); color: var(--surface); }
+  .far .node input, .far .node select, .far .node label, .far .node .remove { pointer-events: none; }
+  .actions button, .modes button, .ask button { min-height: 40px; } .ask { flex-wrap: wrap; }
+  #legend { gap: 10px; font-size: 11px; } dialog { width: 96vw; max-width: 96vw; padding: 14px; } dialog form { flex-wrap: wrap; }
+}

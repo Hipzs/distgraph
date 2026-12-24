@@ -60,6 +60,22 @@ function download(text, name, type) {
 }
 function status(text, bad = false) { $("#status").textContent = text; $("#status").className = bad ? "bad" : ""; }
 
+// --- petits écrans : la palette et le détail s'ouvrent par-dessus le graphe -------------
+const small = matchMedia("(max-width: 760px), (max-height: 500px) and (pointer: coarse)");
+function sheet(name) {
+  document.body.dataset.sheet = name;
+  for (const s of ["palette", "detail"]) $("#show-" + s).setAttribute("aria-pressed", s === name);
+}
+for (const s of ["palette", "detail"]) $("#show-" + s).onclick = () => sheet(document.body.dataset.sheet === s ? "" : s);
+// Amène un bloc à une taille lisible.
+function zoomTo(id) {
+  const box = layer.querySelector(`[data-id="${id}"]`);
+  if (!box) return;
+  const w = canvas.clientWidth, k = Math.min(1, (w - 48) / box.offsetWidth);
+  view = { k, x: w / 2 - (box.offsetLeft + box.offsetWidth / 2) * k, y: Math.max(12, (canvas.clientHeight - box.offsetHeight * k) / 2) - box.offsetTop * k };
+  applyView();
+}
+
 // --- modifications, historique, enregistrement -------------------------------
 function changed({ redraw = true, compute = true } = {}) {
   const now = JSON.stringify(graph);
@@ -82,6 +98,7 @@ async function save() {
   try {
     await post("/api/save", { graph: payload(JSON.parse(sent)) });
     if (sent === snapshot) status(saved);
+    if (small.matches) setTimeout(() => $("#status").textContent === saved && status(""), 1500);
   } catch (e) { status("Non enregistré. " + e.message, true); }
 }
 function travel(from, to) {
@@ -158,6 +175,7 @@ const defaults = b => Object.fromEntries(b.params.map(p => [p.name, structuredCl
 function add(type, at) {
   const b = blocks[type], r = canvas.getBoundingClientRect(), [x, y] = at ?? [r.x + r.width / 2, r.y + r.height / 2];
   insert(type, b.label, defaults(b), (x - r.x - view.x) / view.k - 124, (y - r.y - view.y) / view.k - (at ? 16 : 90));
+  if (small.matches) { sheet(""); zoomTo(selected); }
 }
 // Entrée de la palette : un clic ajoute au centre, un glissement pose le bloc où on le lâche.
 function paletteItem(type, label, title) {
@@ -359,6 +377,7 @@ function drawWires() {
   }));
 }
 function applyView() {
+  canvas.classList.toggle("far", small.matches && view.k < 0.6);      // trop petit pour viser un champ
   layer.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.k})`;
   drawWires();
 }
@@ -374,15 +393,62 @@ function fit() {
 }
 
 // --- souris et clavier -------------------------------------------------------
+let abort = null;       // arrête le glissement en cours quand un second doigt se pose
 function drag(e, move, end) {
   const id = e.pointerId;
+  abort = () => stop({ pointerId: id, type: "pointercancel" });
   const onMove = ev => ev.pointerId === id && move(ev);
   const stop = ev => {
     if (ev.pointerId !== id) return;
+    abort = null;
     removeEventListener("pointermove", onMove); removeEventListener("pointerup", stop); removeEventListener("pointercancel", stop);
     end?.(ev);
   };
   addEventListener("pointermove", onMove); addEventListener("pointerup", stop); addEventListener("pointercancel", stop);
+}
+// Deux doigts : zoomer et déplacer.
+const fingers = new Map();
+canvas.addEventListener("pointerdown", e => {
+  if (e.pointerType !== "touch") return;
+  if (e.isPrimary) fingers.clear();
+  fingers.set(e.pointerId, [e.clientX, e.clientY]);
+  if (fingers.size < 2) return;
+  e.stopPropagation(); e.preventDefault(); abort?.();
+}, true);
+addEventListener("pointermove", e => {
+  if (!fingers.has(e.pointerId)) return;
+  const before = [...fingers.values()].slice(0, 2);
+  fingers.set(e.pointerId, [e.clientX, e.clientY]);
+  if (fingers.size < 2) return;
+  const after = [...fingers.values()].slice(0, 2), r = canvas.getBoundingClientRect();
+  const mid = ([a, b]) => [(a[0] + b[0]) / 2 - r.x, (a[1] + b[1]) / 2 - r.y], gap = ([a, b]) => Math.hypot(a[0] - b[0], a[1] - b[1]) || 1;
+  const [x0, y0] = mid(before), [x1, y1] = mid(after), k = Math.max(0.2, Math.min(2, view.k * gap(after) / gap(before)));
+  view = { k, x: x1 - (x0 - view.x) * k / view.k, y: y1 - (y0 - view.y) * k / view.k };
+  applyView();
+});
+for (const t of ["pointerup", "pointercancel"]) addEventListener(t, e => fingers.delete(e.pointerId));
+// Le navigateur fait défiler le graphe pour montrer un champ sous le clavier : on en fait un déplacement.
+canvas.addEventListener("scroll", () => {
+  const { scrollLeft: x, scrollTop: y } = canvas;
+  if (x || y) { canvas.scrollTo(0, 0); view.x -= x; view.y -= y; applyView(); }
+});
+// Relier sans glisser : toucher un port, puis l'autre (ou, depuis une sortie, le bloc visé).
+let armed = null;
+function arm(next) {
+  document.querySelectorAll(".port.armed").forEach(p => p.classList.remove("armed"));
+  if (armed && !next) status("");
+  armed = next;
+  if (next) { next.port.classList.add("armed"); status(next.out ? "Touche l'entrée ou le bloc à relier." : "Touche la sortie à relier."); }
+}
+const freeInput = box => {
+  const ins = [...box.querySelectorAll(".port.in")];
+  return ins.find(p => !graph.edges.some(g => g.to === box.dataset.id && g.port === +p.dataset.port)) ?? ins[0] ?? null;
+};
+function tapPort(id, port) {
+  const out = port.classList.contains("out"), from = armed;
+  if (!from || from.id === id || from.out === out) return arm(from?.port === port ? null : { id, port, out });
+  arm(null);
+  from.out ? connect(from.id, id, +port.dataset.port) : connect(id, from.id, +from.port.dataset.port);
 }
 canvas.addEventListener("pointerdown", e => {
   if (e.button || e.target.closest(".wire-hit")) return;
@@ -391,18 +457,26 @@ canvas.addEventListener("pointerdown", e => {
   if (box) {
     if (selected !== box.dataset.id) select(box.dataset.id);
     if (e.target.closest("input, select, button")) return;
+    let still = true;
     e.preventDefault(); document.activeElement?.blur();
     const n = node(box.dataset.id), start = [e.clientX, e.clientY, n.x, n.y];
     return drag(e, ev => {
+      if (still && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 6) return;
+      still = false;
       n.x = Math.round(start[2] + (ev.clientX - start[0]) / view.k); n.y = Math.round(start[3] + (ev.clientY - start[1]) / view.k);
       box.style.left = n.x + "px"; box.style.top = n.y + "px"; drawWires();
-    }, () => changed({ redraw: false, compute: false }));
+    }, ev => {
+      changed({ redraw: false, compute: false });
+      if (!still || ev.type !== "pointerup") return;
+      const input = armed?.out && armed.id !== n.id && freeInput(box);
+      if (input) tapPort(n.id, input); else if (canvas.classList.contains("far")) setTimeout(zoomTo, 80, n.id);     // après le clic simulé, qui ouvrirait le clavier
+    });
   }
   document.activeElement?.blur();
   const start = [e.clientX - view.x, e.clientY - view.y]; let moved = false;
   canvas.classList.add("panning");
-  drag(e, ev => { moved = true; view.x = ev.clientX - start[0]; view.y = ev.clientY - start[1]; applyView(); },
-    () => { canvas.classList.remove("panning"); if (!moved) select(null); });
+  drag(e, ev => { moved ||= Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) > 5; view.x = ev.clientX - start[0]; view.y = ev.clientY - start[1]; applyView(); },
+    ev => { canvas.classList.remove("panning"); if (!moved && ev.type === "pointerup") { arm(null); sheet(""); select(null); } });
 });
 function wire(e, id, port) {
   e.preventDefault();
@@ -415,8 +489,7 @@ function wire(e, id, port) {
     if (!box || box.dataset.id === id) return null;
     if (!out) return box.querySelector(".out");
     const exact = t.closest(".port.in"); if (exact) return exact;
-    const ins = [...box.querySelectorAll(".port.in")];
-    return ins.find(p => !graph.edges.some(g => g.to === box.dataset.id && g.port === +p.dataset.port)) ?? ins[0] ?? null;
+    return freeInput(box);
   };
   let target = null;
   drag(e, ev => {
@@ -425,6 +498,7 @@ function wire(e, id, port) {
     target?.classList.remove("target"); target = find(ev); target?.classList.add("target");
   }, ev => {
     ghost.remove(); target?.classList.remove("target");
+    if (ev.type === "pointerup" && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 6) return tapPort(id, port);
     if (ev.type === "pointercancel" || !(target = find(ev))) return;
     const other = target.closest(".node").dataset.id;
     out ? connect(id, other, +target.dataset.port) : connect(other, id, +port.dataset.port);
@@ -688,7 +762,10 @@ function inspect() {
     const src = graph.edges.filter(e => e.to === n.id && e.port === i).map(e => node(e.from).name + (typeOf(results[e.from]) ? ` (${typeName(results[e.from])})` : ""));
     return inp.name + " ← " + (src.join(" + ") || "rien de branché");
   });
-  const parts = [el("h1", {}, n.name), el("p", {}, (b.law ? "Source : " + b.label.toLowerCase() : b.label) + ". " + b.help),
+  const twin = el("button", { title: "Ctrl+C puis Ctrl+V" }, "Dupliquer"), drop = el("button", { title: "Suppr" }, "Supprimer");
+  twin.onclick = () => { copy(); paste(); if (small.matches) { sheet(""); zoomTo(selected); } };
+  drop.onclick = () => { remove(n.id); sheet(""); };
+  const parts = [el("h1", {}, n.name), el("div", { className: "actions" }, twin, drop), el("p", {}, (b.law ? "Source : " + b.label.toLowerCase() : b.label) + ". " + b.help),
     el("table", { className: "io" }, io(flows.length > 1 ? "Entrées" : "Entrée", flows), io("Sortie", [b.output + (typeOf(r) ? " : " + typeName(r) : "")]))];
   const formulas = r?.marginal?.length ? [el("h2", {}, "Formule exacte de chaque élément, pris seul"), el("div", { className: "formulas" }, ...r.marginal.map(f => math(f))),
     el("p", {}, "La loi jointe de tous les éléments, elle, est simulée.")]
@@ -808,7 +885,12 @@ $("#python").onclick = async () => {
   $("#code pre").textContent = python; $("#copy").textContent = "Copier"; $("#code").showModal();
 };
 $("#copy").onclick = async () => { await navigator.clipboard.writeText(python); $("#copy").textContent = "Copié"; };
-addEventListener("resize", drawWires);
+let width = innerWidth;
+addEventListener("resize", () => {
+  if (small.matches && innerWidth !== width) fit(); else drawWires();      // téléphone tourné
+  width = innerWidth;
+});
+small.addEventListener("change", () => { sheet(""); fit(); });
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => inspect());
 
 const project = web ? await web.project() : await (await fetch("/api/project")).json();
