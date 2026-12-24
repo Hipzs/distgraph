@@ -98,7 +98,7 @@ async function compute() {
   const run = ++evalRun, x = asked[selected];
   const query = selected && x !== undefined && x !== "" ? { node: selected, x: +x } : null;
   // Les vecteurs coûtent cher : un brouillon d'abord, le calcul complet ensuite.
-  const passes = graph.nodes.some(n => n.type === "vector" || n.params.dim > 1) ? [true, false] : [false];
+  const passes = graph.nodes.some(n => n.type === "vector" || n.params.dim !== undefined && n.params.dim !== 1 && n.params.dim !== "1") ? [true, false] : [false];
   try {
     for (const draft of passes) {
       if (!draft && passes.length > 1) await new Promise(ok => setTimeout(ok, 400));
@@ -111,6 +111,45 @@ async function compute() {
   } catch (e) {
     if (run === evalRun) status(e.message, true);
   }
+}
+
+// --- variables ---------------------------------------------------------------
+// « 0,5 » devient 0.5 ; tout ce qui n'est pas un nombre reste une expression.
+function numeric(text) {
+  const t = String(text).trim().replace(",", ".");
+  return t !== "" && Number.isFinite(+t) ? +t : t;
+}
+function renderVariables() {
+  const list = graph.variables;
+  const add = el("button", {}, "Ajouter une variable");
+  add.onclick = () => {
+    const free = ["sigma", "A", "n", "k", "mu", "lambda_", ...Array.from({ length: 99 }, (_, i) => "a" + (i + 1))];
+    list.push({ name: free.find(f => !list.some(v => v.name === f)), value: 1 });
+    changed(); $("#variables .row:last-of-type input").select();
+  };
+  $("#variables").replaceChildren(el("h2", {}, "Variables"), ...list.map((v, i) => {
+    const name = el("input", { value: v.name, "aria-label": "Nom de la variable" }), value = el("input", { value: v.value, inputMode: "decimal", "aria-label": "Valeur de " + v.name });
+    name.dataset.key = `var${i}:name`; value.dataset.key = `var${i}:value`;
+    name.onchange = () => {
+      const to = name.value.trim();
+      if (to === v.name) return;
+      if (!/^[A-Za-z]\w*$/.test(to) || list.some(o => o !== v && o.name === to)) { name.value = v.name; return status(`« ${to} » : nom déjà pris, ou autre chose que lettres, chiffres et _.`, true); }
+      // Renommer suit la variable dans tous les blocs qui l'utilisent.
+      const old = new RegExp(`\\b${v.name}\\b`, "g");
+      for (const n of graph.nodes) for (const p of blocks[n.type].params)
+        if (["int", "float"].includes(p.kind) && typeof n.params[p.name] === "string") n.params[p.name] = n.params[p.name].replace(old, to);
+      v.name = to; changed();
+    };
+    value.oninput = () => {
+      const x = numeric(value.value), ok = typeof x === "number";
+      value.setAttribute("aria-invalid", !ok);
+      if (ok) { v.value = x; changed({ redraw: false }); }
+    };
+    value.onblur = () => { value.value = v.value; value.removeAttribute("aria-invalid"); };
+    const drop = el("button", { className: "remove", "aria-label": "Supprimer la variable " + v.name }, "×");
+    drop.onclick = () => { list.splice(i, 1); changed(); };
+    return el("div", { className: "row" }, name, "=", value, drop);
+  }), add);
 }
 
 // --- graphe ----------------------------------------------------------------
@@ -154,7 +193,7 @@ function render() {
   const active = document.activeElement?.dataset?.key;
   layer.replaceChildren(...graph.nodes.map(renderNode));
   graph.nodes.forEach(showResult);
-  drawWires(); inspect();
+  renderVariables(); drawWires(); inspect();
   if (active) document.querySelector(`[data-key="${CSS.escape(active)}"]`)?.focus();
 }
 function renderNode(n) {
@@ -190,13 +229,17 @@ function renderNode(n) {
     if (p.kind === "choice") {
       input = el("select", {}, ...p.choices.map(([k, l]) => el("option", { value: k }, l)));
       input.value = v;
-    } else input = el("input", { value: v, ...(p.kind === "text" ? {} : { type: "number", step: p.kind === "int" ? 1 : "any" }) });
+    } else input = el("input", { value: v, ...(p.kind === "text" ? {} : { title: "Un nombre, ou une expression avec tes variables : 2*sigma^2" }) });
     input.dataset.key = n.id + ":" + p.name;
     const update = redraw => {
-      n.params[p.name] = input.type === "number" && input.value !== "" ? +input.value : input.value;
+      n.params[p.name] = p.kind === "text" || p.kind === "choice" ? input.value : numeric(input.value);
       changed({ redraw });
     };
     if (p.kind === "choice") input.onchange = () => update(true); else input.oninput = () => update(false);
+    if (p.kind === "int") input.onkeydown = e => {
+      const d = { ArrowUp: 1, ArrowDown: -1 }[e.key], v = numeric(input.value);
+      if (d && typeof v === "number") { e.preventDefault(); input.value = Math.max(p.min ?? -Infinity, v + d); update(false); }
+    };
     box.append(el("label", { className: "param" + (p.kind === "text" || p.name === "agg" || n.type === "apply" ? " wide" : "") }, el("span", {}, p.label), input));
   }
   box.append(el("div", { className: "result" }));
@@ -209,9 +252,9 @@ function showResult(n) {
   showPorts(n);
   if (!r) return box.replaceChildren();
   if (r.error) return box.replaceChildren(el("div", { className: "error" }, r.error));
-  box.replaceChildren(sparkline(r.plot),
-    el("div", { className: "mean" }, r.vector ? el("span", {}, r.dim + " composantes") : el("span", {}, "espérance ", el("b", {}, mean(r))), el("span", {}, r.exact ? "exact" : "simulé")));
-  const main = r.formula[0] ?? r.marginal?.[0];
+  box.replaceChildren(r.detection ? rocChart(r.detection, true) : sparkline(r.plot),
+    el("div", { className: "mean" }, r.vector ? el("span", {}, r.dim + " composantes") : r.detection ? el("span", { title: "Probabilité de détection" }, "Pd ", el("b", {}, prob(r.detection.pd))) : el("span", {}, "espérance ", el("b", {}, mean(r))), el("span", {}, r.exact ? "exact" : "simulé")));
+  const main = r.literal?.lines[0] ?? r.formula[0] ?? r.marginal?.[0];
   if (main) {
     const f = el("span", {}, math(main, false), r.formula.length ? "" : " (par composante)"), line = el("div", { className: "formula", title: "Formule exacte ; détail dans le panneau de droite" }, f);
     box.append(line);
@@ -533,6 +576,32 @@ function chart(p) {
   return s;
 }
 
+const prob = p => p > 0 && p < 1e-3 || p > 0.9999 && p < 1 ? (p < .5 ? fmt(p, 3) : "> 0,9999") : fmt(p);
+// Pd en fonction de Pfa, axe horizontal logarithmique.
+function rocChart(d, small = false) {
+  const [W, H, L, R, T, B] = small ? [194, 52, 2, 2, 3, 1] : [348, 220, 46, 12, 10, 36];
+  const { x, y } = d.roc, lo = Math.log10(x[0]), X = v => L + (Math.log10(v) - lo) / -lo * (W - L - R), Y = v => H - B - v * (H - T - B);
+  const s = svg("svg", { viewBox: `0 0 ${W} ${H}`, ...(small ? { "aria-hidden": "true" } : { class: "chart", role: "img", "aria-label": "Probabilité de détection selon la probabilité de fausse alarme" }) });
+  if (!small) {
+    for (const t of [0, .25, .5, .75, 1]) s.append(svg("line", { x1: L, x2: W - R, y1: Y(t), y2: Y(t), class: "gridline" }), svg("text", { x: L - 6, y: Y(t) + 4, "text-anchor": "end" }, fmt(t)));
+    const every = Math.ceil(-lo / 6);
+    for (let p = 0; p >= lo - 1e-9; p -= every) { const t = svg("text", { x: X(10 ** p), y: H - 20, "text-anchor": "middle" }, p ? "10" : "1"); if (p) t.append(svg("tspan", { dy: -4, "font-size": 8 }, "−" + -p)); s.append(t); }
+    s.append(svg("text", { x: (L + W - R) / 2, y: H - 4, "text-anchor": "middle" }, "Fausse alarme Pfa"));
+  }
+  const at = Math.min(1, Math.max(x[0], d.target));
+  s.append(svg("path", { class: "line", d: path(x.map((v, i) => [X(v), Y(y[i])])) }), svg("circle", { cx: X(at), cy: Y(d.pd), r: small ? 3 : 5, class: "mid" }));
+  if (small) return s;
+  const cross = svg("line", { y1: T, y2: H - B, class: "cross", visibility: "hidden" }); s.append(cross);
+  s.addEventListener("pointermove", e => {
+    const b = s.getBoundingClientRect(), px = (e.clientX - b.x) * W / b.width;
+    let i = 0; x.forEach((v, j) => { if (Math.abs(X(v) - px) < Math.abs(X(x[i]) - px)) i = j; });
+    cross.setAttribute("x1", X(x[i])); cross.setAttribute("x2", X(x[i])); cross.setAttribute("visibility", "visible");
+    tipAt(e, "Pd " + prob(y[i]), "pour Pfa " + prob(x[i]));
+  });
+  s.addEventListener("pointerleave", () => { $("#tip").hidden = true; cross.setAttribute("visibility", "hidden"); });
+  return s;
+}
+
 // --- panneau de détail -------------------------------------------------------
 function table(head, rows) {
   return el("table", {}, el("thead", {}, el("tr", {}, ...head.map(h => el("th", {}, h)))),
@@ -557,7 +626,12 @@ function inspect() {
     el("p", {}, "La loi jointe de toutes les composantes, elle, est simulée.")]
     : r?.formula?.length ? [el("h2", {}, "Formule exacte"), el("div", { className: "formulas" }, ...r.formula.map(f => math(f)))]
     : r && !r.error ? [el("p", {}, "Pas de formule exacte ici : résultat simulé.")] : [];
-  if (r?.expectation) formulas.push(el("h2", {}, r.marginal?.length ? "Espérance de chaque composante" : "Espérance"), el("div", { className: "formulas" }, math(r.expectation)));
+  if (r?.expectation && !r.detection) formulas.push(el("h2", {}, r.marginal?.length ? "Espérance de chaque composante" : "Espérance"), el("div", { className: "formulas" }, math(r.expectation)));
+  if (r?.literal) {
+    formulas[0].textContent = "Avec les valeurs actuelles";
+    formulas.unshift(el("h2", {}, "Formule avec tes variables"),
+      el("div", { className: "formulas" }, ...r.literal.lines.map(f => math(f)), ...(r.literal.expectation ? [math(r.literal.expectation)] : [])));
+  }
   if (r?.error) parts.push(el("div", { className: "error" }, r.error));
   else if (r?.vector) {
     const of = r.complex ? "Module de chaque composante" : "Chaque composante";
@@ -567,6 +641,13 @@ function inspect() {
     parts.push(el("p", {}, "Branche « Résumer le vecteur » pour un maximum ou un k-ième élément, ou « Composante i » pour une seule valeur."), ...sampling(n),
       el("details", { open: !!open }, el("summary", {}, "Table des composantes"), el("div", { className: "scroll" },
         table(["i", "Espérance", "Écart-type", "5 %", "50 %", "95 %"], r.std.map((s, i) => [i + 1, r.complex ? mean({ complex: true, mean: [r.mean.re[i], r.mean.im[i]] }) : fmt(r.mean.re[i]), fmt(s), ...["lo", "mid", "hi"].map(k => fmt(r.plot[k][i], 3))])))));
+  } else if (r?.detection) {
+    const d = r.detection, stat = (l, v) => el("div", {}, el("span", {}, l), el("b", {}, v));
+    parts.push(el("div", { className: "stats" }, stat("Détection Pd", prob(d.pd)), stat("Fausse alarme", prob(d.pfa)), stat("Seuil", fmt(d.threshold))));
+    if (Math.abs(d.pfa - d.target) > 0.05 * d.target) parts.push(el("p", {}, `Fausse alarme demandée : ${prob(d.target)}. Le seuil ne peut pas l'atteindre exactement avec ces valeurs.`));
+    parts.push(...formulas, el("h2", {}, "Courbe COR : détection selon la fausse alarme"), rocChart(d),
+      el("p", {}, d.h0_exact && d.h1_exact ? "Calcul exact." : `Simulé : ${[!d.h0_exact && "seuil (H0)", !d.h1_exact && "détection (H1)"].filter(Boolean).join(" et ")}.`),
+      el("p", {}, "Le test déclare une détection quand la valeur dépasse le seuil. La sortie vaut 1 dans ce cas, avec les valeurs de H1."));
   } else if (r?.complex) {
     const stat = (l, v) => el("div", {}, el("span", {}, l), el("b", {}, v));
     parts.push(el("div", { className: "stats two" }, stat("Espérance", mean(r)), stat("Écart-type √E|z − μ|²", fmt(r.std))), ...formulas, cloud(r.plot),
@@ -643,7 +724,7 @@ function editMatrix(n) {
 }
 
 function normalize(g) {
-  const out = { nodes: g.nodes ?? [], edges: g.edges ?? [] };
+  const out = { nodes: g.nodes ?? [], edges: g.edges ?? [], variables: g.variables ?? [] };
   out.nodes.forEach((n, i) => { n.params ??= {}; n.x ??= 40 + 290 * (i % 4); n.y ??= 40 + 300 * Math.floor(i / 4); });
   out.edges.forEach(e => e.port ??= 0);
   return out;
@@ -653,6 +734,7 @@ function normalize(g) {
 $("#undo").onclick = () => travel(past, future);
 $("#redo").onclick = () => travel(future, past);
 $("#fit").onclick = fit;
+$("#example").onclick = () => { graph = normalize(structuredClone(project.detection)); selected = "n6"; changed(); fit(); };
 $("#python").onclick = async () => {
   clearTimeout(evalTimer); await compute();
   $("#code pre").textContent = python; $("#copy").textContent = "Copier"; $("#code").showModal();

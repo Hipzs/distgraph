@@ -132,3 +132,6 @@ dialog form { display: flex; justify-content: flex-end; gap: 8px; }
 table.io th, table.io td { text-align: left; vertical-align: top; } table.io th { width: 64px; }
 #web { display: flex; gap: 8px; }
 .port-row.right { white-space: nowrap; }
+#variables .row { display: flex; align-items: center; gap: 3px; margin-bottom: 4px; } #variables input { width: 0; flex: 1; padding: 2px 5px; }
+#palette #variables .remove { width: auto; padding: 0 3px; border: 0; color: var(--ink-2); } #palette #variables > button { border-color: var(--axis); }
+[aria-invalid=true] { border-color: var(--bad); }

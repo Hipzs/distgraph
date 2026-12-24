@@ -103,6 +103,38 @@ L'espérance est donnée avec sa formule et sa valeur (`x.mean()`, `x.mean_formu
 seule la valeur est connue, avec son erreur type.
 Couleurs des ports et des fils, comme dans GNU Radio : complexe en bleu, réel en orange.
 
+## Variables littérales
+
+```python
+from distgraph import complex_normal, variable
+
+sigma = variable("sigma", 2)
+y = complex_normal(0, sigma**2).abs2()
+y.mean()                 # 4.0 : les calculs utilisent la valeur
+y.literal_formula()      # E[X] = σ², en LaTeX
+```
+
+Dans l'interface, « Variables » (en haut à gauche) les définit ; tout paramètre numérique accepte
+alors une expression, `sigma^2` ou `2*n+1`. La formule littérale existe pour les gaussiennes, le module
+constant avec ou sans bruit, les modules et modules carrés, leurs sommes et le k-ième parmi n ; ailleurs,
+seule la formule chiffrée s'affiche. Elle est recoupée avec le calcul numérique avant d'être montrée.
+
+## Test de détection à fausse alarme fixée
+
+```python
+from distgraph import constant_modulus, detect
+
+bruit = complex_normal(0, sigma**2)
+recu = constant_modulus(variable("A", 5)) + bruit
+d = detect(bruit.abs2(), recu.abs2(), pfa=1e-3)     # H0, H1
+d.mean()                 # probabilité de détection
+```
+
+Le seuil est réglé sur la loi de H0, puis appliqué à H1. Le bloc « Test de détection » affiche Pd, le
+seuil et la courbe COR ; le bouton « Exemple : détection » charge un montage complet. Pour cumuler
+K observations, place « Répéter n fois » (somme) devant chaque entrée. Avec un H0 simulé, la fausse
+alarme ne peut pas descendre sous 1e-4 pour 200 000 tirages.
+
 ## Tirage partagé ou nouveau tirage
 
 - Un bloc branché à deux endroits garde **le même tirage** : `x - x` vaut toujours 0.
@@ -122,6 +154,7 @@ Chaque résultat indique sa méthode (`.exact` en Python).
 | Max, k-ième élément d'un vecteur : composantes indépendantes / corrélées | exact / simulé |
 | Sommes de normales ; discrète + continue ; a·X + b ; exp, log, racine, carré, \|x\| | exact |
 | Gaussienne complexe : sommes, module, module carré, parties ; phase si centrée | exact |
+| Module constant + bruit gaussien complexe centré : module, module carré, sommes de modules carrés | exact |
 | Sommes de gamma ou d'exponentielles de même échelle, donc de \|z\|² centrés | exact |
 | Autres sommes ou produits de continues, tirage continu partagé hors combinaison de gaussiennes, `max(X, 0)` avec X continue | simulé, 200 000 tirages (moins pour les grands vecteurs) |
 | Calcul discret trop gros | simulé |
@@ -134,6 +167,7 @@ ou n'est pas fiable (queue très lourde) s'affiche « — » ; en simulation, ce
 - `engine.py` : variables aléatoires, calcul exact, simulation
 - `laws.py` : représentation d'une loi, statistiques, données des graphiques
 - `blocks.py` : catalogue des blocs ; une entrée ajoutée ici apparaît dans l'interface et l'export
+- `variables.py`, `literal.py` : variables et formules littérales (sympy)
 - `formulas.py` : formules analytiques ; `matrices.py` : lecture et contrôle des covariances
 - `graph.py` : fichier de projet, export Python
 - `api.py` : réponses à l'interface, communes au serveur local et au site web

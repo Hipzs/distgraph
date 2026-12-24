@@ -11,14 +11,26 @@ const ready = (async () => {
   py.runPython("import sys; sys.path.insert(0, '/lib/distgraph')");
   const handle = py.pyimport("distgraph.api").handle_json;
   say("");
-  return handle;
+  return { py, handle };
 })();
 ready.catch(() => {});
+let symbolic = null;
+async function load(py) {
+  say("Chargement du calcul formel…");
+  await py.loadPackage("sympy");
+  py.runPython("import sympy");          // loadPackage ne signale pas toujours un échec
+  say("");
+}
 
 onmessage = async ({ data: { id, path, body } }) => {
-  let handle;
-  try { handle = await ready; }
+  let py, handle;
+  try { ({ py, handle } = await ready); }
   catch { return postMessage({ id, error: "Python n'a pas pu démarrer : vérifie ta connexion, puis recharge la page." }); }
+  // Le calcul formel ne sert qu'aux projets avec variables : il est chargé à ce moment-là.
+  if (path === "/api/evaluate" && JSON.parse(body).graph.variables?.length) {
+    try { await (symbolic ??= load(py)); }
+    catch { symbolic = null; return postMessage({ id, error: "Le calcul des formules n'a pas pu être chargé : vérifie ta connexion." }); }
+  }
   try { postMessage({ id, ...JSON.parse(handle(path, body)) }); }
   catch { postMessage({ id, error: "Calcul interrompu, sans doute par manque de mémoire : réduis le projet." }); }
 };

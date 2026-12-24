@@ -10,6 +10,7 @@ import math
 from dataclasses import dataclass, field
 
 from .matrices import parse_number
+from .variables import Literal, parse
 
 
 @dataclass
@@ -22,7 +23,7 @@ class Param:
     max: float | None = None
     choices: list = field(default_factory=list)
 
-    def read(self, raw):
+    def read(self, raw, variables=None):
         if self.kind == "choice":
             if raw not in [c[0] for c in self.choices]:
                 raise ValueError(f"{self.label} : choix inconnu.")
@@ -31,21 +32,26 @@ class Param:
             return str(raw)
         if self.kind == "matrix":
             return raw          # lue par Graph, qui a accès aux matrices importées
-        try:
-            x = float(raw)
-        except (TypeError, ValueError):
-            raise ValueError(f"{self.label} : nombre attendu.") from None
+        x = self._number(raw, variables or {})
         if not math.isfinite(x):
             raise ValueError(f"{self.label} : nombre attendu.")
         if self.kind == "int":
             if x != int(x):
                 raise ValueError(f"{self.label} : nombre entier attendu.")
-            x = int(x)
+            x = x if isinstance(x, Literal) else int(x)
         if self.min is not None and x < self.min:
             raise ValueError(f"{self.label} : minimum {self.min:g}.")
         if self.max is not None and x > self.max:
             raise ValueError(f"{self.label} : maximum {self.max:g}.")
         return x
+
+    def _number(self, raw, variables):
+        try:
+            return float(raw)
+        except (TypeError, ValueError):
+            if not isinstance(raw, str) or not raw.strip():
+                raise ValueError(f"{self.label} : nombre attendu.") from None
+        return parse(raw, variables)
 
 
 @dataclass
@@ -133,6 +139,7 @@ def _scipy(expr):
 
 SOURCES, VECTORS, COMBINE, TRANSFORM, LOGIC = ("Sources", "Vecteurs", "Combiner", "Transformer",
                                                "Conditions")
+DECISION = "Décision"
 REAL, ANY, VEC = "réel", "réel ou complexe", "vecteur"
 
 BLOCKS = {b.type: b for b in [
@@ -168,7 +175,7 @@ BLOCKS = {b.type: b for b in [
                  choices=[("uniform", "uniforme"), ("psk", "M phases")]),
            Param("m", "M", 4, "int", 2, 1024), Param("dim", "Composantes", 1, "int", 1, 256)],
           output="z", help="Amplitude fixe, phase aléatoire (uniforme, ou M phases : PSK)."),
-    Block("uniform", "Uniforme", SOURCES, _scipy("uniform({a!r}, {b!r} - {a!r})"),
+    Block("uniform", "Uniforme", SOURCES, lambda i, p: f"uniform({p['a']!r}, {p['b']!r})",
           [Param("a", "Minimum", 0), Param("b", "Maximum", 1)], output="X",
           help="Toutes les valeurs de l'intervalle se valent."),
     Block("exponential", "Exponentielle", SOURCES, lambda i, p: f"exponential({p['mean']!r})",
@@ -238,6 +245,11 @@ BLOCKS = {b.type: b for b in [
     Block("mixture", "Mélange", LOGIC, lambda i, p: f"mixture({p['p']!r}, {i[0]}, {i[1]})",
           [Param("p", "Probabilité de A", 0.5, min=0, max=1)], inputs=[("A", ANY), ("B", ANY)],
           help="A avec la probabilité donnée, sinon B."),
+
+    Block("detect", "Test de détection", DECISION, lambda i, p: f"detect({i[0]}, {i[1]}, pfa={p['pfa']!r})",
+          [Param("pfa", "Fausse alarme Pfa", 0.001, min=1e-9, max=0.999)],
+          inputs=[("H0 : bruit seul", REAL), ("H1 : avec signal", REAL)], output="0 ou 1",
+          help="Règle le seuil sur H0 pour tenir la fausse alarme, puis donne la probabilité de détection."),
 ]}
 
 

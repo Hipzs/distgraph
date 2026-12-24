@@ -28,6 +28,21 @@ EXAMPLE = {
               {"from": "n3", "to": "n4", "port": 1}],
 }
 
+DETECTION = {
+    "variables": [{"name": "A", "value": 2}, {"name": "sigma", "value": 1}, {"name": "Pfa", "value": 0.001}],
+    "nodes": [
+        {"id": "n1", "type": "modulus", "name": "Signal", "x": 40, "y": 40, "params": {"radius": "A"}},
+        {"id": "n2", "type": "complex_normal", "name": "Bruit", "x": 40, "y": 420, "params": {"var": "sigma^2"}},
+        {"id": "n3", "type": "add", "name": "Signal + bruit", "x": 340, "y": 40, "params": {}},
+        {"id": "n4", "type": "apply", "name": "Puissance avec signal", "x": 640, "y": 40, "params": {"f": "abs2"}},
+        {"id": "n5", "type": "apply", "name": "Puissance du bruit", "x": 640, "y": 420, "params": {"f": "abs2"}},
+        {"id": "n6", "type": "detect", "name": "Détection", "x": 940, "y": 220, "params": {"pfa": "Pfa"}},
+    ],
+    "edges": [{"from": "n1", "to": "n3", "port": 0}, {"from": "n2", "to": "n3", "port": 0},
+              {"from": "n3", "to": "n4", "port": 0}, {"from": "n2", "to": "n5", "port": 0},
+              {"from": "n5", "to": "n6", "port": 0}, {"from": "n4", "to": "n6", "port": 1}],
+}
+
 
 def evaluate(body, file):
     graph = Graph(body["graph"])
@@ -58,7 +73,7 @@ def sample(body):
 
 
 def project(file, graph=None):
-    return {"file": file, "graph": graph or EXAMPLE, "blocks": catalog()}
+    return {"file": file, "graph": graph or EXAMPLE, "blocks": catalog(), "detection": DETECTION}
 
 
 def handle_json(path, text):

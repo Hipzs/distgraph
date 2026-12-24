@@ -415,6 +415,27 @@ class Circle(ComplexLaw):
         return self.draw(np.random.default_rng(0), n)
 
 
+class NoisyCircle(ComplexLaw):
+    """Module constant plus bruit gaussien complexe centré de variance `var`."""
+
+    normal = gamma = None
+    is_complex = True
+    mean = 0j
+
+    def __init__(self, circle, var):
+        self.circle, self.var = circle, float(var)
+
+    @property
+    def std(self):
+        return float(np.sqrt(self.circle.radius ** 2 + self.var))
+
+    def draw(self, rng, n):
+        return self.circle.draw(rng, n) + ComplexNormal(0, self.var).draw(rng, n)
+
+    def points(self, n):
+        return self.draw(np.random.default_rng(0), n)
+
+
 class CircleVector(VectorLaw):
     """Composantes indépendantes, toutes de loi `component`."""
 

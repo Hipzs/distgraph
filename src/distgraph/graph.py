@@ -16,12 +16,14 @@ from . import engine
 from .blocks import BLOCKS
 from .formulas import describe, describe_component, expectation
 from .matrices import as_matrix
+from .variables import check_name, variable
 
 API = {n: getattr(engine, n) for n in (
     "complex_normal", "complex_normal_vector", "constant", "constant_modulus", "discrete", "exponential", "from_scipy", "gamma", "kth_largest", "kth_smallest", "maximum", "minimum",
-    "mixture", "normal", "normal_vector", "product", "total", "where")}
+    "detect", "mixture", "normal", "normal_vector", "product", "total", "uniform", "where")}
 MAX_DIM = 256          # au-delà, passer par Python
 INLINE_DIM = 8
+OTHER_NAMES = {"Graph", "complex", "matrix", "print", "range", "stats", "variable"}
 
 
 class Graph:
@@ -42,6 +44,14 @@ class Graph:
                 raise ValueError("Un fil est relié à un bloc absent.")
             self.wires[e["to"]].setdefault(int(e.get("port", 0)), []).append(e["from"])
         self._built, self._arrays = {}, {}
+        self.variables = {}
+        for v in data.get("variables", []):
+            name = check_name(str(v.get("name", "")))
+            if name in API or name in OTHER_NAMES:
+                raise ValueError(f"« {name} » est réservé : choisis un autre nom de variable.")
+            if name in self.variables:
+                raise ValueError(f"Variable en double : {name}")
+            self.variables[name] = float(variable(name, v.get("value", 0)))
 
     @classmethod
     def load(cls, path):
@@ -102,9 +112,7 @@ class Graph:
     def expression(self, node_id, names, file=None):
         node, block = self.nodes[node_id], BLOCKS[self.nodes[node_id]["type"]]
         raw = node.get("params", {})
-        params = {p.name: p.read(raw.get(p.name, p.default)) for p in block.params}
-        if block.type == "uniform" and params["a"] >= params["b"]:
-            raise ValueError("Le minimum doit être inférieur au maximum.")
+        params = {p.name: p.read(raw.get(p.name, p.default), self.variables) for p in block.params}
         for p in block.params:
             if p.kind == "matrix":
                 params[p.name] = self._matrix_code(node_id, params[p.name], file)
@@ -135,11 +143,12 @@ class Graph:
             if any(isinstance(self._built[s], ValueError) for s in srcs):
                 self._built[i] = ValueError("Une entrée est en erreur.")
                 continue
-            names = {s: f"v{n}" for n, s in enumerate(srcs)}
+            names = {s: f"_{n}" for n, s in enumerate(srcs)}
             try:
                 # Sûr : l'expression ne contient que des noms générés ici et des
                 # paramètres convertis en nombres ou choisis dans une liste.
                 scope = {"__builtins__": {"range": range, "complex": complex}, "stats": stats, "matrix": self.matrix, **API,
+                         **{n: variable(n, v) for n, v in self.variables.items()},
                          **{names[s]: self._built[s] for s in srcs}}
                 self._built[i] = eval(self.expression(i, names), scope)
             except ValueError as e:
@@ -155,8 +164,12 @@ class Graph:
 
     def summaries(self, **options):
         """Tout ce que l'interface affiche, par bloc."""
-        out = {}
+        out, literal = {}, None
+        if self.variables:
+            from .literal import LiteralSolver, describe_literal      # charge sympy
         self.laws = self.evaluate(**options)
+        if self.variables:
+            literal = LiteralSolver(self.solver)
         for i, law in self.laws.items():
             if isinstance(law, ValueError):
                 out[i] = {"error": str(law)}
@@ -164,11 +177,27 @@ class Graph:
                 out[i] = law.summary()
                 out[i]["formula"] = describe(self._built[i], self.solver) if law.exact else []
                 out[i]["expectation"] = expectation(self._built[i], self.solver) if law.exact else ""
+                if literal and law.exact:
+                    out[i]["literal"] = describe_literal(self._built[i], literal)
+                if self.nodes[i]["type"] == "detect":
+                    out[i]["detection"] = self._detection(i, law)
                 if not law.exact and self._built[i].dim:
                     out[i]["marginal"] = describe_component(self._built[i], self.solver)
                     if out[i]["marginal"]:
                         out[i]["expectation"] = expectation(self._built[i][0], self.solver)
         return out
+
+    def _detection(self, node_id, law):
+        """Seuil, probabilités et courbe COR (Pd en fonction de Pfa)."""
+        h0, h1 = (self.laws[self.wires[node_id][p][0]] for p in (0, 1))
+        pfa = self._built[node_id].params["pfa"]
+        low = min(1e-6, pfa / 10) if h0.exact else max(20 / len(h0.samples), 1e-9)
+        x = np.unique(np.append(np.geomspace(low, 1 - 1e-9, 80), pfa))
+        roc = 1 - h1.cdf(h0.quantile(1 - x))
+        s = float(h0.quantile(np.array(1 - pfa)))
+        return {"threshold": s, "pfa": float(1 - h0.cdf(s)), "target": pfa, "pd": law.mean,
+                "h0_exact": h0.exact, "h1_exact": h1.exact,
+                "roc": {"x": x.tolist(), "y": np.clip(roc, 0, 1).tolist()}}
 
     def sample_csv(self, ids, n, seed=None):
         """CSV de n tirages conjoints ; un bloc complexe donne deux colonnes."""
@@ -191,7 +220,7 @@ class Graph:
     def to_python(self, file="projet.json"):
         """Script équivalent. Les grandes matrices y sont relues depuis `file`."""
         self._build()
-        names, taken, lines = {}, set(API) | {"Graph", "complex", "stats", "range", "print"}, []
+        names, taken, lines = {}, set(self.variables) | set(API) | OTHER_NAMES, []
         for i in self.order():
             names[i] = _identifier(self.nodes[i]["name"], taken)
             taken.add(names[i])
@@ -200,7 +229,8 @@ class Graph:
             else:
                 lines.append(f"{names[i]} = {self.expression(i, names, file)}")
         body = "\n".join(lines)
-        used = ["Graph"] * ("Graph.load(" in body) + [n for n in API if re.search(rf"\b{n}\(", body)]
+        lines = [f"{n} = variable({n!r}, {v!r})" for n, v in self.variables.items()] + lines
+        used = ["Graph"] * ("Graph.load(" in body) + ["variable"] * bool(self.variables) + [n for n in API if re.search(rf"\b{n}\(", body)]
         head = ["from scipy import stats"] if "stats." in body else []
         head += [f"from distgraph import {', '.join(used)}"] if used else []
         used_ids = {s for w in self.wires.values() for ss in w.values() for s in ss}

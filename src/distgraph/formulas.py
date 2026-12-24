@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from .laws import Circle, CircleVector, ComplexNormal, Continuous, Discrete, VectorNormal
+from .laws import Circle, CircleVector, ComplexNormal, Continuous, Discrete, NoisyCircle, VectorNormal
 
 
 def num(x):
@@ -65,6 +65,9 @@ def _family(law):
         return [rf"\mathbf{{x}} \sim \mathcal{{N}}_{{{n}}}(\mathbf{{\mu}}, \mathbf{{\Sigma}})",
                 rf"f(\mathbf{{x}}) = \frac{{1}}{{\sqrt{{(2\pi)^{{{n}}} \det \mathbf{{\Sigma}}}}}} "
                 r"e^{-\frac{1}{2} (\mathbf{x}-\mathbf{\mu})^{T} \mathbf{\Sigma}^{-1} (\mathbf{x}-\mathbf{\mu})}"]
+    if isinstance(law, NoisyCircle):
+        return [rf"Z = {num(law.circle.radius)} \, e^{{i\theta}} + W",
+                rf"W \sim \mathcal{{CN}}\left(0,\, {num(law.var)}\right)"]
     if isinstance(law, ComplexNormal):
         v = law.var
         z = "z" if law.mean == 0 else rf"z-\left({num(law.mean)}\right)"
@@ -114,11 +117,12 @@ def _named(law):
         return [rf"X \sim \text{{Rice}},\; |\mu| = {num(m)},\; \sigma^2 = {num(v)}",
                 r"f(x) = \frac{2x}{\sigma^2} e^{-\frac{x^2+|\mu|^2}{\sigma^2}} "
                 r"I_0\left(\frac{2|\mu|x}{\sigma^2}\right),\; x \ge 0"]
-    if name == "rice2":
-        m, v = p
-        return [rf"X \sim \frac{{\sigma^2}}{{2}} \chi'^2_2,\; |\mu| = {num(m)},\; \sigma^2 = {num(v)}",
-                r"f(x) = \frac{1}{\sigma^2} e^{-\frac{x+|\mu|^2}{\sigma^2}} "
-                r"I_0\left(\frac{2|\mu|\sqrt{x}}{\sigma^2}\right),\; x \ge 0"]
+    if name == "ncx2":
+        k, e, v = p
+        front = "" if k == 1 else rf"\left(\frac{{x}}{{E}}\right)^{{{num((k - 1) / 2)}}} "
+        return [rf"X \sim \frac{{\sigma^2}}{{2}} \chi'^2_{{{2 * k}}},\; E = {num(e)},\; \sigma^2 = {num(v)}",
+                rf"f(x) = \frac{{1}}{{\sigma^2}} {front}e^{{-\frac{{x+E}}{{\sigma^2}}}} "
+                rf"I_{{{k - 1}}}\left(\frac{{2\sqrt{{E x}}}}{{\sigma^2}}\right),\; x \ge 0"]
     if name == "lognormal":
         mu, s = p
         return [rf"\ln X \sim \mathcal{{N}}\left({num(mu)},\, {num(s * s)}\right)",
@@ -169,6 +173,9 @@ def _where(law, name="X"):
     if law.family and law.family[0] == "uniform":
         a, b = law.family[1]
         return [f + _over("x" + _signed(a), b - a)]
+    if law.family and law.family[0] == "ncx2":
+        k, e, v = law.family[1]
+        return [f + rf"1-Q_{{{k}}}\left({num(np.sqrt(2 * e / v))},\, \sqrt{{{_over(num(2) + ' x', v)}}}\right)"]
     if law.family and law.family[0] == "rayleigh":
         return [f + rf"1-e^{{-{_over('x^2', law.family[1][0])}}}"]
     return []
@@ -209,6 +216,12 @@ def _aggregate(law, n, agg, k):
 def describe(node, solver):
     """Lignes LaTeX ; la première est la principale. Suppose le calcul exact."""
     law = solver.law(node)
+    if node.op == "detect":
+        h0, h1 = map(solver.law, node.inputs)
+        pfa = num(node.params["pfa"])
+        return [rf"P_D = 1-F_1(s) \approx {num(law.mean)}",
+                rf"s = F_0^{{-1}}\left(1-{pfa}\right) \approx {num(h0.quantile(1 - node.params['pfa']))}"] \
+            + _where(h0, "0") + _where(h1, "1")
     known = _family(law)
     if known:
         return known
@@ -249,6 +262,8 @@ def _identity(law):
     """De quoi reconnaître deux lois égales, ou None si la loi n'a pas de nom."""
     def close(*xs):
         return tuple(complex(f"{complex(x).real:.9g}") + 1j * float(f"{complex(x).imag:.9g}") for x in xs)
+    if isinstance(law, NoisyCircle):
+        return "noisy", law.circle.phases, close(law.circle.radius, law.var)
     if isinstance(law, Circle):
         return "circle", law.phases, close(law.radius)
     if isinstance(law, ComplexNormal):
@@ -329,7 +344,7 @@ def _closed_mean(law):
         return (r"\mathbf{z}" if law.is_complex else r"\mathbf{x}"), r"\mathbf{\mu}", ""
     if isinstance(law, CircleVector):
         return r"\mathbf{z}", "0", ""
-    if isinstance(law, Circle):
+    if isinstance(law, (Circle, NoisyCircle)):
         return "Z", "0", ""
     if isinstance(law, ComplexNormal):
         return "Z", r"\mu", num(law.mean)
@@ -358,8 +373,9 @@ def _closed_mean(law):
         return "X", r"\frac{\sqrt{\pi \sigma^2}}{2}", rf"\frac{{\sqrt{{\pi \cdot {num(p[0])}}}}}{{2}}"
     if name == "rice":
         return "X", r"\frac{\sqrt{\pi \sigma^2}}{2} L_{1/2}\left(-\frac{|\mu|^2}{\sigma^2}\right)", ""
-    if name == "rice2":
-        return "X", r"|\mu|^2+\sigma^2", rf"{num(p[0])}^2+{num(p[1])}"
+    if name == "ncx2":
+        k = "" if p[0] == 1 else f"{p[0]} "
+        return "X", rf"E+{k}\sigma^2", rf"{num(p[1])}+{num(p[0] * p[2])}"
     if name == "lognormal":
         return "X", r"e^{\mu+\frac{\sigma^2}{2}}", rf"e^{{{num(p[0])}+\frac{{{num(p[1] ** 2)}}}{{2}}}}"
     if name == "arcsine":
@@ -394,6 +410,8 @@ def _equals(value, shown=""):
 def expectation(node, solver):
     """Espérance d'un résultat exact, en une ligne LaTeX : formule puis valeur."""
     law = solver.law(node)
+    if node.op == "detect":
+        return "E[Y] = P_D" + _equals(law.mean)
     closed = _closed_mean(law)
     if closed:
         var, formula, numbers = closed

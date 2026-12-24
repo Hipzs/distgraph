@@ -94,7 +94,7 @@ def test_errors_stay_local():
                          {"id": "l", "type": "fresh", "name": "l"}],
                "edges": [{"from": "a", "to": "b"}, {"from": "l", "to": "l"}]})
     r = g.evaluate()
-    assert "nombre attendu" in str(r["a"]) and "entrée" in str(r["b"]) and "boucle" in str(r["l"])
+    assert "Variable inconnue" in str(r["a"]) and "entrée" in str(r["b"]) and "boucle" in str(r["l"])
     assert r["c"].mean == 3.5
     g.to_python()
 

@@ -18,7 +18,7 @@ from scipy import stats
 from scipy.special import bdtr
 
 from .formulas import describe, expectation
-from .laws import (Circle, CircleVector, ComplexLaw, ComplexNormal, ComplexSamples, Continuous, Discrete, Law, Samples, VectorNormal,
+from .laws import (Circle, CircleVector, ComplexLaw, ComplexNormal, ComplexSamples, Continuous, Discrete, Law, NoisyCircle, Samples, VectorNormal,
                    VectorSamples)
 from .matrices import check_covariance
 
@@ -35,6 +35,11 @@ class NotExact(Exception):
     """Pas de calcul exact disponible : passer à la simulation."""
 
 
+def _tag(rv, literal):
+    rv.literal = literal
+    return rv
+
+
 class OutOfRange(IndexError, ValueError):
     pass
 
@@ -46,11 +51,12 @@ class RV:
     un vecteur est le même tirage pour toutes les composantes.
     """
 
-    __slots__ = ("op", "inputs", "params", "is_complex", "dim", "_law")
+    __slots__ = ("op", "inputs", "params", "is_complex", "dim", "literal", "_law")
     __array_ufunc__ = None      # laisse numpy céder la main à nos opérateurs
 
     def __init__(self, op, inputs=(), **params):
         self.op, self.params, self._law = op, params, None
+        self.literal = None     # (nom, arguments d'origine), pour les formules littérales
         self.inputs = tuple(as_rv(i) for i in inputs)
         self.is_complex = _complexity(op, self.inputs, params)
         self.dim = _dimension(op, self.inputs, params)
@@ -94,18 +100,19 @@ class RV:
 
         def clone(n):
             if id(n) not in memo:
-                memo[id(n)] = RV(n.op, [clone(i) for i in n.inputs], **n.params)
+                memo[id(n)] = _tag(RV(n.op, [clone(i) for i in n.inputs], **n.params), n.literal)
             return memo[id(n)]
         return clone(self)
 
     def repeat(self, n, agg="sum", k=1):
         """Agrège n nouveaux tirages indépendants : sum, mean, max, min,
         kth_largest, kth_smallest, sum_top, sum_bottom."""
+        names = "repeat", (n, 1 if agg in ("max", "min") else k)
         n = int(n)
         if n < 1:
             raise ValueError("Il faut au moins 1 tirage.")
         agg, k = _aggregate_args(agg, k, n)
-        return RV("repeat", (self,), n=n, agg=agg, k=k)
+        return _tag(RV("repeat", (self,), n=n, agg=agg, k=k), names)
 
     # --- vecteurs --------------------------------------------------------
     def __len__(self):
@@ -149,6 +156,12 @@ class RV:
         except NotExact:
             return None
 
+    def literal_formula(self):
+        """Formule en fonction des `variable(...)` utilisées (lignes LaTeX), ou None."""
+        from .literal import LiteralSolver, describe_literal
+        out = describe_literal(self, LiteralSolver(ExactSolver()))
+        return out and out["lines"] + [out["expectation"]] * bool(out["expectation"])
+
     def mean_formula(self):
         """Espérance en LaTeX (formule et valeur), ou None si le résultat est simulé."""
         solver = ExactSolver()
@@ -184,6 +197,8 @@ def _dimension(op, inputs, params):
         return getattr(params["law"], "dim", None)
     if op in ("component", "reduce"):
         return None
+    if op == "detect" and any(i.dim for i in inputs):
+        raise ValueError("Le test compare deux nombres : résume d'abord chaque vecteur.")
     dims = {i.dim for i in inputs} - {None}
     if len(dims) > 1:
         raise ValueError(f"Vecteurs de tailles différentes : {' et '.join(map(str, sorted(dims)))}.")
@@ -215,7 +230,7 @@ def _complexity(op, inputs, params):
         return params["f"] == "square"
     if op == "apply" or op == "eq":
         return False
-    ordered = (op in ("kth", "gt", "ge") and any(i.is_complex for i in inputs)
+    ordered = (op in ("kth", "gt", "ge", "detect") and any(i.is_complex for i in inputs)
                or op in ("repeat", "reduce") and first and params["agg"] not in ("sum", "mean"))
     if ordered or op == "where" and first:
         raise ValueError("Les nombres complexes ne sont pas ordonnés : prends d'abord le module "
@@ -228,10 +243,11 @@ def as_rv(x):
 
 
 def constant(value):
-    value = float(value)
+    raw, value = value, float(value)
     if not np.isfinite(value):
         raise ValueError("La constante doit être un nombre fini.")
-    return RV("source", law=Discrete.point(value), draw=lambda rng, n: np.full(n, value))
+    return _tag(RV("source", law=Discrete.point(value), draw=lambda rng, n: np.full(n, value)),
+                ("const", (raw,)))
 
 
 def discrete(values, probs=None):
@@ -272,9 +288,16 @@ def from_scipy(dist):
 def normal(mu=0, sigma=1):
     if sigma <= 0:
         raise ValueError("L'écart-type doit être strictement positif.")
+    names = "normal", (mu, sigma ** 2)
     mu, sigma = float(mu), float(sigma)
-    return RV("source", law=Continuous.make_normal(mu, sigma),
-              draw=lambda rng, n: rng.normal(mu, sigma, n))
+    return _tag(RV("source", law=Continuous.make_normal(mu, sigma),
+                   draw=lambda rng, n: rng.normal(mu, sigma, n)), names)
+
+
+def uniform(a=0, b=1):
+    if not a < b:
+        raise ValueError("Le minimum doit être inférieur au maximum.")
+    return _tag(from_scipy(stats.uniform(float(a), float(b) - float(a))), ("uniform", (a, b)))
 
 
 def complex_normal(mu=0, var=1):
@@ -283,7 +306,7 @@ def complex_normal(mu=0, var=1):
     if not (np.isfinite(var) and np.isfinite(mu) and var > 0):
         raise ValueError("La variance doit être strictement positive, et la moyenne finie.")
     law = ComplexNormal(mu, var)
-    return RV("source", law=law, draw=law.draw)
+    return _tag(RV("source", law=law, draw=law.draw), None if isinstance(mu, complex) else ("cn", (mu, var)))
 
 
 def constant_modulus(radius=1, phases=None, dim=None):
@@ -301,7 +324,7 @@ def constant_modulus(radius=1, phases=None, dim=None):
         if dim < 1:
             raise ValueError("Il faut au moins 1 composante.")
         law = CircleVector(law, int(dim))
-    return RV("source", law=law, draw=law.draw)
+    return _tag(RV("source", law=law, draw=law.draw), ("circle", (radius,)))
 
 
 def _vector(mean, cov, is_complex):
@@ -333,8 +356,10 @@ def complex_normal_vector(mean, cov):
 def gamma(shape, scale=1):
     if shape <= 0 or scale <= 0:
         raise ValueError("La forme et l'échelle doivent être strictement positives.")
-    return RV("source", law=Continuous.make_gamma(shape, scale),
-              draw=lambda rng, n: rng.gamma(shape, scale, n))
+    names = "gamma", (shape, scale)
+    shape, scale = float(shape), float(scale)
+    return _tag(RV("source", law=Continuous.make_gamma(shape, scale),
+                   draw=lambda rng, n: rng.gamma(shape, scale, n)), names)
 
 
 def exponential(mean=1):
@@ -374,6 +399,17 @@ def mixture(p, a, b):
     if not 0 <= p <= 1:
         raise ValueError("La probabilité doit être entre 0 et 1.")
     return where(discrete([1, 0], [p, 1 - p]), a, b)
+
+
+def detect(h0, h1, pfa):
+    """Test « h1 dépasse le seuil », seuil réglé pour que h0 le dépasse avec probabilité pfa.
+
+    h0 : statistique de test sous bruit seul ; h1 : la même avec signal. Le résultat vaut
+    1 en cas de détection : son espérance est la probabilité de détection.
+    """
+    if not 1e-9 <= pfa < 1:
+        raise ValueError("La fausse alarme doit être entre 1e-9 et 1.")
+    return _tag(RV("detect", (h0, h1), pfa=float(pfa)), ("detect", (pfa,)))
 
 
 def prob(cond):
@@ -456,6 +492,11 @@ class ExactSolver:
             return node.params["law"]
         if node.op == "repeat":
             return _repeat(self.law(node.inputs[0]), **node.params)
+        if node.op == "detect":         # le seuil ne dépend que de la loi de h0
+            h0, h1 = node.inputs
+            seuil = self.law(h0).quantile(1 - node.params["pfa"])
+            p = float(1 - self.law(h1, env).cdf(seuil))
+            return Discrete([1, 0], [p, 1 - p])
         gaussian = self._gaussian(node)
         if gaussian is not None:
             return gaussian
@@ -672,6 +713,13 @@ def _affine(l, a, b):
         if b or a < 0 and l.phases and l.phases % 2:
             raise NotExact
         return Circle(abs(a) * l.radius, l.phases)
+    if isinstance(l, NoisyCircle):
+        if b:
+            raise NotExact
+        return NoisyCircle(_affine(l.circle, a, 0), a * a * l.var)
+    if l.family and l.family[0] == "ncx2" and a > 0 and b == 0:
+        k, energy, v = l.family[1]
+        return _noncentral(k, a * energy, a * v)
     if l.gamma and a > 0 and b == 0:
         return Continuous.make_gamma(l.gamma[0], a * l.gamma[1])
     if l.normal:
@@ -681,6 +729,20 @@ def _affine(l, a, b):
     known = l._mean is not None
     return Continuous(F, lo, hi, mean=a * l._mean + b if known else None,
                       std=abs(a) * l._std if known else None, cost=l.cost)
+
+
+def _energy(l):
+    """(K, E, v) si l est la somme de K termes |z|² de variance v et d'énergie moyenne E."""
+    if getattr(l, "family", None) and l.family[0] == "ncx2":
+        return l.family[1]
+    if l.gamma and l.gamma[0] == int(l.gamma[0]):
+        return int(l.gamma[0]), 0.0, l.gamma[1]
+    return None
+
+
+def _noncentral(k, energy, v):
+    d = stats.ncx2(2 * k, 2 * energy / v, scale=v / 2)
+    return Continuous.from_scipy(d, ("ncx2", (k, energy, v)))
 
 
 def _add(a, b):
@@ -696,6 +758,18 @@ def _add(a, b):
         return Continuous.make_normal(a.normal[0] + b.normal[0], np.hypot(a.normal[1], b.normal[1]))
     if isinstance(a, ComplexNormal) and isinstance(b, ComplexNormal):
         return ComplexNormal(a.mean + b.mean, a.var + b.var)
+    if isinstance(b, (Circle, NoisyCircle)):
+        a, b = b, a
+    if isinstance(b, ComplexNormal) and b.mean == 0:
+        if isinstance(a, Circle):
+            return NoisyCircle(a, b.var)
+        if isinstance(a, NoisyCircle):
+            return NoisyCircle(a.circle, a.var + b.var)
+    if isinstance(a, ComplexLaw):
+        raise NotExact
+    e, g = _energy(a), _energy(b)
+    if e and g and np.isclose(e[2], g[2], rtol=1e-12) and (e[1] or g[1]):
+        return _noncentral(e[0] + g[0], e[1] + g[1], e[2])
     if a.gamma and b.gamma and np.isclose(a.gamma[1], b.gamma[1], rtol=1e-12):
         return Continuous.make_gamma(a.gamma[0] + b.gamma[0], a.gamma[1])
     raise NotExact
@@ -782,8 +856,7 @@ def _apply_complex(f, l):
         return Continuous.make_normal(getattr(l.mean, f), s)
     m = abs(l.mean)
     if f == "abs2":
-        return (Continuous.make_gamma(1, l.var) if m == 0
-                else Continuous.from_scipy(stats.ncx2(2, (m / s) ** 2, scale=s * s), ("rice2", (m, l.var))))
+        return Continuous.make_gamma(1, l.var) if m == 0 else _noncentral(1, m * m, l.var)
     if f == "abs":
         return (Continuous.from_scipy(stats.rayleigh(scale=s), ("rayleigh", (l.var,))) if m == 0
                 else Continuous.from_scipy(stats.rice(m / s, scale=s), ("rice", (m, l.var))))
@@ -814,6 +887,11 @@ def _apply(f, l):
         return _apply_complex(f, l)
     if isinstance(l, Circle):
         return _apply_circle(f, l)
+    if isinstance(l, NoisyCircle):
+        # Le bruit est invariant par rotation : le module ne dépend pas de la phase.
+        if f in ("abs", "abs2"):
+            return _apply_complex(f, ComplexNormal(l.circle.radius, l.var))
+        raise NotExact
     if f == "real":
         return l
     if f == "imag":
@@ -914,6 +992,9 @@ def _repeat(l, n, agg, k):
                 out = Continuous.make_normal(n * l.normal[0], np.sqrt(n) * l.normal[1])
             elif l.gamma:
                 out = Continuous.make_gamma(n * l.gamma[0], l.gamma[1])
+            elif isinstance(l, Continuous) and _energy(l):
+                k, energy, v = _energy(l)
+                out = _noncentral(n * k, n * energy, v)
             else:
                 raise NotExact
             return _affine(out, 1 / n, 0) if agg == "mean" else out
@@ -1008,6 +1089,8 @@ class Sampler:
             return _aggregate(xs[0], **node.params)
         if node.dim:
             xs = [x if x.ndim == 2 else x[:, None] for x in xs]
+        if node.op == "detect":
+            return self._detect(node, *xs)
         if node.op == "kth":
             k = node.params["k"]
             return np.partition(np.stack(np.broadcast_arrays(*xs)), len(xs) - k, axis=0)[len(xs) - k]
@@ -1019,6 +1102,17 @@ class Sampler:
         for x in xs[1:]:
             out = _safe(BINARY[node.op], out, x)
         return out
+
+    def _detect(self, node, x0, x1):
+        pfa = node.params["pfa"]
+        try:
+            seuil = ExactSolver().law(node.inputs[0]).quantile(1 - pfa)
+        except NotExact:
+            if self.n * pfa < 20:
+                raise ValueError(f"Fausse alarme trop faible pour une simulation : au moins {20 / self.n:.0e} "
+                                 "ici, sauf si la branche H0 est exacte.") from None
+            seuil = Samples(x0).quantile(1 - pfa)
+        return (x1 > seuil).astype(float)
 
     def _repeat(self, node):
         n, agg, k = (node.params[p] for p in ("n", "agg", "k"))

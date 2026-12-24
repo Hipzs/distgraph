@@ -6,7 +6,7 @@ const m = (tag, kids = [], attrs = {}) => {
   e.append(...kids);
   return e;
 };
-const SYM = { mu: "μ", sigma: "σ", Sigma: "Σ", pi: "π", Phi: "Φ", Gamma: "Γ", gamma: "γ", chi: "χ", ln: "ln", cos: "cos", theta: "θ", lambda: "λ", alpha: "α", beta: "β", det: "det" };
+const SYM = { ln: "ln", cos: "cos", det: "det", log: "log", alpha: "α", beta: "β", gamma: "γ", delta: "δ", epsilon: "ε", zeta: "ζ", eta: "η", theta: "θ", kappa: "κ", lambda: "λ", mu: "μ", nu: "ν", xi: "ξ", pi: "π", rho: "ρ", sigma: "σ", tau: "τ", phi: "φ", chi: "χ", psi: "ψ", omega: "ω", Gamma: "Γ", Delta: "Δ", Lambda: "Λ", Sigma: "Σ", Phi: "Φ", Psi: "Ψ", Omega: "Ω" };
 const OPS = { sim: "∼", le: "≤", approx: "≈", infty: "∞", ge: "≥", ne: "≠", cdot: "⋅", in: "∈", notin: "∉", mid: "∣", ldots: "…", "{": "{", "}": "}" };
 const CAL = { N: "𝒩", C: "𝒞", U: "𝒰", B: "ℬ", P: "𝒫" };
 
@@ -37,7 +37,10 @@ export function math(tex, display = true) {
     const c = t.slice(1);
     if (c === "frac") return m("mfrac", [group(), group()]);
     if (c === "binom") return m("mrow", [m("mo", ["("]), m("mfrac", [group(), group()], { linethickness: "0" }), m("mo", [")"])]);
-    if (c === "sqrt") return m("msqrt", [group()]);
+    if (c === "sqrt") {
+      if (toks[i] !== "[") return m("msqrt", [group()]);
+      i++; const n = row(t => t === "]"); i++; return m("mroot", [group(), m("mrow", n)]);
+    }
     if (c === "sum" || c === "prod") return m("mo", [c === "sum" ? "∑" : "∏"], { largeop: "true" });
     if (c === "int") return m("mo", ["∫"], { largeop: "true" });
     if (c === "left") { const open = toks[i++], r = row(x => x === "\\right"); i++; return m("mrow", [m("mo", [open]), ...r, m("mo", [toks[i++]])]); }

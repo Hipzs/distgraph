@@ -1,0 +1,413 @@
+"""Formules littérales : les mêmes lois que le moteur, avec σ, A, n… au lieu des nombres.
+
+`literal_law` suppose les entrées indépendantes sauf pour les combinaisons linéaires ;
+chaque loi obtenue est ensuite comparée au calcul numérique, et abandonnée si elle
+n'a pas la même espérance et le même écart-type.
+"""
+from __future__ import annotations
+
+import math
+import re
+
+import sympy as sp
+
+from .engine import NotExact
+from .formulas import num
+from .variables import to_sympy
+
+HALF = sp.Rational(1, 2)
+
+
+def tex(e):
+    e = sp.simplify(e)
+    names = {s: _name(s.name) for s in e.free_symbols}
+    return sp.latex(e, ln_notation=True, symbol_names=names)
+
+
+GREEK = ("alpha beta gamma delta epsilon zeta eta kappa lambda mu nu xi pi rho sigma tau phi chi psi omega "
+         "Gamma Delta Lambda Sigma Phi Psi Omega").split()
+
+
+def _name(name):
+    """sigma_w -> \\sigma_{w}, A1 -> A_{1}, snr -> \\text{snr}."""
+    base, index = re.fullmatch(r"([A-Za-z]+)_?(\w*)", name).groups()
+    base = "\\" + base if base in GREEK else base if len(base) == 1 else rf"\text{{{base}}}"
+    return base + (rf"_{{\text{{{index}}}}}" if index else "")
+
+
+class LiteralSolver:
+    def __init__(self, solver):
+        self.solver, self.memo = solver, {}
+
+    # --- loi ---------------------------------------------------------------
+    def law(self, node):
+        if node not in self.memo:
+            try:
+                law = self._law(node)
+                self.memo[node] = law if law and self._agrees(node, law) else None
+            except (NotExact, ValueError):
+                self.memo[node] = None
+        return self.memo[node]
+
+    def _agrees(self, node, law):
+        if law[0] in ("order", "detect"):
+            return True         # construits sur des lois déjà vérifiées
+        numeric = self.solver.law(node)
+        mean, var = moments(law)
+        values = values_of(node)
+        mean, var = (complex(sp.N(e.subs(values))) for e in (mean, var))
+        std = float(numeric.std)
+        scale = max(std, abs(complex(numeric.mean)), 1e-300)
+        return abs(mean - complex(numeric.mean)) < 1e-6 * scale and \
+            abs(math.sqrt(max(var.real, 0)) - std) < 1e-6 * scale
+
+    def _law(self, node):
+        if node.dim or any(i.dim for i in node.inputs):
+            return None
+        op = node.op
+        if op == "source":
+            return node.literal and (node.literal[0], *map(to_sympy, node.literal[1]))
+        if op == "detect":
+            laws = [self.law(i) for i in node.inputs]
+            return ("detect", *laws, to_sympy(node.literal[1][0])) if all(laws) else None
+        if op == "repeat":
+            return self._repeat(self.law(node.inputs[0]), node)
+        linear = self._linear(node)
+        if linear:
+            return linear
+        laws = [self.law(i) for i in node.inputs]
+        if not all(laws):
+            return None
+        if op == "apply":
+            return self._apply(node.params["f"], laws[0])
+        if op == "sub":
+            laws[1] = self._scale(laws[1], sp.Integer(-1))
+        elif op == "div":
+            if laws[1][0] != "const":
+                return None
+            laws[1] = ("const", 1 / laws[1][1])
+        elif op not in ("add", "mul"):
+            return None
+        out = laws[0]
+        for l in laws[1:]:
+            out = out and l and (self._times if op in ("mul", "div") else self._plus)(out, l)
+        return out
+
+    def _linear(self, node):
+        """Combinaison linéaire de gaussiennes, tirages partagés compris."""
+        def form(n):
+            if n.op in ("source", "repeat"):
+                l = self.law(n)
+                if l and l[0] == "const":
+                    return {}, l[1]
+                return ({n: sp.Integer(1)}, sp.Integer(0)) if l and l[0] in ("normal", "cn") else None
+            if n.op not in ("add", "sub", "mul", "div"):
+                return None
+            parts = [form(i) for i in n.inputs]
+            if any(p is None for p in parts):
+                return None
+            if n.op in ("add", "sub"):
+                out, c = dict(parts[0][0]), parts[0][1]
+                s = 1 if n.op == "add" else -1
+                for t, d in parts[1:]:
+                    c += s * d
+                    for k, v in t.items():
+                        out[k] = out.get(k, 0) + s * v
+                return out, c
+            varying, k = None, sp.Integer(1)
+            for i, (t, c) in enumerate(parts):
+                if t and (varying or n.op == "div" and i):
+                    return None
+                if t:
+                    varying = t, c
+                else:
+                    k = k / c if n.op == "div" and i else k * c
+            t, c = varying or ({}, sp.Integer(1))
+            return {a: b * k for a, b in t.items()}, c * k
+        f = form(node)
+        if not f:
+            return None
+        terms, c = f
+        if not terms:
+            return "const", c
+        kinds = {self.law(s)[0] for s in terms}
+        if len(kinds) > 1:
+            return None
+        mean = c + sum(k * self.law(s)[1] for s, k in terms.items())
+        var = sp.simplify(sum(k ** 2 * self.law(s)[2] for s, k in terms.items()))
+        return ("const", mean) if var == 0 else (kinds.pop(), mean, var)
+
+    @staticmethod
+    def _scale(l, a):
+        kind, *p = l
+        if kind == "const":
+            return kind, a * p[0]
+        if kind == "circle":
+            return kind, sp.Abs(a) * p[0]
+        if kind == "noisy":
+            return kind, sp.Abs(a) * p[0], a ** 2 * p[1]
+        if kind == "gamma" and a.is_positive:
+            return kind, p[0], a * p[1]
+        if kind == "ncx2" and a.is_positive:
+            return kind, p[0], a * p[1], a * p[2]
+        if kind in ("rayleigh", "rice") and a.is_positive:
+            return (kind, a ** 2 * p[0]) if kind == "rayleigh" else (kind, a * p[0], a ** 2 * p[1])
+        if kind == "uniform" and a.is_positive:
+            return kind, a * p[0], a * p[1]
+        return None
+
+    def _times(self, a, b):
+        if b[0] == "const":
+            a, b = b, a
+        if a[0] == "const":
+            return self._scale(b, a[1])
+        if b[0] == "circle":
+            a, b = b, a
+        if a[0] == "circle" and b[0] == "circle":
+            return "circle", a[1] * b[1]
+        if a[0] == "circle" and b[0] == "cn" and b[1] == 0:
+            return "cn", sp.Integer(0), a[1] ** 2 * b[2]
+        return None
+
+    @staticmethod
+    def _plus(a, b):
+        if b[0] in ("circle", "noisy"):
+            a, b = b, a
+        if a[0] in ("circle", "noisy") and b[0] == "cn" and b[1] == 0:
+            return "noisy", a[1], b[2] + (a[2] if a[0] == "noisy" else 0)
+        if a[0] == b[0] == "gamma" and sp.simplify(a[2] - b[2]) == 0:
+            return "gamma", a[1] + b[1], a[2]
+        if a[0] == b[0] == "ncx2" and sp.simplify(a[3] - b[3]) == 0:
+            return "ncx2", a[1] + b[1], a[2] + b[2], a[3]
+        return None
+
+    @staticmethod
+    def _apply(f, l):
+        kind, *p = l
+        if kind == "cn":
+            mu, v = p
+            if f in ("real", "imag"):
+                return "normal", getattr(sp, "re" if f == "real" else "im")(mu), v / 2
+            if f == "abs2":
+                return ("gamma", sp.Integer(1), v) if mu == 0 else ("ncx2", sp.Integer(1), sp.Abs(mu) ** 2, v)
+            if f == "abs":
+                return ("rayleigh", v) if mu == 0 else ("rice", sp.Abs(mu), v)
+        if kind == "circle" and f in ("abs", "abs2"):
+            return "const", p[0] if f == "abs" else p[0] ** 2
+        if kind == "noisy" and f in ("abs", "abs2"):
+            return ("rice", p[0], p[1]) if f == "abs" else ("ncx2", sp.Integer(1), p[0] ** 2, p[1])
+        if kind == "normal":
+            if f in ("square", "abs2") and p[0] == 0:
+                return "gamma", HALF, 2 * p[1]
+            if f == "exp":
+                return "lognormal", *p
+            if f == "real":
+                return l
+        return None
+
+    def _repeat(self, l, node):
+        if not l:
+            return None
+        agg, (n, k) = node.params["agg"], map(to_sympy, node.literal[1])
+        kind, *p = l
+        if agg in ("kth_largest", "kth_smallest"):
+            if kind in ("order", "const", "detect"):
+                return None
+            return "order", l, n, sp.simplify(k if agg == "kth_largest" else n - k + 1)
+        if agg not in ("sum", "mean"):
+            return None
+        out = {"normal": lambda: (kind, n * p[0], n * p[1]), "cn": lambda: (kind, n * p[0], n * p[1]),
+               "gamma": lambda: (kind, n * p[0], p[1]),
+               "ncx2": lambda: (kind, n * p[0], n * p[1], p[2])}.get(kind, lambda: None)()
+        if out and agg == "mean":
+            out = (kind, out[1] / n, out[2] / n ** 2) if kind in ("normal", "cn") else self._scale(out, 1 / n)
+        return out
+
+
+def values_of(node):
+    """{symbole: valeur} de tout ce qui est en amont."""
+    out, todo, seen = {}, [node], set()
+    while todo:
+        n = todo.pop()
+        if n in seen:
+            continue
+        seen.add(n)
+        todo.extend(n.inputs)
+        for a in (n.literal or ("", ()))[1]:
+            for name, v in getattr(a, "names", {}).items():
+                out[sp.Symbol(name, positive=True) if v > 0 else sp.Symbol(name, real=True)] = v
+    return out
+
+
+def moments(l):
+    """(espérance, variance), exactes."""
+    kind, *p = l
+    pi = sp.pi
+    if kind in ("normal", "cn"):
+        return p[0], p[1]
+    if kind == "const":
+        return p[0], sp.Integer(0)
+    if kind == "circle":
+        return sp.Integer(0), p[0] ** 2
+    if kind == "noisy":
+        return sp.Integer(0), p[0] ** 2 + p[1]
+    if kind == "gamma":
+        return p[0] * p[1], p[0] * p[1] ** 2
+    if kind == "ncx2":
+        k, e, v = p
+        return e + k * v, v * (2 * e + k * v)
+    if kind == "rayleigh":
+        return sp.sqrt(pi * p[0]) / 2, p[0] * (1 - pi / 4)
+    if kind == "rice":
+        m, v = p
+        x = m ** 2 / (2 * v)
+        mean = sp.sqrt(pi * v) / 2 * sp.exp(-x) * ((1 + 2 * x) * sp.besseli(0, x) + 2 * x * sp.besseli(1, x))
+        return mean, m ** 2 + v - mean ** 2
+    if kind == "lognormal":
+        return sp.exp(p[0] + p[1] / 2), (sp.exp(p[1]) - 1) * sp.exp(2 * p[0] + p[1])
+    a, b = p
+    return (a + b) / 2, (b - a) ** 2 / 12
+
+
+def _symbols(l):
+    return set().union(*(_symbols(x) if isinstance(x, tuple) else x.free_symbols for x in l[1:]))
+
+
+def cdf(l, x="x"):
+    """F(x) en LaTeX, ou None sans forme courante."""
+    kind, *p = l
+    s = sp.Symbol(x, positive=True)
+    if kind == "normal":
+        return rf"\Phi\left({tex((s - p[0]) / sp.sqrt(p[1]))}\right)"
+    if kind == "gamma":
+        if p[0] == 1:
+            return "1-" + tex(sp.exp(-s / p[1]))
+        return rf"\frac{{\gamma\left({tex(p[0])},\, {tex(s / p[1])}\right)}}{{\Gamma\left({tex(p[0])}\right)}}"
+    if kind == "rayleigh":
+        return "1-" + tex(sp.exp(-s ** 2 / p[0]))
+    if kind == "ncx2":
+        k, e, v = p
+        return rf"1-Q_{{{tex(k)}}}\left({tex(sp.sqrt(2 * e / v))},\, {tex(sp.sqrt(2 * s / v))}\right)"
+    if kind == "rice":
+        m, v = p
+        return rf"1-Q_1\left({tex(sp.sqrt(2 / v) * m)},\, {tex(sp.sqrt(2 / v) * s)}\right)"
+    if kind == "uniform":
+        return tex((s - p[0]) / (p[1] - p[0]))
+    return None
+
+
+def lines(l):
+    kind, *p = l
+    x = sp.Symbol("x", positive=True)
+    if kind == "const":
+        return [f"X = {tex(p[0])}"]
+    if kind == "normal":
+        mu, v = p
+        d = sp.Symbol("x", real=True) - mu
+        return [rf"X \sim \mathcal{{N}}\left({tex(mu)},\, {tex(v)}\right)",
+                rf"f(x) = \frac{{1}}{{{tex(sp.sqrt(2 * sp.pi * v))}}} e^{{-\frac{{\left({tex(d)}\right)^{{2}}}}{{{tex(2 * v)}}}}}"]
+    if kind == "cn":
+        mu, v = p
+        z = "|z|^{2}" if mu == 0 else rf"|z-\left({tex(mu)}\right)|^{{2}}"
+        return [rf"Z \sim \mathcal{{CN}}\left({tex(mu)},\, {tex(v)}\right)",
+                rf"f(z) = \frac{{1}}{{{tex(sp.pi * v)}}} e^{{-\frac{{{z}}}{{{tex(v)}}}}}"]
+    if kind == "circle":
+        return [rf"Z = {tex(p[0])} \, e^{{i \theta}}"]
+    if kind == "noisy":
+        return [rf"Z = {tex(p[0])} \, e^{{i \theta}} + W,\; W \sim \mathcal{{CN}}\left(0,\, {tex(p[1])}\right)"]
+    if kind == "gamma":
+        k, t = p
+        if k == 1:
+            return [rf"X \sim \text{{Exp}}(\text{{moyenne }} {tex(t)})",
+                    rf"f(x) = \frac{{1}}{{{tex(t)}}} {tex(sp.exp(-x / t))},\; x \ge 0"]
+        return [rf"X \sim \text{{Gamma}}\left({tex(k)},\, {tex(t)}\right)",
+                rf"f(x) = \frac{{x^{{{tex(k - 1)}}} {tex(sp.exp(-x / t))}}}"
+                rf"{{\Gamma\left({tex(k)}\right) {tex(t ** k)}}},\; x \ge 0"]
+    if kind == "ncx2":
+        k, e, v = p
+        order = tex(k - 1)
+        front = "" if k == 1 else rf"\left(\frac{{x}}{{{tex(e)}}}\right)^{{{tex((k - 1) / 2)}}} "
+        return [rf"X \sim \frac{{{tex(v)}}}{{2}} \chi'^{{2}}_{{{tex(2 * k)}}}\left({tex(2 * e / v)}\right)",
+                rf"f(x) = \frac{{1}}{{{tex(v)}}} {front}e^{{-\frac{{x+{tex(e)}}}{{{tex(v)}}}}} "
+                rf"I_{{{order}}}\left({tex(2 * sp.sqrt(e * x) / v)}\right),\; x \ge 0"]
+    if kind == "rayleigh":
+        return [rf"X \sim \text{{Rayleigh}},\; E[X^{{2}}] = {tex(p[0])}",
+                rf"f(x) = {tex(2 * x / p[0])} {tex(sp.exp(-x ** 2 / p[0]))},\; x \ge 0"]
+    if kind == "rice":
+        m, v = p
+        return [r"X \sim \text{Rice}",
+                rf"f(x) = {tex(2 * x / v)} e^{{-\frac{{x^{{2}}+{tex(m ** 2)}}}{{{tex(v)}}}}} "
+                rf"I_0\left({tex(2 * m * x / v)}\right),\; x \ge 0"]
+    if kind == "lognormal":
+        return [rf"\ln X \sim \mathcal{{N}}\left({tex(p[0])},\, {tex(p[1])}\right)"]
+    if kind == "uniform":
+        return [rf"X \sim \mathcal{{U}}\left({tex(p[0])},\, {tex(p[1])}\right)",
+                rf"f(x) = \frac{{1}}{{{tex(p[1] - p[0])}}}"]
+    if kind == "order":
+        inner, n, k = p
+        if k == 1:
+            first = rf"F(x) = F_X(x)^{{{tex(n)}}}"
+        elif sp.simplify(n - k) == 0:
+            first = rf"F(x) = 1-\left(1-F_X(x)\right)^{{{tex(n)}}}"
+        else:
+            first = (rf"F(x) = \sum_{{j=0}}^{{{tex(k - 1)}}} \binom{{{tex(n)}}}{{j}} "
+                     rf"\left(1-F_X(x)\right)^{{j}} F_X(x)^{{{tex(n)}-j}}")
+        c = cdf(inner)
+        return [first] + ([f"F_X(x) = {c}"] if c else [])
+    return _detection(*p)
+
+
+def _detection(h0, h1, pfa):
+    a = tex(pfa)
+    s, S = r"s = F_0^{-1}\left(1-" + a + r"\right)", None
+    if h0[0] == "gamma" and h0[1] == 1:
+        S = -h0[2] * sp.log(pfa)
+        s = "s = " + tex(S)
+    elif h0[0] == "rayleigh":
+        S = sp.sqrt(-h0[1] * sp.log(pfa))
+        s = "s = " + tex(S)
+    elif h0[0] == "normal":
+        mu = "" if h0[1] == 0 else tex(h0[1]) + " + "
+        s = rf"s = {mu}{tex(sp.sqrt(h0[2]))} \, \Phi^{{-1}}\left(1-{a}\right)"
+    if S is not None and h1[0] == "gamma" and h1[1] == 1:
+        pd = rf"P_D = e^{{-\frac{{s}}{{{tex(h1[2])}}}}} = {a}^{{{tex(h0[2] / h1[2])}}}" if h0[0] == "gamma" \
+            else rf"P_D = e^{{-\frac{{s}}{{{tex(h1[2])}}}}}"
+        return [pd, s]
+    c = cdf(h1, "s")
+    if not c:
+        inner = [t.replace("F_X", "G").replace("F(x)", "F_1(x)") for t in lines(h1)] if h1[0] == "order" else []
+        return [r"P_D = 1-F_1(s)", s] + inner + ([f"F_0(x) = {cdf(h0)}"] if s.startswith("s = F_0") and cdf(h0) else [])
+    return ["P_D = " + (c[2:] if c.startswith("1-") else "1-" + c), s] + \
+        ([f"F_0(x) = {cdf(h0)}"] if s.startswith("s = F_0") and cdf(h0) else [])
+
+
+def expectation(l, value):
+    kind, *p = l
+    if kind == "detect":
+        return ""
+    if kind == "order":
+        inner, n, k = p
+        if inner[0] == "gamma" and inner[1] == 1:
+            body = rf"{tex(inner[2])} \sum_{{j={tex(k)}}}^{{{tex(n)}}} \frac{{1}}{{j}}"
+        elif inner[0] == "uniform":
+            a, b = inner[1:]
+            body = tex(a + (b - a) * (n - k + 1) / (n + 1))
+        else:
+            return ""
+    elif kind == "rice":
+        m, v = p
+        body = rf"\frac{{{tex(sp.sqrt(sp.pi * v))}}}{{2}} L_{{1/2}}\left({tex(-m ** 2 / v)}\right)"
+    else:
+        body = tex(moments(l)[0])
+    var = "Z" if kind in ("cn", "circle", "noisy") else "X"
+    return rf"E[{var}] = {body} \approx {num(value)}"
+
+
+def describe_literal(node, solver):
+    """{"lines", "expectation"} si une variable intervient et que la loi est connue."""
+    if not values_of(node):
+        return None
+    law = solver.law(node)
+    if not law or not _symbols(law):
+        return None
+    return {"lines": lines(law), "expectation": expectation(law, solver.solver.law(node).mean)}

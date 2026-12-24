@@ -10,13 +10,14 @@
   <span id="status" role="status"></span>
   <span class="grow"></span>
   <span id="web" hidden><label class="file">Ouvrir<input type="file" id="open-file" accept=".json"></label><button id="save-file">Télécharger</button></span>
+  <button id="example" title="Remplace le projet affiché ; « Annuler » le rend">Exemple : détection</button>
   <button id="undo" title="Ctrl+Z">Annuler</button>
   <button id="redo" title="Ctrl+Maj+Z">Rétablir</button>
   <button id="fit">Tout voir</button>
   <button id="python">Code Python</button>
 </header>
 <main>
-  <nav id="palette" aria-label="Blocs"></nav>
+  <nav id="palette" aria-label="Variables et blocs"><section id="variables"></section></nav>
   <div id="canvas" tabindex="-1">
     <svg id="wires"><g id="wire-layer"></g></svg>
     <div id="nodes"></div>

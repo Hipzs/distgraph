@@ -106,6 +106,10 @@ def test_displayed_density_matches_the_law(rv):
         m, v = rv.law().family[1]
         line = line.replace(r"\sigma^2", "s").replace(r"|\mu|", "m")
         env |= {"m": m, "s": v}
+    elif rv.law().family and rv.law().family[0] == "ncx2":
+        _, energy, v = rv.law().family[1]
+        line = line.replace(r"\sigma^2", "s").replace("I_{0}", "I_0")
+        env |= {"E": energy, "s": v}
     h = 1e-4 * rv.std()
     slope = float(rv.cdf(x + h) - rv.cdf(x - h)) / (2 * h)
     assert latex_value(line, env) == pytest.approx(slope, rel=2e-3)
