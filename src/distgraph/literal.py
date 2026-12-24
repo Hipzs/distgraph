@@ -12,7 +12,7 @@ import re
 import sympy as sp
 
 from .engine import NotExact
-from .formulas import num
+from .formulas import independent, num
 from .variables import to_sympy
 
 HALF = sp.Rational(1, 2)
@@ -62,7 +62,7 @@ class LiteralSolver:
             abs(math.sqrt(max(var.real, 0)) - std) < 1e-6 * scale
 
     def _law(self, node):
-        if node.dim or any(i.dim for i in node.inputs):
+        if node.dim:
             return None
         op = node.op
         if op == "source":
@@ -71,7 +71,17 @@ class LiteralSolver:
             laws = [self.law(i) for i in node.inputs]
             return ("detect", *laws, to_sympy(node.literal[1][0])) if all(laws) else None
         if op == "repeat":
-            return self._repeat(self.law(node.inputs[0]), node)
+            return self._repeat(self.law(node.inputs[0]), node.params["agg"], *map(to_sympy, node.literal[1]))
+        if op == "reduce":
+            x = node.inputs[0]
+            return self._repeat(self.law(x[0]), node.params["agg"], to_sympy(size_of(x)), to_sympy(node.literal[1][0])) \
+                if self.solver.iid(x) else None
+        if op == "component":
+            source = node.inputs[0]
+            if source.op == "repeat":
+                return self._repeat(self.law(source.inputs[0][node.params["i"]]), source.params["agg"],
+                                    *map(to_sympy, source.literal[1]))
+            return source.literal and (source.literal[0], *map(to_sympy, source.literal[1]))
         linear = self._linear(node)
         if linear:
             return linear
@@ -96,7 +106,7 @@ class LiteralSolver:
     def _linear(self, node):
         """Combinaison linéaire de gaussiennes, tirages partagés compris."""
         def form(n):
-            if n.op in ("source", "repeat"):
+            if n.op in ("source", "repeat", "component", "reduce"):
                 l = self.law(n)
                 if l and l[0] == "const":
                     return {}, l[1]
@@ -205,10 +215,9 @@ class LiteralSolver:
                 return l
         return None
 
-    def _repeat(self, l, node):
+    def _repeat(self, l, agg, n, k):
         if not l:
             return None
-        agg, (n, k) = node.params["agg"], map(to_sympy, node.literal[1])
         kind, *p = l
         if agg in ("kth_largest", "kth_smallest"):
             if kind in ("order", "const", "detect"):
@@ -224,6 +233,17 @@ class LiteralSolver:
         return out
 
 
+def size_of(x):
+    """Nombre de composantes : littéral si une source du vecteur l'est."""
+    todo, best = [x], x.dim
+    while todo:
+        n = todo.pop()
+        if n.dim and hasattr(n.size, "names"):
+            return n.size
+        todo.extend(n.inputs)
+    return best
+
+
 def values_of(node):
     """{symbole: valeur} de tout ce qui est en amont."""
     out, todo, seen = {}, [node], set()
@@ -233,7 +253,7 @@ def values_of(node):
             continue
         seen.add(n)
         todo.extend(n.inputs)
-        for a in (n.literal or ("", ()))[1]:
+        for a in (*(n.literal or ("", ()))[1], n.size):
             for name, v in getattr(a, "names", {}).items():
                 out[sp.Symbol(name, positive=True) if v > 0 else sp.Symbol(name, real=True)] = v
     return out
@@ -407,6 +427,15 @@ def describe_literal(node, solver):
     """{"lines", "expectation"} si une variable intervient et que la loi est connue."""
     if not values_of(node):
         return None
+    if node.dim:
+        if not solver.solver.iid(node):
+            return None
+        size = to_sympy(size_of(node))
+        out = describe_literal(node[0], solver)
+        if out is None and size.free_symbols and solver.law(node[0]):       # seul le nombre est littéral
+            law = solver.law(node[0])
+            out = {"lines": lines(law), "expectation": expectation(law, solver.solver.law(node[0]).mean)}
+        return out and out | {"lines": out["lines"] + [independent(tex(size))]}
     law = solver.law(node)
     if not law or not _symbols(law):
         return None

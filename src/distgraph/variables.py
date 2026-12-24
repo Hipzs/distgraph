@@ -54,7 +54,7 @@ class Literal:
         return 0 - self
 
     def __repr__(self):
-        return self.code[1:-1] if self.code.startswith("(") else self.code
+        return self.code        # parenthèses comprises : sert dans des expressions plus grandes
 
     __str__ = __repr__
 

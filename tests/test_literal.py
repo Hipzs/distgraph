@@ -106,6 +106,16 @@ def one(params, variables, type="normal"):
                   "nodes": [{"id": "a", "type": type, "name": "a", "params": params}], "edges": []})
 
 
+def test_expression_keeps_its_parentheses():
+    g = Graph({"variables": [{"name": "m", "value": 4}],
+               "nodes": [{"id": "x", "type": "constant", "name": "c", "params": {"value": "m-1"}},
+                         {"id": "y", "type": "affine", "name": "y", "params": {"a": "m+1", "b": "-m"}}],
+               "edges": [{"from": "x", "to": "y"}]})
+    scope = {}
+    exec(g.to_python(), scope)
+    assert g.variable("y").mean() == scope["y"].mean() == 3 * 5 - 4
+
+
 def test_expressions():
     assert one({"mu": "2*(m+1)^2", "sigma": "sqrt(m)"}, {"m": 4}).variable("a").mean() == 50
     assert one({"sides": "2*n"}, {"n": 3}, "die").variable("a").mean() == 3.5

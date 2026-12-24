@@ -37,6 +37,8 @@ class Graph:
                 raise ValueError(f"Bloc inconnu : {n.get('type')!r}")
             if n["id"] in self.nodes:
                 raise ValueError(f"Identifiant en double : {n['id']!r}")
+            if n["type"] == "vector" and "cov" in n.get("params", {}):
+                n["params"].setdefault("corr", "matrix")        # projets d'avant ce choix
             self.nodes[n["id"]] = n
         self.wires = {i: {} for i in self.nodes}
         for e in data.get("edges", []):
@@ -114,7 +116,7 @@ class Graph:
         raw = node.get("params", {})
         params = {p.name: p.read(raw.get(p.name, p.default), self.variables) for p in block.params}
         for p in block.params:
-            if p.kind == "matrix":
+            if p.kind == "matrix" and params["corr"] == "matrix":
                 params[p.name] = self._matrix_code(node_id, params[p.name], file)
         inputs = []
         for port, (label, _) in enumerate(block.inputs):
@@ -175,6 +177,7 @@ class Graph:
                 out[i] = {"error": str(law)}
             else:
                 out[i] = law.summary()
+                out[i]["iid"] = self.solver.iid(self._built[i])
                 out[i]["formula"] = describe(self._built[i], self.solver) if law.exact else []
                 out[i]["expectation"] = expectation(self._built[i], self.solver) if law.exact else ""
                 if literal and law.exact:

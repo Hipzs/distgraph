@@ -273,6 +273,7 @@ function renderNode(n) {
   for (const p of b.params) {
     if (p.name === "k" && (n.type === "repeat" || n.type === "reduce") && !/^(kth|sum_)/.test(n.params.agg)) continue;
     if (p.name === "m" && n.type === "modulus" && n.params.phase !== "psk") continue;
+    if (n.type === "vector" && (p.name === "cov" ? n.params.corr === "iid" : ["n", "var"].includes(p.name) && n.params.corr !== "iid")) continue;
     const v = n.params[p.name] ?? p.default;
     let input;
     if (p.kind === "matrix") {
@@ -284,7 +285,7 @@ function renderNode(n) {
     if (p.kind === "choice") {
       input = el("select", {}, ...p.choices.map(([k, l]) => el("option", { value: k }, l)));
       input.value = v;
-    } else input = el("input", { value: v, ...(p.kind === "text" ? {} : { title: "Un nombre, ou une expression avec tes variables : 2*sigma^2" }) });
+    } else input = el("input", { value: v, ...(p.kind === "text" ? {} : { title: (p.name === "dim" ? "Plus de 1 : un vecteur de tirages indépendants, tous de cette loi. " : "") + "Un nombre, ou une expression avec tes variables : 2*sigma^2" }) });
     input.dataset.key = n.id + ":" + p.name;
     const update = redraw => {
       n.params[p.name] = p.kind === "text" || p.kind === "choice" ? input.value : numeric(input.value);
@@ -311,7 +312,7 @@ function showResult(n) {
     el("div", { className: "mean" }, r.vector ? el("span", {}, r.dim + " composantes") : r.detection ? el("span", { title: "Probabilité de détection" }, "Pd ", el("b", {}, prob(r.detection.pd))) : el("span", {}, "espérance ", el("b", {}, mean(r))), el("span", {}, r.exact ? "exact" : "simulé")));
   const main = r.literal?.lines[0] ?? r.formula[0] ?? r.marginal?.[0];
   if (main) {
-    const f = el("span", {}, math(main, false), r.formula.length ? "" : " (par composante)"), line = el("div", { className: "formula", title: "Formule exacte ; détail dans le panneau de droite" }, f);
+    const f = el("span", {}, math(main, false), r.formula.length && !r.iid ? "" : " (par composante)"), line = el("div", { className: "formula", title: "Formule exacte ; détail dans le panneau de droite" }, f);
     box.append(line);
     const k = line.clientWidth / f.offsetWidth;
     if (k < 1) f.style.transform = `scale(${Math.max(k, .6)})`;
@@ -689,7 +690,7 @@ function inspect() {
     el("p", {}, "La loi jointe de toutes les composantes, elle, est simulée.")]
     : r?.formula?.length ? [el("h2", {}, "Formule exacte"), el("div", { className: "formulas" }, ...r.formula.map(f => math(f)))]
     : r && !r.error ? [el("p", {}, "Pas de formule exacte ici : résultat simulé.")] : [];
-  if (r?.expectation && !r.detection) formulas.push(el("h2", {}, r.marginal?.length ? "Espérance de chaque composante" : "Espérance"), el("div", { className: "formulas" }, math(r.expectation)));
+  if (r?.expectation && !r.detection) formulas.push(el("h2", {}, r.marginal?.length || r.iid ? "Espérance de chaque composante" : "Espérance"), el("div", { className: "formulas" }, math(r.expectation)));
   if (r?.literal) {
     formulas[0].textContent = "Avec les valeurs actuelles";
     formulas.unshift(el("h2", {}, "Formule avec tes variables"),
@@ -788,7 +789,7 @@ function editMatrix(n) {
 
 function normalize(g) {
   const out = { nodes: g.nodes ?? [], edges: g.edges ?? [], variables: g.variables ?? [] };
-  out.nodes.forEach((n, i) => { n.params ??= {}; n.x ??= 40 + 290 * (i % 4); n.y ??= 40 + 300 * Math.floor(i / 4); });
+  out.nodes.forEach((n, i) => { n.params ??= {}; if (n.type === "vector" && n.params.cov) n.params.corr ??= "matrix"; n.x ??= 40 + 290 * (i % 4); n.y ??= 40 + 300 * Math.floor(i / 4); });
   out.edges.forEach(e => e.port ??= 0);
   return out;
 }

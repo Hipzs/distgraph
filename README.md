@@ -78,6 +78,16 @@ v = constant_modulus(1, dim=64)          # 64 composantes de phases indépendant
 Dans l'interface : bloc « Source », loi « Module constant ». Multiplié par une gaussienne complexe centrée
 indépendante, le résultat est exact : c'est encore une gaussienne complexe.
 
+## Vecteurs de composantes indépendantes
+
+```python
+x = exponential(2).vector(64)            # 64 tirages indépendants, sans matrice
+x.reduce("kth_largest", 4)               # 4e plus grand : exact
+```
+
+Dans l'interface : paramètre « Composantes » du bloc « Source », pour toute loi. Les opérations composante
+par composante entre de tels vecteurs, comme signal + bruit, gardent des résumés exacts.
+
 ## Vecteurs corrélés
 
 ```python

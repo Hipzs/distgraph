@@ -63,7 +63,7 @@ def test_imported_matrix(server):
 
 
 def test_correlated_vector_keeps_component_formula():
-    g = Graph({"nodes": [{"id": "v", "type": "vector", "name": "v"},
+    g = Graph({"nodes": [{"id": "v", "type": "vector", "name": "v", "params": {"corr": "matrix"}},
                          {"id": "p", "type": "apply", "name": "p", "params": {"f": "abs2"}}],
                "edges": [{"from": "v", "to": "p"}]})
     p = g.summaries(n_samples=5000)["p"]

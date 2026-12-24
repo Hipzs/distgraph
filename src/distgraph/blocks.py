@@ -105,14 +105,23 @@ def parse_mean(text):
 
 
 def _vector_code(i, p):
+    if p["corr"] == "iid":
+        mean = parse_mean(p["mean"])
+        if isinstance(mean, list):
+            raise ValueError("Composantes de même loi : écris une seule moyenne, ou choisis la covariance « matrice ».")
+        return (f"complex_normal({mean!r}, {p['var']!r})" if p["kind"] == "complex"
+                else f"normal({mean!r}, {p['var']!r} ** 0.5)") + f".vector({p['n']!r})"
     name = "complex_normal_vector" if p["kind"] == "complex" else "normal_vector"
     return f"{name}({parse_mean(p['mean'])!r}, {p['cov']})"
 
 
 def _modulus_code(i, p):
     phases = f", phases={p['m']}" if p["phase"] == "psk" else ""
-    dim = f", dim={p['dim']}" if p["dim"] > 1 else ""
-    return f"constant_modulus({p['radius']!r}{phases}{dim})"
+    return f"constant_modulus({p['radius']!r}{phases})"
+
+
+def _vec(n):
+    return "" if n == 1 and not isinstance(n, Literal) else f".vector({n!r})"
 
 
 def _reduce_code(i, p):
@@ -173,7 +182,7 @@ BLOCKS = {b.type: b for b in [
           [Param("radius", "Module A", 1, min=POS),
            Param("phase", "Phase", "uniform", "choice",
                  choices=[("uniform", "uniforme"), ("psk", "M phases")]),
-           Param("m", "M", 4, "int", 2, 1024), Param("dim", "Composantes", 1, "int", 1, 256)],
+           Param("m", "M", 4, "int", 2, 1024)],
           output="z", help="Amplitude fixe, phase aléatoire (uniforme, ou M phases : PSK)."),
     Block("uniform", "Uniforme", SOURCES, lambda i, p: f"uniform({p['a']!r}, {p['b']!r})",
           [Param("a", "Minimum", 0), Param("b", "Maximum", 1)], output="X",
@@ -181,7 +190,7 @@ BLOCKS = {b.type: b for b in [
     Block("exponential", "Exponentielle", SOURCES, lambda i, p: f"exponential({p['mean']!r})",
           [Param("mean", "Moyenne", 1, min=POS)], output="X",
           help="Temps d'attente sans mémoire."),
-    Block("lognormal", "Log-normale", SOURCES, lambda i, p: f"normal({p['mu']!r}, {p['sigma']!r}).apply('exp')",
+    Block("lognormal", "Log-normale", SOURCES, lambda i, p: f"normal({p['mu']!r}, {p['sigma']!r}){_vec(p['dim'])}.apply('exp')",
           [Param("mu", "μ du log", 0), Param("sigma", "σ du log", 0.5, min=POS, max=5)],
           output="X", help="Exponentielle d'une gaussienne."),
     Block("gamma", "Gamma", SOURCES, lambda i, p: f"gamma({p['shape']!r}, {p['scale']!r})",
@@ -193,9 +202,12 @@ BLOCKS = {b.type: b for b in [
 
     Block("vector", "Vecteur gaussien", VECTORS, _vector_code,
           [Param("kind", "Type", "complex", "choice", choices=[("real", "réel"), ("complex", "complexe")]),
-           Param("cov", "Covariance", {"rows": [["1", "0.5"], ["0.5", "1"]]}, "matrix"),
+           Param("corr", "Covariance", "iid", "choice",
+                 choices=[("iid", "aucune"), ("matrix", "matrice")]),
+           Param("n", "Composantes", 8, "int", 1, 256), Param("var", "Variance", 1, min=POS),
+           Param("cov", "Matrice", {"rows": [["1", "0.5"], ["0.5", "1"]]}, "matrix"),
            Param("mean", "Moyenne : un nombre, ou un par composante", "0", "text")],
-          output="x", help="Composantes corrélées, transportées sur un seul fil."),
+          output="x", help="Plusieurs gaussiennes sur un seul fil : indépendantes, ou corrélées par une matrice."),
     Block("component", "Composante i", VECTORS, lambda i, p: f"{i[0]}[{p['i'] - 1}]",
           [Param("i", "i", 1, "int", 1)], inputs=[("x", VEC)], output="x_i",
           help="Extrait une valeur du vecteur (la première porte le numéro 1)."),
@@ -259,6 +271,19 @@ LAWS = {
     "Discrètes": ["die", "bernoulli", "binomial", "poisson", "table", "constant"],
     "Vecteurs": ["vector"],
 }
+
+
+def _with_dim(block):
+    """Toute source simple peut aussi donner un vecteur de tirages indépendants."""
+    one = block.code
+    if block.type != "lognormal":       # la sienne se place avant l'exponentielle
+        block.code = lambda i, p: one(i, p) + _vec(p["dim"])
+    block.params.append(Param("dim", "Composantes", 1, "int", 1, 256))
+
+
+for _b in BLOCKS.values():
+    if not _b.inputs and _b.type not in ("constant", "vector"):
+        _with_dim(_b)
 
 
 def catalog():

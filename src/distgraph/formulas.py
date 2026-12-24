@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from .laws import Circle, CircleVector, ComplexNormal, Continuous, Discrete, NoisyCircle, VectorNormal
+from .laws import Circle, ComplexNormal, Continuous, Discrete, NoisyCircle, VectorNormal
 
 
 def num(x):
@@ -46,16 +46,14 @@ def _family(law):
         if law.is_point:
             return [f"X = {num(law.values[0])}"]
         return _discrete_family(law)
-    if isinstance(law, (Circle, CircleVector)):
-        vector = isinstance(law, CircleVector)
-        c, k = (law.component, "_k") if vector else (law, "")
+    if isinstance(law, Circle):
+        c = law
         front = "" if c.radius == 1 else num(c.radius) + r" \, "
         angle = r"\mathcal{U}\left(-\pi,\, \pi\right)" if not c.phases else None
-        lines = [rf"{'z' if vector else 'Z'}{k} = {front}e^{{i\theta{k}}}",
-                 rf"\theta{k} \sim {angle}" if angle else
-                 rf"P\left(\theta{k} = \frac{{2\pi m}}{{{c.phases}}}\right) = \frac{{1}}{{{c.phases}}},\; "
-                 rf"m = 0,\, \ldots,\, {c.phases - 1}"]
-        return lines + ([rf"\theta_1,\, \ldots,\, \theta_{{{law.dim}}} \; \text{{indépendants}}"] if vector else [])
+        return [rf"Z = {front}e^{{i\theta}}",
+                rf"\theta \sim {angle}" if angle else
+                rf"P\left(\theta = \frac{{2\pi m}}{{{c.phases}}}\right) = \frac{{1}}{{{c.phases}}},\; "
+                rf"m = 0,\, \ldots,\, {c.phases - 1}"]
     if isinstance(law, VectorNormal):
         n = law.dim
         if law.is_complex:
@@ -222,10 +220,12 @@ def describe(node, solver):
         return [rf"P_D = 1-F_1(s) \approx {num(law.mean)}",
                 rf"s = F_0^{{-1}}\left(1-{pfa}\right) \approx {num(h0.quantile(1 - node.params['pfa']))}"] \
             + _where(h0, "0") + _where(h1, "1")
+    if solver.iid(node):        # la loi d'une composante suffit
+        return describe(node[0], solver) + [independent(node.dim)]
     known = _family(law)
     if known:
         return known
-    if node.op == "source":
+    if node.op == "source" or node.op == "component" and node.inputs[0].op == "source":
         return _table(law) or [r"P(X=x_i) = p_i"]
     if node.op == "component":
         source = node.inputs[0]
@@ -244,6 +244,10 @@ def describe(node, solver):
         return [r"P(Y=y) = \sum_s P(S=s) \, P(Y=y \mid S=s)", r"S = \text{tirage partagé entre les entrées}"]
     laws = [solver.law(i) for i in node.inputs]
     return _operation(node, laws, law)
+
+
+def independent(n):
+    return rf"{n} \; \text{{composantes indépendantes, chacune de cette loi}}"
 
 
 def describe_component(x, solver):
@@ -275,6 +279,8 @@ def _identity(law):
 
 
 def _same_components(x, solver):
+    if solver.iid(x):
+        return True
     while x.op == "apply":
         x = x.inputs[0]
     mean, cov, _ = solver._moments(x)
@@ -342,8 +348,6 @@ def _closed_mean(law):
     """(variable, formule littérale, expression chiffrée) d'une loi connue, sinon None."""
     if isinstance(law, (VectorNormal,)):
         return (r"\mathbf{z}" if law.is_complex else r"\mathbf{x}"), r"\mathbf{\mu}", ""
-    if isinstance(law, CircleVector):
-        return r"\mathbf{z}", "0", ""
     if isinstance(law, (Circle, NoisyCircle)):
         return "Z", "0", ""
     if isinstance(law, ComplexNormal):
@@ -412,6 +416,8 @@ def expectation(node, solver):
     law = solver.law(node)
     if node.op == "detect":
         return "E[Y] = P_D" + _equals(law.mean)
+    if solver.iid(node):
+        return expectation(node[0], solver)
     closed = _closed_mean(law)
     if closed:
         var, formula, numbers = closed

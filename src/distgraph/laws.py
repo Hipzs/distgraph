@@ -438,20 +438,25 @@ class NoisyCircle(ComplexLaw):
         return self.draw(np.random.default_rng(0), n)
 
 
-class CircleVector(VectorLaw):
+class IidVector(VectorLaw):
     """Composantes indépendantes, toutes de loi `component`."""
-
-    is_complex = True
 
     def __init__(self, component, dim):
         self.component, self.dim = component, dim
-        self.mean, self.std = np.zeros(dim, complex), np.full(dim, component.radius)
+        self.is_complex = getattr(component, "is_complex", False)
+        self.mean, self.std = np.full(dim, component.mean), np.full(dim, component.std)
 
     def corr(self):
         return np.eye(self.dim).tolist()
 
     def bands(self):
-        return np.full((3, self.dim), self.component.radius)
-
-    def draw(self, rng, n):
-        return self.component.draw(rng, (n, self.dim))
+        c = self.component
+        if isinstance(c, Circle):
+            q = [c.radius] * 3
+        elif isinstance(c, NoisyCircle):        # module d'une gaussienne décentrée
+            q = VectorNormal(np.array([c.circle.radius + 0j]), np.array([[c.var]]), True).bands()[:, 0]
+        elif isinstance(c, ComplexNormal):
+            q = VectorNormal(np.array([c.mean]), np.array([[c.var]]), True).bands()[:, 0]
+        else:
+            q = c.quantile(np.array([0.05, 0.5, 0.95]))
+        return np.repeat(np.asarray(q, float)[:, None], self.dim, axis=1)

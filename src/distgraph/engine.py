@@ -18,7 +18,7 @@ from scipy import stats
 from scipy.special import bdtr
 
 from .formulas import describe, expectation
-from .laws import (Circle, CircleVector, ComplexLaw, ComplexNormal, ComplexSamples, Continuous, Discrete, Law, NoisyCircle, Samples, VectorNormal,
+from .laws import (Circle, ComplexLaw, ComplexNormal, ComplexSamples, Continuous, Discrete, IidVector, Law, NoisyCircle, Samples, VectorNormal,
                    VectorSamples)
 from .matrices import check_covariance
 
@@ -35,8 +35,8 @@ class NotExact(Exception):
     """Pas de calcul exact disponible : passer à la simulation."""
 
 
-def _tag(rv, literal):
-    rv.literal = literal
+def _tag(rv, literal, size=None):
+    rv.literal, rv.size = literal, size
     return rv
 
 
@@ -51,11 +51,12 @@ class RV:
     un vecteur est le même tirage pour toutes les composantes.
     """
 
-    __slots__ = ("op", "inputs", "params", "is_complex", "dim", "literal", "_law")
+    __slots__ = ("op", "inputs", "params", "is_complex", "dim", "literal", "size", "_law")
     __array_ufunc__ = None      # laisse numpy céder la main à nos opérateurs
 
     def __init__(self, op, inputs=(), **params):
         self.op, self.params, self._law = op, params, None
+        self.size = None        # nombre de composantes d'origine, pour les formules littérales
         self.literal = None     # (nom, arguments d'origine), pour les formules littérales
         self.inputs = tuple(as_rv(i) for i in inputs)
         self.is_complex = _complexity(op, self.inputs, params)
@@ -100,7 +101,7 @@ class RV:
 
         def clone(n):
             if id(n) not in memo:
-                memo[id(n)] = _tag(RV(n.op, [clone(i) for i in n.inputs], **n.params), n.literal)
+                memo[id(n)] = _tag(RV(n.op, [clone(i) for i in n.inputs], **n.params), n.literal, n.size)
             return memo[id(n)]
         return clone(self)
 
@@ -115,6 +116,22 @@ class RV:
         return _tag(RV("repeat", (self,), n=n, agg=agg, k=k), names)
 
     # --- vecteurs --------------------------------------------------------
+    def vector(self, n):
+        """Vecteur de n composantes indépendantes, toutes de cette loi : exponential(2).vector(64)."""
+        if self.op != "source" or self.dim:
+            raise ValueError("vector(n) s'applique à une loi de départ, comme normal() ou exponential().")
+        size, n = n, int(n)
+        if n < 1:
+            raise ValueError("Il faut au moins 1 composante.")
+        law, one = self.params["law"], self.params["draw"]
+        if isinstance(law, ComplexNormal):      # reste gaussien : combinaisons linéaires exactes
+            law = VectorNormal(np.full(n, law.mean), law.var * np.eye(n), True)
+        elif getattr(law, "normal", None):
+            law = VectorNormal(np.full(n, law.normal[0]), law.normal[1] ** 2 * np.eye(n), False)
+        else:
+            law = IidVector(law, n)
+        return _tag(RV("source", law=law, draw=lambda rng, m: one(rng, (m, n))), self.literal, size)
+
     def __len__(self):
         if self.dim is None:
             raise TypeError("Cette variable est un nombre, pas un vecteur.")
@@ -132,8 +149,9 @@ class RV:
         """Résume les composantes du vecteur ; mêmes agrégats que repeat."""
         if self.dim is None:
             raise ValueError("Il faut un vecteur en entrée.")
+        names = "reduce", (1 if agg in ("max", "min") else k,)
         agg, k = _aggregate_args(agg, k, self.dim)
-        return RV("reduce", (self,), agg=agg, k=k)
+        return _tag(RV("reduce", (self,), agg=agg, k=k), names)
 
     # --- résultats -------------------------------------------------------
     def law(self) -> Law:
@@ -320,11 +338,8 @@ def constant_modulus(radius=1, phases=None, dim=None):
     if phases is not None and (phases != int(phases) or phases < 2):
         raise ValueError("Il faut au moins 2 phases.")
     law = Circle(radius, phases and int(phases))
-    if dim is not None:
-        if dim < 1:
-            raise ValueError("Il faut au moins 1 composante.")
-        law = CircleVector(law, int(dim))
-    return _tag(RV("source", law=law, draw=law.draw), ("circle", (radius,)))
+    z = _tag(RV("source", law=law, draw=law.draw), ("circle", (radius,)))
+    return z if dim is None else z.vector(dim)
 
 
 def _vector(mean, cov, is_complex):
@@ -508,6 +523,8 @@ class ExactSolver:
         if node.op == "reduce":
             return self._reduce(node)
         if node.dim:
+            if self.iid(node):
+                return IidVector(self.law(node[0]), node.dim)
             raise NotExact
         shared = self._shared(node, env)
         if shared is None:
@@ -519,6 +536,33 @@ class ExactSolver:
         if self.cases > MAX_CASES:
             raise NotExact
         return _mix([self.law(node, env | {shared: float(v)}) for v in pivot.values], pivot.probs)
+
+    def iid(self, x):
+        """Les composantes de x sont-elles indépendantes et de même loi ?
+
+        Oui si x ne combine, composante par composante, que des vecteurs qui le sont :
+        un scalaire aléatoire commun ou un résumé du vecteur lierait les composantes.
+        """
+        if not x.dim:
+            return False
+        sources, seen = _reaches(x, ())
+        if any(n.op in ("component", "reduce", "detect") for n in seen):
+            return False
+        for s in sources:
+            if not s.dim:
+                return False
+            if s.op == "repeat":
+                if not self.iid(s.inputs[0]):
+                    return False
+                continue
+            law = s.params["law"]
+            if isinstance(law, VectorNormal):
+                var = law.cov[0, 0]
+                if (law.mean != law.mean[0]).any() or np.abs(law.cov - var * np.eye(law.dim)).max() > 1e-12 * abs(var):
+                    return False
+            elif not isinstance(law, IidVector):
+                return False
+        return bool(sources)
 
     def _linear(self, node):
         """Écrit node = somme des M·source + c, sur des sources gaussiennes.
@@ -622,6 +666,8 @@ class ExactSolver:
     def _reduce(self, node):
         """Composantes indépendantes : on revient aux formules scalaires."""
         chain, x = [], node.inputs[0]
+        if self.iid(x):
+            return _repeat(self.law(x[0]), x.dim, node.params["agg"], node.params["k"])
         while x.op == "apply":
             chain.insert(0, x.params["f"])
             x = x.inputs[0]
@@ -657,13 +703,15 @@ class ExactSolver:
         if not dup:
             return None
         best, size = None, 0
-        for n in {n for _, seen in info for n in seen}:
+        for n in {n for _, seen in info for n in seen if not n.dim}:
             inner, _ = _reaches(n, env)
             if len(inner) <= size or not inner & dup:
                 continue
             outer, _ = _reaches(node, {**env, n: 0})
             if not inner & outer:
                 best, size = n, len(inner)
+        if best is None:        # tirage commun impossible à isoler, par exemple x[0] + x[1]
+            raise NotExact
         return best
 
 
@@ -973,6 +1021,8 @@ def _combine(node, laws):
 def _repeat(l, n, agg, k):
     if n == 1:
         return l
+    if isinstance(l, IidVector):
+        return IidVector(_repeat(l.component, n, agg, k), l.dim)
     if isinstance(l, VectorNormal):
         if agg not in ("sum", "mean"):
             raise NotExact
