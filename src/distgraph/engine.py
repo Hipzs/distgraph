@@ -248,6 +248,10 @@ def _complexity(op, inputs, params):
         return params["f"] == "square"
     if op == "apply" or op == "eq":
         return False
+    if op == "given":
+        if inputs[1].is_complex:
+            raise ValueError("La condition doit valoir 0 ou 1 : utilise « Comparer ».")
+        return first
     ordered = (op in ("kth", "gt", "ge", "detect") and any(i.is_complex for i in inputs)
                or op in ("repeat", "reduce") and first and params["agg"] not in ("sum", "mean"))
     if ordered or op == "where" and first:
@@ -427,6 +431,18 @@ def detect(h0, h1, pfa):
     return _tag(RV("detect", (h0, h1), pfa=float(pfa)), ("detect", (pfa,)))
 
 
+def given(x, cond):
+    """Loi de x sachant que cond est vrai : given(x, x > 2), given(cible, alarme).
+
+    Le résultat est un nouveau tirage, indépendant de x. Une égalité entre gaussiennes,
+    comme given(x, (x + y).eq(3)), est comprise comme « x + y vaut exactement 3 ».
+    """
+    x, cond = as_rv(x), as_rv(cond)
+    if x.dim or cond.dim:
+        raise ValueError("« Sachant que » porte sur des nombres : résume d'abord le vecteur, ou prends un élément.")
+    return RV("given", (x, cond))
+
+
 def prob(cond):
     """Probabilité d'un événement : prob(x >= 10)."""
     return cond.mean()
@@ -466,13 +482,35 @@ def _reaches(node, stop):
         if n in seen or n in stop:
             continue
         seen.add(n)
-        if n.op in ("source", "repeat"):
+        if n.op in ("source", "repeat", "given"):
             if not (n.op == "source" and isinstance(n.params["law"], Discrete)
                     and n.params["law"].is_point):
                 out.add(n)
         else:
             todo.extend(n.inputs)
     return out, seen
+
+
+NEVER = ("La condition n'arrive jamais, ou sa probabilité est nulle. Pour une valeur exacte d'une variable "
+         "continue, utilise un petit intervalle, par exemple X > 2,9 et X < 3,1.")
+# fonction : (plus petite valeur prise, réciproque, paire ?)
+INVERSE = {"abs": (0, lambda t: t, True), "square": (0, np.sqrt, True), "abs2": (0, np.sqrt, True),
+           "exp": (0, np.log, False), "log": (-np.inf, np.exp, False), "sqrt": (0, np.square, False)}
+
+
+def _intersect(a, b):
+    out = [(max(p, r), min(q, s)) for p, q in a for r, s in b]
+    return sorted((p, q) for p, q in out if p < q)
+
+
+def _union(parts):
+    out = []
+    for p, q in sorted(parts):
+        if out and p <= out[-1][1]:
+            out[-1] = out[-1][0], max(q, out[-1][1])
+        else:
+            out.append((p, q))
+    return out
 
 
 class ExactSolver:
@@ -507,6 +545,8 @@ class ExactSolver:
             return node.params["law"]
         if node.op == "repeat":
             return _repeat(self.law(node.inputs[0]), **node.params)
+        if node.op == "given":
+            return self._given(*node.inputs)
         if node.op == "detect":         # le seuil ne dépend que de la loi de h0
             h0, h1 = node.inputs
             seuil = self.law(h0).quantile(1 - node.params["pfa"])
@@ -564,6 +604,121 @@ class ExactSolver:
                 return False
         return bool(sources)
 
+    def _given(self, x, cond):
+        gaussian = self._given_equal(x, cond)
+        if gaussian is not None:
+            return gaussian
+        if cond.op == "eq" and any(isinstance(self.law(i), ComplexLaw) for i in cond.inputs):
+            raise ValueError(NEVER)
+        try:
+            p = self.law(cond)
+            p = float(p.probs[p.values != 0].sum()) if isinstance(p, Discrete) else 1.0
+        except NotExact:
+            p = None
+        if p is not None and p <= 0:
+            raise ValueError(NEVER)
+        law = self.law(x)
+        if not _reaches(x, ())[0] & _reaches(cond, ())[0]:
+            return law          # condition sans rapport avec x
+        if isinstance(law, Discrete):
+            out = float(law.values.max()) + 1       # valeur repère : « condition fausse »
+            both = self.law(where(cond, x, out))
+            keep = both.values < out - 0.5
+            return Discrete(both.values[keep], both.probs[keep] / both.probs[keep].sum())
+        if not isinstance(law, Continuous):
+            raise NotExact
+        region = self._region(cond, x)
+        if region is not None:
+            parts = [(float(law.cdf(a)), float(law.cdf(b)), a, b) for a, b in region]
+            total = sum(fb - fa for fa, fb, _, _ in parts)
+            if total < 1e-9:
+                raise ValueError(NEVER)
+            return Continuous(lambda t: sum(np.clip(law.F(np.asarray(t, float)), fa, fb) - fa for fa, fb, _, _ in parts) / total,
+                              max(law.lo, parts[0][2]), min(law.hi, parts[-1][3]), cost=_cost(law.cost * len(parts)))
+        if p is None or p < 1e-6:
+            raise NotExact
+        # x si la condition est vraie, sinon une copie indépendante de x : on retire ensuite la copie.
+        both = self.law(where(cond, x, x.fresh()))
+        if not isinstance(both, Continuous):
+            raise NotExact
+        return Continuous(lambda t: (both.F(t) - (1 - p) * law.F(t)) / p, law.lo, law.hi, cost=_cost(both.cost + law.cost))
+
+    def _given_equal(self, x, cond):
+        """x sachant a = b, tous gaussiens : conditionnement linéaire classique."""
+        if cond.op != "eq":
+            return None
+        fx, (fa, fb) = self._linear(x), map(self._linear, cond.inputs)
+        if not (fx and fa and fb):
+            return None
+        d = {s: m for s, m in fa[0].items()}
+        for s, m in fb[0].items():
+            d[s] = d[s] - m if s in d else -m
+        laws = {s: self.law(s) for s in {*fx[0], *d}}
+        if len({s.is_complex for s in laws}) != 1 or not d:
+            return None
+
+        def moment(s):
+            law = laws[s]
+            if isinstance(law, VectorNormal):
+                return law.mean, law.cov
+            if isinstance(law, ComplexNormal):
+                return np.array([law.mean]), np.array([[law.var]])
+            return np.array([law.normal[0]]), np.array([[law.normal[1] ** 2]])
+
+        def cov(f, g):
+            return complex(sum((f[s] @ moment(s)[1] @ g[s].conj().T).item() for s in f if s in g))
+
+        def mean(f, c):
+            return complex(np.ravel(c)[0]) + complex(sum((m @ moment(s)[0]).item() for s, m in f.items()))
+        vd, vx, link = cov(d, d).real, cov(fx[0], fx[0]).real, cov(fx[0], d)
+        if vd <= 1e-14 * max(vx, 1e-300):
+            return None
+        m = mean(*fx) - link / vd * mean(d, fa[1] - fb[1])
+        v = vx - abs(link) ** 2 / vd
+        is_complex = next(iter(laws)).is_complex
+        return _gaussian_law(m if is_complex else m.real, v if v > 1e-12 * vx else 0, is_complex)
+
+    def _region(self, cond, x):
+        """Valeurs de x qui rendent cond vraie : intervalles disjoints croissants, ou None."""
+        if cond.op in ("gt", "ge"):
+            for i, (f, c) in enumerate((cond.inputs, cond.inputs[::-1])):
+                c = self._point(c)
+                if c is not None:
+                    return self._pull(f, x, [(c, np.inf)] if i == 0 else [(-np.inf, c)])
+            return None
+        both = cond.op == "mul" or cond.op == "kth" and cond.params["k"] == len(cond.inputs)
+        if not both and not (cond.op == "add" or cond.op == "kth" and cond.params["k"] == 1):
+            return None
+        regions = [self._region(i, x) for i in cond.inputs]
+        if any(r is None for r in regions):
+            return None
+        return reduce(_intersect if both else lambda a, b: _union(a + b), regions)
+
+    def _point(self, node):
+        law = self.law(node)
+        return float(law.values[0]) if isinstance(law, Discrete) and law.is_point else None
+
+    def _pull(self, f, x, region):
+        """{x : f(x) dans region}, pour f obtenue de x par des opérations simples."""
+        if f is x:
+            return region
+        if f.op == "apply" and f.params["f"] in INVERSE:
+            lo, inverse, even = INVERSE[f.params["f"]]
+            with np.errstate(all="ignore"):
+                part = [(float(inverse(a)), float(inverse(b))) for a, b in _intersect(region, [(lo, np.inf)])]
+            return self._pull(f.inputs[0], x, _union(part + [(-b, -a) for a, b in part]) if even else part)
+        if f.op not in ("add", "sub", "mul", "div") or len(f.inputs) != 2:
+            return None
+        (a, b), (ca, cb) = f.inputs, map(self._point, f.inputs)
+        if (ca is None) == (cb is None):
+            return None
+        c, inner = (cb, a) if ca is None else (ca, b)
+        if f.op == "div" and ca is not None or f.op in ("mul", "div") and c == 0:
+            return None
+        g = {"add": lambda t: t - c, "mul": lambda t: t / c, "div": lambda t: t * c,
+             "sub": (lambda t: t + c) if ca is None else (lambda t: c - t)}[f.op]
+        return self._pull(inner, x, _union([tuple(sorted((g(lo), g(hi)))) for lo, hi in region]))
+
     def _linear(self, node):
         """Écrit node = somme des M·source + c, sur des sources gaussiennes.
 
@@ -576,7 +731,7 @@ class ExactSolver:
 
     def _linear_form(self, node):
         op = node.op
-        if op in ("source", "repeat"):
+        if op in ("source", "repeat", "given"):
             try:
                 law = self.law(node)
             except (NotExact, ValueError):
@@ -1096,6 +1251,9 @@ def _draw_cost(node, memo=None):
     memo[node] = True
     if node.op == "repeat":
         return node.params["n"] * _draw_cost(node.inputs[0])
+    if node.op == "given":
+        inner = {}
+        return 2 * sum(_draw_cost(i, inner) for i in node.inputs)
     return (node.dim or 1) + sum(_draw_cost(i, memo) for i in node.inputs)
 
 
@@ -1132,6 +1290,8 @@ class Sampler:
             return node.params["draw"](self.rng, self.n)
         if node.op == "repeat":
             return self._repeat(node)
+        if node.op == "given":
+            return self._given(node)
         xs = [self.sample(i) for i in node.inputs]
         if node.op == "component":
             return xs[0][:, node.params["i"]]
@@ -1164,6 +1324,20 @@ class Sampler:
             seuil = Samples(x0).quantile(1 - pfa)
         return (x1 > seuil).astype(float)
 
+    def _given(self, node):
+        """Rejet : on tire x et la condition ensemble, et on garde x quand elle est vraie."""
+        x, cond = node.inputs
+        cost, kept, found, drawn = _draw_cost(node), [], 0, 0
+        while found < self.n:
+            m = min(max(self.n, 100_000), max(10_000, 4_000_000 // cost))
+            s = Sampler(m, self.rng)
+            ok = s.sample(cond) != 0
+            kept.append(np.broadcast_to(s.sample(x), m)[ok])
+            found, drawn = found + len(kept[-1]), drawn + m
+            if found < self.n and drawn * cost > MAX_DRAWS // 4 or drawn >= 1_000_000 and not found:
+                raise ValueError(f"Condition trop rare pour une simulation : vraie {found} fois sur {drawn:.0e} tirages.")
+        return np.concatenate(kept)[:self.n]
+
     def _repeat(self, node):
         n, agg, k = (node.params[p] for p in ("n", "agg", "k"))
         size = (node.dim,) if node.dim else ()
@@ -1195,7 +1369,7 @@ def _stored(nodes):
         n = todo.pop()
         if n not in seen:
             seen.add(n)
-            if n.op != "repeat":
+            if n.op not in ("repeat", "given"):
                 todo.extend(n.inputs)
     return sum((n.dim or 1) * (1 + n.is_complex) for n in seen)
 

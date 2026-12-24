@@ -67,6 +67,8 @@ class LiteralSolver:
         op = node.op
         if op == "source":
             return node.literal and (node.literal[0], *map(to_sympy, node.literal[1]))
+        if op == "given":
+            return self._given(*node.inputs)
         if op == "detect":
             laws = [self.law(i) for i in node.inputs]
             return ("detect", *laws, to_sympy(node.literal[1][0])) if all(laws) else None
@@ -103,38 +105,39 @@ class LiteralSolver:
             out = out and l and (self._times if op in ("mul", "div") else self._plus)(out, l)
         return out
 
+    def _form(self, n):
+        if n.op in ("source", "repeat", "component", "reduce", "given"):
+            l = self.law(n)
+            if l and l[0] == "const":
+                return {}, l[1]
+            return ({n: sp.Integer(1)}, sp.Integer(0)) if l and l[0] in ("normal", "cn") else None
+        if n.op not in ("add", "sub", "mul", "div"):
+            return None
+        parts = [self._form(i) for i in n.inputs]
+        if any(p is None for p in parts):
+            return None
+        if n.op in ("add", "sub"):
+            out, c = dict(parts[0][0]), parts[0][1]
+            s = 1 if n.op == "add" else -1
+            for t, d in parts[1:]:
+                c += s * d
+                for k, v in t.items():
+                    out[k] = out.get(k, 0) + s * v
+            return out, c
+        varying, k = None, sp.Integer(1)
+        for i, (t, c) in enumerate(parts):
+            if t and (varying or n.op == "div" and i):
+                return None
+            if t:
+                varying = t, c
+            else:
+                k = k / c if n.op == "div" and i else k * c
+        t, c = varying or ({}, sp.Integer(1))
+        return {a: b * k for a, b in t.items()}, c * k
+
     def _linear(self, node):
         """Combinaison linéaire de gaussiennes, tirages partagés compris."""
-        def form(n):
-            if n.op in ("source", "repeat", "component", "reduce"):
-                l = self.law(n)
-                if l and l[0] == "const":
-                    return {}, l[1]
-                return ({n: sp.Integer(1)}, sp.Integer(0)) if l and l[0] in ("normal", "cn") else None
-            if n.op not in ("add", "sub", "mul", "div"):
-                return None
-            parts = [form(i) for i in n.inputs]
-            if any(p is None for p in parts):
-                return None
-            if n.op in ("add", "sub"):
-                out, c = dict(parts[0][0]), parts[0][1]
-                s = 1 if n.op == "add" else -1
-                for t, d in parts[1:]:
-                    c += s * d
-                    for k, v in t.items():
-                        out[k] = out.get(k, 0) + s * v
-                return out, c
-            varying, k = None, sp.Integer(1)
-            for i, (t, c) in enumerate(parts):
-                if t and (varying or n.op == "div" and i):
-                    return None
-                if t:
-                    varying = t, c
-                else:
-                    k = k / c if n.op == "div" and i else k * c
-            t, c = varying or ({}, sp.Integer(1))
-            return {a: b * k for a, b in t.items()}, c * k
-        f = form(node)
+        f = self._form(node)
         if not f:
             return None
         terms, c = f
@@ -146,6 +149,28 @@ class LiteralSolver:
         mean = c + sum(k * self.law(s)[1] for s, k in terms.items())
         var = sp.simplify(sum(k ** 2 * self.law(s)[2] for s, k in terms.items()))
         return ("const", mean) if var == 0 else (kinds.pop(), mean, var)
+
+    def _given(self, x, cond):
+        """x sachant a = b, gaussiens."""
+        if cond.op != "eq":
+            return None
+        fx, fa, fb = self._form(x), *map(self._form, cond.inputs)
+        if not (fx and fa and fb):
+            return None
+        (f, mean), d, gap = fx, dict(fa[0]), fa[1] - fb[1]
+        for s, k in fb[0].items():
+            d[s] = d.get(s, 0) - k
+        laws = {s: self.law(s) for s in {*f, *d}}
+        if len({l[0] for l in laws.values()}) != 1:
+            return None
+        mean += sum(k * laws[s][1] for s, k in f.items())
+        gap += sum(k * laws[s][1] for s, k in d.items())
+        vx, vd = (sum(k ** 2 * laws[s][2] for s, k in g.items()) for g in (f, d))
+        link = sum(k * d[s] * laws[s][2] for s, k in f.items() if s in d)
+        if sp.simplify(vd) == 0:
+            return None
+        kind = next(iter(laws.values()))[0]
+        return kind, sp.simplify(mean - link / vd * gap), sp.simplify(vx - link ** 2 / vd)
 
     @staticmethod
     def _scale(l, a):

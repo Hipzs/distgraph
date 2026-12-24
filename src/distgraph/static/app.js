@@ -292,6 +292,8 @@ function renderNode(n) {
     if (p.name === "k" && (n.type === "repeat" || n.type === "reduce") && !/^(kth|sum_)/.test(n.params.agg)) continue;
     if (p.name === "m" && n.type === "modulus" && n.params.phase !== "psk") continue;
     if (n.type === "vector" && (p.name === "cov" ? n.params.corr === "iid" : ["n", "var"].includes(p.name) && n.params.corr !== "iid")) continue;
+    const port = Object.keys(b.fallback).find(k => b.fallback[k] === p.name);
+    if (port && graph.edges.some(e => e.to === n.id && e.port === +port)) continue;       // le fil remplace la valeur
     const v = n.params[p.name] ?? p.default;
     let input;
     if (p.kind === "matrix") {
@@ -351,7 +353,7 @@ function showPorts(n) {
   b.inputs.forEach((inp, i) => {
     const src = graph.edges.filter(e => e.to === n.id && e.port === i).map(e => results[e.from]).filter(typeOf);
     const kinds = [...new Set(src.map(typeName))];
-    paint(box.querySelector(`[data-port="${i}"]`), src.find(s => s.complex) ?? src[0], true, kinds.length ? kinds.join(" + ") : inp.accepts + (b.variadic ? ", plusieurs fils" : ""));
+    paint(box.querySelector(`[data-port="${i}"]`), src.find(s => s.complex) ?? src[0], true, kinds.length ? kinds.join(" + ") : b.fallback[i] ? "ou une valeur" : inp.accepts + (b.variadic ? ", plusieurs fils" : ""));
   });
   paint(box.querySelector(".out"), r, true, typeOf(r) ? typeName(r) : "");
   box.classList.remove("t-real", "t-complex");
@@ -760,7 +762,7 @@ function inspect() {
   const io = (l, items) => items.length ? el("tr", {}, el("th", {}, l), el("td", {}, items.join(", "))) : "";
   const flows = b.inputs.map((inp, i) => {
     const src = graph.edges.filter(e => e.to === n.id && e.port === i).map(e => node(e.from).name + (typeOf(results[e.from]) ? ` (${typeName(results[e.from])})` : ""));
-    return inp.name + " ← " + (src.join(" + ") || "rien de branché");
+    return inp.name + " ← " + (src.join(" + ") || (b.fallback[i] ? String(n.params[b.fallback[i]] ?? 0) : "rien de branché"));
   });
   const twin = el("button", { title: "Ctrl+C puis Ctrl+V" }, "Dupliquer"), drop = el("button", { title: "Suppr" }, "Supprimer");
   twin.onclick = () => { copy(); paste(); if (small.matches) { sheet(""); zoomTo(selected); } };
@@ -772,6 +774,7 @@ function inspect() {
     : r?.formula?.length ? [el("h2", {}, "Formule exacte"), el("div", { className: "formulas" }, ...r.formula.map(f => math(f)))]
     : r && !r.error ? [el("p", {}, "Pas de formule exacte ici : résultat simulé.")] : [];
   if (r?.expectation && !r.detection) formulas.push(el("h2", {}, r.marginal?.length || r.iid ? "𝔼 de chaque élément" : "𝔼"), el("div", { className: "formulas" }, math(r.expectation)));
+  if (r?.given > 0) formulas.push(el("p", {}, `La condition est vraie dans ${pct(r.given)} des cas. La sortie est un nouveau tirage, indépendant de X.`));
   if (r?.literal) {
     formulas[0].textContent = "Avec les valeurs actuelles";
     formulas.unshift(el("h2", {}, "Formule avec tes variables"),

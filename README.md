@@ -118,6 +118,21 @@ L'espérance est donnée avec sa formule et sa valeur (`x.mean()`, `x.mean_formu
 seule la valeur est connue, avec son erreur type.
 Couleurs des ports et des fils, comme dans GNU Radio : complexe en bleu, réel en orange.
 
+## Probabilités conditionnelles
+
+```python
+from distgraph import given
+
+given(x, x > 2)                  # loi de x sachant x > 2
+given(cible, alarme).mean()      # P(cible | alarme)
+given(x, (x + y).eq(3))          # gaussiennes : x sachant x + y = 3
+```
+
+Bloc « Sachant que ». Le résultat est un **nouveau tirage**, indépendant de `x`. Pour « et », multiplie les
+conditions ; pour « ou », prends leur maximum. Exact si `x` est discrète, si la condition ne porte que sur `x`,
+ou pour une égalité entre gaussiennes ; sinon simulé, en ne gardant que les tirages où la condition est vraie.
+« Si / sinon » fait l'inverse : il construit Y à partir de sa loi sachant X.
+
 ## Variables littérales
 
 ```python

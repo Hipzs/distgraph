@@ -65,6 +65,7 @@ class Block:
     output: str = "Y"
     variadic: bool = False          # un seul port, qui accepte plusieurs fils
     help: str = ""
+    fallback: dict = field(default_factory=dict)    # port non branché -> paramètre qui le remplace
 
 
 POS = 1e-9
@@ -249,11 +250,15 @@ BLOCKS = {b.type: b for b in [
 
     Block("compare", "Comparer", LOGIC,
           lambda i, p: f"{i[0]}.eq({i[1]})" if p["op"] == "==" else f"{i[0]} {p['op']} {i[1]}",
-          [Param("op", "Test", ">", "choice", choices=CMP)], inputs=[("A", REAL), ("B", REAL)], output="0 ou 1",
-          help="Vaut 1 si le test est vrai, sinon 0. Sa moyenne est la probabilité."),
+          [Param("op", "Test", ">", "choice", choices=CMP), Param("value", "B =", 0)],
+          inputs=[("A", REAL), ("B", REAL)], output="0 ou 1", fallback={1: "value"},
+          help="Vaut 1 si le test est vrai, sinon 0. Sa moyenne est la probabilité. B : un fil, ou une valeur."),
     Block("where", "Si / sinon", LOGIC, _call("where"),
           inputs=[("si", "0 ou 1"), ("alors", ANY), ("sinon", ANY)],
           help="Prend « alors » quand « si » n'est pas nul, sinon « sinon »."),
+    Block("given", "Sachant que", LOGIC, _call("given"),
+          inputs=[("X", ANY), ("condition", "0 ou 1")], output="X | C",
+          help="Loi de X sachant que la condition est vraie. C'est un nouveau tirage."),
     Block("mixture", "Mélange", LOGIC, lambda i, p: f"mixture({p['p']!r}, {i[0]}, {i[1]})",
           [Param("p", "Probabilité de A", 0.5, min=0, max=1)], inputs=[("A", ANY), ("B", ANY)],
           help="A avec la probabilité donnée, sinon B."),
@@ -290,7 +295,7 @@ def catalog():
     law = {t: family for family, types in LAWS.items() for t in types}
     return [{
         "type": b.type, "label": b.label, "group": b.group, "help": b.help, "law": law.get(b.type),
-        "inputs": [{"name": n, "accepts": a} for n, a in b.inputs], "output": b.output, "variadic": b.variadic,
+        "inputs": [{"name": n, "accepts": a} for n, a in b.inputs], "output": b.output, "fallback": b.fallback, "variadic": b.variadic,
         "params": [{"name": p.name, "label": p.label, "default": p.default, "kind": p.kind,
                     "min": p.min, "max": p.max, "choices": p.choices} for p in b.params],
     } for b in BLOCKS.values()]

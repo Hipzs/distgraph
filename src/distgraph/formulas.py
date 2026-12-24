@@ -220,6 +220,8 @@ def describe(node, solver):
         return [rf"P_D = 1-F_1(s) \approx {num(law.mean)}",
                 rf"s = F_0^{{-1}}\left(1-{pfa}\right) \approx {num(h0.quantile(1 - node.params['pfa']))}"] \
             + _where(h0, "0") + _where(h1, "1")
+    if node.op == "given":
+        return _given(node, law, solver)
     if solver.iid(node):        # la loi d'une composante suffit
         return describe(node[0], solver) + [independent(node.dim)]
     known = _family(law)
@@ -244,6 +246,31 @@ def describe(node, solver):
         return [r"P(Y=y) = \sum_s P(S=s) \, P(Y=y \mid S=s)", r"S = \text{tirage partagé entre les entrées}"]
     laws = [solver.law(i) for i in node.inputs]
     return _operation(node, laws, law)
+
+
+def _given(node, law, solver):
+    cond = node.inputs[1]
+    known = _family(law)
+    if cond.op == "eq" and solver._given_equal(*node.inputs) is not None:
+        return known + [r"\text{loi de } X \text{ sachant l'égalité } C"]
+    if isinstance(law, Discrete):
+        first = r"P(X=x \mid C) = \frac{P(X=x,\; C)}{P(C)}"
+        known = known or _table(law)
+    else:
+        first = r"P(X \le x \mid C) = \frac{P(X \le x,\; C)}{P(C)}"
+    p = given_probability(node, solver)
+    return [first] + ([f"P(C) = {num(p)}"] if p is not None else []) + (known or [])
+
+
+def given_probability(node, solver):
+    """Probabilité de la condition, ou None si elle n'est pas connue exactement."""
+    try:
+        law = solver.law(node.inputs[1])
+    except Exception as e:
+        if type(e).__name__ != "NotExact":
+            raise
+        return None
+    return float(law.probs[law.values != 0].sum()) if isinstance(law, Discrete) else 1.0
 
 
 def independent(n):
@@ -418,6 +445,8 @@ def expectation(node, solver):
         return "E[Y] = P_D" + _equals(law.mean)
     if solver.iid(node):
         return expectation(node[0], solver)
+    if node.op == "given" and not np.isnan(law.mean):
+        return r"E[X \mid C]" + _equals(law.mean)
     closed = _closed_mean(law)
     if closed:
         var, formula, numbers = closed

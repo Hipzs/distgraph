@@ -14,13 +14,13 @@ from scipy import stats
 
 from . import engine
 from .blocks import BLOCKS
-from .formulas import describe, describe_component, expectation
+from .formulas import describe, describe_component, expectation, given_probability
 from .matrices import as_matrix
 from .variables import check_name, variable
 
 API = {n: getattr(engine, n) for n in (
     "complex_normal", "complex_normal_vector", "constant", "constant_modulus", "discrete", "exponential", "from_scipy", "gamma", "kth_largest", "kth_smallest", "maximum", "minimum",
-    "detect", "mixture", "normal", "normal_vector", "product", "total", "uniform", "where")}
+    "detect", "given", "mixture", "normal", "normal_vector", "product", "total", "uniform", "where")}
 MAX_DIM = 256          # au-delà, passer par Python
 INLINE_DIM = 8
 OTHER_NAMES = {"Graph", "complex", "matrix", "print", "range", "stats", "variable"}
@@ -121,11 +121,14 @@ class Graph:
         inputs = []
         for port, (label, _) in enumerate(block.inputs):
             srcs = self.wires[node_id].get(port, [])
+            if not srcs and port in block.fallback:
+                inputs.append(repr(params[block.fallback[port]]))
+                continue
             if not srcs:
                 raise ValueError("Branche au moins une entrée." if block.variadic
                                  else f"Branche l'entrée « {label} ».")
             inputs += srcs if block.variadic else srcs[:1]
-        return block.code([names[i] for i in inputs], params)
+        return block.code([names.get(i, i) for i in inputs], params)
 
     def variable(self, node_id):
         """La variable aléatoire d'un bloc ; ValueError si elle n'est pas calculable."""
@@ -182,6 +185,9 @@ class Graph:
                 out[i]["expectation"] = expectation(self._built[i], self.solver) if law.exact else ""
                 if literal and law.exact:
                     out[i]["literal"] = describe_literal(self._built[i], literal)
+                if self.nodes[i]["type"] == "given":
+                    c = self.laws[self.wires[i][1][0]]
+                    out[i]["given"] = given_probability(self._built[i], self.solver) if c.exact else float(np.mean(c.samples != 0))
                 if self.nodes[i]["type"] == "detect":
                     out[i]["detection"] = self._detection(i, law)
                 if not law.exact and self._built[i].dim:
