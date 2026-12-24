@@ -90,6 +90,12 @@ class RV:
             raise ValueError(f"Fonction inconnue : {f}. Choix : {', '.join(FUNCTIONS)}")
         return RV("apply", (self,), f=f)
 
+    def db(self, kind="power"):
+        """En décibels : 10 log10(x) pour une puissance, 20 log10|x| pour une amplitude."""
+        if kind not in ("power", "amplitude"):
+            raise ValueError('Décibels : choisis "power" ou "amplitude".')
+        return self.apply("db" if kind == "power" else "db20")
+
     def abs2(self): return self.apply("abs2")
     def real(self): return self.apply("real")
     def imag(self): return self.apply("imag")
@@ -242,6 +248,8 @@ def _complexity(op, inputs, params):
         return getattr(params["law"], "is_complex", False)
     first = bool(inputs) and inputs[0].is_complex
     if op == "apply" and first:
+        if params["f"] == "db":
+            raise ValueError("Un complexe n'est pas une puissance : choisis « Amplitude », ou prends d'abord le module carré.")
         if params["f"] not in COMPLEX_FUNCTIONS:
             raise ValueError("Cette fonction n'est pas disponible sur un complexe : "
                              "prends d'abord le module ou la partie réelle.")
@@ -449,12 +457,30 @@ def prob(cond):
 
 
 # --- opérations élémentaires ----------------------------------------------
+DB = 10 / np.log(10)
+NOT_POSITIVE = ("Les décibels d'une puissance demandent une valeur strictement positive : "
+                "prends d'abord le module carré, ou choisis « Amplitude ».")
+
+
+def _db(x):
+    if (np.asarray(x) <= 0).any():
+        raise ValueError(NOT_POSITIVE)
+    return 10 * np.log10(x)
+
+
+def _db20(x):
+    if (np.asarray(x) == 0).any():
+        raise ValueError("Zéro n'a pas de valeur en décibels.")
+    return 20 * np.log10(np.abs(x))
+
+
 FUNCTIONS = {
+    "db": _db, "db20": _db20,
     "abs": np.abs, "square": np.square, "sqrt": np.sqrt, "exp": np.exp, "log": np.log,
     "abs2": lambda x: np.abs(x) ** 2, "real": np.real, "imag": np.imag, "phase": np.angle,
     "floor": np.floor, "ceil": np.ceil, "round": np.round,
 }
-COMPLEX_FUNCTIONS = ("abs", "abs2", "real", "imag", "phase", "square")
+COMPLEX_FUNCTIONS = ("abs", "abs2", "real", "imag", "phase", "square", "db20")
 AGGREGATES = ("sum", "mean", "max", "min", "kth_largest", "kth_smallest", "sum_top", "sum_bottom")
 BINARY = {
     "add": np.add, "mul": np.multiply, "sub": np.subtract, "div": np.divide,
@@ -495,7 +521,8 @@ NEVER = ("La condition n'arrive jamais, ou sa probabilité est nulle. Pour une v
          "continue, utilise un petit intervalle, par exemple X > 2,9 et X < 3,1.")
 # fonction : (plus petite valeur prise, réciproque, paire ?)
 INVERSE = {"abs": (0, lambda t: t, True), "square": (0, np.sqrt, True), "abs2": (0, np.sqrt, True),
-           "exp": (0, np.log, False), "log": (-np.inf, np.exp, False), "sqrt": (0, np.square, False)}
+           "exp": (0, np.log, False), "log": (-np.inf, np.exp, False), "sqrt": (0, np.square, False),
+           "db": (-np.inf, lambda t: 10 ** (t / 10), False), "db20": (-np.inf, lambda t: 10 ** (t / 20), True)}
 
 
 def _intersect(a, b):
@@ -1083,9 +1110,32 @@ def _apply_circle(f, l):
                       mean=0.0, std=r / np.sqrt(2), family=("arcsine", (r,)))
 
 
+def _apply_db(l):
+    if l.cdf(0) > 0:
+        raise ValueError(NOT_POSITIVE)
+    if l.family and l.family[0] == "lognormal":
+        return Continuous.make_normal(*(DB * v for v in l.family[1]))
+    mean = std = None
+    if l.gamma:
+        from scipy.special import digamma, polygamma
+        k, t = l.gamma
+        mean, std = DB * (digamma(k) + np.log(t)), DB * np.sqrt(polygamma(1, k))
+
+    def F(x):
+        with np.errstate(all="ignore"):
+            return l.F(10 ** (x / 10))
+    with np.errstate(all="ignore"):
+        lo, hi = (float(10 * np.log10(v)) for v in (max(l.lo, 0.0), l.hi))
+    return Continuous(F, lo, hi, mean=mean, std=std, cost=l.cost)
+
+
 def _apply(f, l):
     if isinstance(l, Discrete):
         return Discrete(_safe(FUNCTIONS[f], l.values), l.probs)
+    if f == "db20":
+        return _apply("db", _apply("abs2", l))
+    if f == "db":
+        return _apply_db(l)
     if isinstance(l, ComplexNormal):
         return _apply_complex(f, l)
     if isinstance(l, Circle):
@@ -1107,6 +1157,11 @@ def _apply(f, l):
     if f in ("square", "abs2"):
         if l.normal and l.normal[0] == 0:
             return Continuous.make_gamma(0.5, 2 * l.normal[1] ** 2)
+        if l.family and l.family[0] == "rayleigh":
+            return Continuous.make_gamma(1, l.family[1][0])
+        if l.family and l.family[0] == "rice":
+            m, v = l.family[1]
+            return _noncentral(1, m * m, v)
 
         def F(x):
             r = np.sqrt(np.maximum(x, 0))

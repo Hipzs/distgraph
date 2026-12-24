@@ -18,6 +18,24 @@ from .variables import to_sympy
 HALF = sp.Rational(1, 2)
 
 
+class Log10(sp.Function):
+    """log10 gardé tel quel à l'affichage."""
+    nargs = 1
+
+    def _eval_is_real(self):
+        return True
+
+    def _eval_evalf(self, prec):
+        return (sp.log(self.args[0]) / sp.log(10)).evalf(sp.core.evalf.prec_to_dps(prec))
+
+    def _latex(self, printer, exp=None):
+        body = rf"\log_{{10}}\left({printer._print(self.args[0])}\right)"
+        return body if exp is None else rf"\left({body}\right)^{{{exp}}}"
+
+
+DB = 10 / sp.log(10)
+
+
 def tex(e):
     e = sp.simplify(e)
     names = {s: _name(s.name) for s in e.free_symbols}
@@ -219,6 +237,23 @@ class LiteralSolver:
     @staticmethod
     def _apply(f, l):
         kind, *p = l
+        if f == "db20":
+            f, l = "db", l if kind == "const" else LiteralSolver._apply("abs2", l)
+            if not l:
+                return None
+            if kind == "const":
+                return "const", 20 * Log10(sp.Abs(p[0]))
+            kind, *p = l
+        if f == "db":
+            if kind == "const":
+                return "const", 10 * Log10(p[0])
+            if kind == "lognormal":
+                return "normal", DB * p[0], DB ** 2 * p[1]
+            return ("dbgamma", *p) if kind == "gamma" else None
+        if kind == "rayleigh" and f in ("square", "abs2"):
+            return "gamma", sp.Integer(1), p[0]
+        if kind == "rice" and f in ("square", "abs2"):
+            return "ncx2", sp.Integer(1), p[0] ** 2, p[1]
         if kind == "cn":
             mu, v = p
             if f in ("real", "imag"):
@@ -298,6 +333,9 @@ def moments(l):
         return sp.Integer(0), p[0] ** 2 + p[1]
     if kind == "gamma":
         return p[0] * p[1], p[0] * p[1] ** 2
+    if kind == "dbgamma":
+        k, t = p
+        return 10 * Log10(t) + DB * sp.digamma(k), DB ** 2 * sp.polygamma(1, k)
     if kind == "ncx2":
         k, e, v = p
         return e + k * v, v * (2 * e + k * v)
@@ -328,6 +366,8 @@ def cdf(l, x="x"):
         if p[0] == 1:
             return "1-" + tex(sp.exp(-s / p[1]))
         return rf"\frac{{\gamma\left({tex(p[0])},\, {tex(s / p[1])}\right)}}{{\Gamma\left({tex(p[0])}\right)}}"
+    if kind == "dbgamma" and p[0] == 1:
+        return rf"1-e^{{-\frac{{10^{{{x}/10}}}}{{{tex(p[1])}}}}}"
     if kind == "rayleigh":
         return "1-" + tex(sp.exp(-s ** 2 / p[0]))
     if kind == "ncx2":
@@ -368,6 +408,10 @@ def lines(l):
         return [rf"X \sim \text{{Gamma}}\left({tex(k)},\, {tex(t)}\right)",
                 rf"f(x) = \frac{{x^{{{tex(k - 1)}}} {tex(sp.exp(-x / t))}}}"
                 rf"{{\Gamma\left({tex(k)}\right) {tex(t ** k)}}},\; x \ge 0"]
+    if kind == "dbgamma":
+        k, t = p
+        c = cdf(l)
+        return [r"X = 10 \log_{10} P,\; P : \text{puissance}", lines(("gamma", k, t))[0].replace("X", "P", 1)] + ([f"F(x) = {c}"] if c else [])
     if kind == "ncx2":
         k, e, v = p
         order = tex(k - 1)
@@ -439,6 +483,10 @@ def expectation(l, value):
             body = tex(a + (b - a) * (n - k + 1) / (n + 1))
         else:
             return ""
+    elif kind == "dbgamma":
+        k, t = p
+        body = rf"10 \log_{{10}}\left({tex(t)}\right) " + \
+            (r"- \frac{10 \gamma}{\ln 10}" if k == 1 else rf"+ \frac{{10}}{{\ln 10}} \psi\left({tex(k)}\right)")
     elif kind == "rice":
         m, v = p
         body = rf"\frac{{{tex(sp.sqrt(sp.pi * v))}}}{{2}} L_{{1/2}}\left({tex(-m ** 2 / v)}\right)"

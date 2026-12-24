@@ -245,6 +245,9 @@ BLOCKS = {b.type: b for b in [
     Block("apply", "Fonction", TRANSFORM, lambda i, p: f"{i[0]}.apply({p['f']!r})",
           [Param("f", "Fonction", "abs", "choice", choices=FUN)], inputs=[("X", ANY)],
           output="f(X)", help="Applique la fonction à chaque valeur."),
+    Block("db", "Décibels", TRANSFORM, lambda i, p: f"{i[0]}.db({p['kind']!r})",
+          [Param("kind", "X est une", "power", "choice", choices=[("power", "puissance"), ("amplitude", "amplitude")])],
+          inputs=[("X", ANY)], output="dB", help="Puissance : 10·log₁₀(X). Amplitude : 20·log₁₀|X|."),
     Block("fresh", "Nouveau tirage", TRANSFORM, lambda i, p: f"{i[0]}.fresh()", inputs=[("X", ANY)], output="X′",
           help="Copie indépendante de X : même loi, autre tirage."),
 

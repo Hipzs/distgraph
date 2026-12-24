@@ -361,8 +361,13 @@ def _operation(node, laws, law):
     f = node.params["f"]
     if discrete[0]:
         g = {"abs": "|x|", "square": "x^2", "abs2": "|x|^2", "sqrt": r"\sqrt{x}", "exp": "e^x",
-             "log": r"\ln x"}.get(f, "g(x)")
+             "log": r"\ln x", "db": r"10 \log_{10} x", "db20": r"20 \log_{10} |x|"}.get(f, "g(x)")
         return [rf"P(Y=y) = \sum_{{{g}=y}} P(X=x)"] + inputs()
+    if f == "db":
+        return [r"Y = 10 \log_{10} X", r"F(y) = F_X\left(10^{y/10}\right)"] + inputs()
+    if f == "db20":
+        x = "X" if not getattr(laws[0], "is_complex", False) else "Z"
+        return [rf"Y = 20 \log_{{10}} |{x}|", rf"F(y) = P\left(|{x}| \le 10^{{y/20}}\right)"] + inputs([x])
     return [{"abs": r"F(y) = F_X(y)-F_X(-y),\; y \ge 0",
              "square": r"F(y) = F_X(\sqrt{y})-F_X(-\sqrt{y}),\; y \ge 0",
              "abs2": r"F(y) = F_X(\sqrt{y})-F_X(-\sqrt{y}),\; y \ge 0",
@@ -447,6 +452,13 @@ def expectation(node, solver):
         return expectation(node[0], solver)
     if node.op == "given" and not np.isnan(law.mean):
         return r"E[X \mid C]" + _equals(law.mean)
+    if node.op == "apply" and node.params["f"] in ("db", "db20") and isinstance(law, Continuous) and not law.normal:
+        from .engine import _apply
+        source = solver.law(node.inputs[0])
+        power = source if node.params["f"] == "db" else _apply("abs2", source)
+        if getattr(power, "gamma", None) and power.gamma[0] == 1:
+            x = "X" if node.params["f"] == "db" else "|Z|^2" if node.inputs[0].is_complex else "X^2"
+            return rf"E[Y] = 10 \log_{{10}} E[{x}] - \frac{{10 \gamma}}{{\ln 10}}" + _equals(law.mean)
     closed = _closed_mean(law)
     if closed:
         var, formula, numbers = closed

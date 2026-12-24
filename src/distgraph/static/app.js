@@ -882,7 +882,7 @@ function normalize(g) {
 $("#undo").onclick = () => travel(past, future);
 $("#redo").onclick = () => travel(future, past);
 $("#fit").onclick = fit;
-$("#example").onclick = () => { graph = normalize(structuredClone(project.detection)); selected = "n6"; changed(); fit(); };
+$("#example").onclick = () => { graph = normalize(structuredClone(project.detection)); results = {}; selected = "n6"; changed(); fit(); };
 $("#python").onclick = async () => {
   clearTimeout(evalTimer); await compute();
   $("#code pre").textContent = python; $("#copy").textContent = "Copier"; $("#code").showModal();
@@ -920,7 +920,7 @@ if (web) {
       const g = JSON.parse(await file.text());
       if (!Array.isArray(g.nodes) || g.nodes.some(n => !blocks[n.type])) throw new Error();
       Object.assign(matrices, g.matrices);
-      graph = normalize(g); selected = null; changed(); fit();
+      graph = normalize(g); results = {}; selected = null; changed(); fit();
     } catch { status("Ce fichier n'est pas un projet distgraph.", true); }
   };
   web.onProgress(text => status(text));

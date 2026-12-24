@@ -67,6 +67,12 @@ Les complexes n'étant pas ordonnés, maximum et k-ième élément demandent d'a
 `z.abs2()`, `z.real()`, `z.imag()` ou `z.phase()` (bloc « Fonction »).
 Dans l'interface, « Tirer des points » télécharge un CSV, pour un bloc ou pour tous à la fois.
 
+## Décibels
+
+`x.db()` vaut 10·log₁₀(x), pour une puissance ; `x.db("amplitude")` vaut 20·log₁₀|x| et accepte un complexe
+(bloc « Décibels »). La moyenne des dB n'est pas la moyenne convertie en dB : pour une puissance
+exponentielle, elle est 2,51 dB plus bas. Pour convertir une moyenne, écris `constant(x.mean()).db()`.
+
 ## Module constant
 
 ```python
