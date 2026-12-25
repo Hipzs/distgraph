@@ -43,6 +43,15 @@ DETECTION = {
               {"from": "n5", "to": "n6", "port": 0}, {"from": "n4", "to": "n6", "port": 1}],
 }
 
+# Le même test, réglé par le SNR en dB, avec la courbe de Pd selon le SNR : l'exemple proposé par l'interface.
+SNR_EXAMPLE = {
+    "variables": [{"name": "SNR", "value": 10}, *DETECTION["variables"][1:]],
+    "nodes": [{**n, "params": {"radius": "sigma*10^(SNR/20)"}} if n["id"] == "n1" else n for n in DETECTION["nodes"]]
+    + [{"id": "n7", "type": "curve", "name": "Pd selon le SNR", "x": 1240, "y": 120,
+        "params": {"x": "SNR", "from": -5, "to": 20, "by": "Pfa", "values": "0,1 ; 0,01 ; 0,001"}}],
+    "edges": [*DETECTION["edges"], {"from": "n6", "to": "n7", "port": 0, "slot": 0}],
+}
+
 
 def evaluate(body, file):
     graph = Graph(body["graph"])
@@ -83,6 +92,11 @@ def solve(body):
     return run(Graph(body["graph"]), body["node"], body["variable"], body["target"])
 
 
+def sweep(body):
+    from .sweep import sweep as run
+    return {"rows": run(Graph(body["graph"]), body["nodes"], body["points"])}
+
+
 def learn(body):
     """Cherche la règle d'une forme que le moteur ne connaît pas encore."""
     from . import rules
@@ -97,7 +111,7 @@ def derive(body):
 
 
 def project(file, graph=None):
-    return {"file": file, "graph": graph or EXAMPLE, "blocks": catalog(), "detection": DETECTION}
+    return {"file": file, "graph": graph or EXAMPLE, "blocks": catalog(), "detection": SNR_EXAMPLE}
 
 
 def handle_json(path, text):
@@ -106,7 +120,7 @@ def handle_json(path, text):
     try:
         if path == "/api/sample":
             return json.dumps({"ok": sample(body)})
-        out = {"/api/matrix": read_matrix, "/api/solve": solve, "/api/learn": learn, "/api/derive": derive, "/api/fit": fit}.get(path, lambda b: evaluate(b, "projet.json"))(body)
+        out = {"/api/matrix": read_matrix, "/api/solve": solve, "/api/sweep": sweep, "/api/learn": learn, "/api/derive": derive, "/api/fit": fit}.get(path, lambda b: evaluate(b, "projet.json"))(body)
         return json.dumps({"ok": out}, allow_nan=False)
     except (ValueError, KeyError, TypeError) as e:
         return json.dumps({"error": str(e) or "Requête invalide."})

@@ -185,6 +185,7 @@ async function compute() {
       if (!draft) { computing = false; known = now; }
       graph.nodes.forEach(showResult); showBusy(); drawWires(); inspect();
     }
+    sweepAll();
     if (!web) learn();        // en ligne, SymPy est long à charger : un bouton le propose
   } catch (e) {
     if (run === evalRun) { computing = false; showBusy(); status(e.message, true); }
@@ -206,6 +207,7 @@ async function live() {
     } catch (e) { if (run === evalRun) status(e.message, true); }
   } while (again);
   flying = false;
+  sweepAll();
 }
 // Un pas « rond » : 0,01, 0,02, 0,05, 0,1…
 const nice = x => { const m = 10 ** Math.floor(Math.log10(x)); return [1, 2, 5, 10].find(k => k * m >= x * .999) * m; };
@@ -248,6 +250,7 @@ const PANELS = {
   sliders: { label: "Curseurs", inputs: [], help: "Un curseur pour chaque variable choisie : tout suit pendant que tu le bouges." },
   scope: { label: "Scope", inputs: [{ name: "distributions, seuils", accepts: "réel ou complexe" }], variadic: true, help: "Superpose jusqu'à 8 distributions : réelles, complexes ou vecteurs. Un seuil, un test ou une comparaison devient une barre verticale ; avec des valeurs complexes, un cercle de ce module. Coche ce que tu veux voir.",
     params: [{ name: "view", label: "Affichage", default: "y", kind: "choice", min: null, max: null, choices: [["y", "distributions"], ["cdf", "cumuls"]] }] },
+  curve: { label: "Courbe", inputs: [{ name: "résultats", accepts: "réel" }], variadic: true, help: "Recalcule les blocs branchés pour chaque valeur d'une variable, et trace leur résultat." },
 };
 for (const [type, p] of Object.entries(PANELS)) Object.assign(p, { type, group: "Affichage", panel: true, output: "", outputs: [], fallback: {}, variadic: !!p.variadic, law: null, params: p.params ?? [] });
 const isPanel = n => !!blocks[n.type].panel;
@@ -444,6 +447,244 @@ function inspectScope(n) {
   return [...scopeCharts(n, true), ...(rows.length ? [el("div", { className: "scroll" }, table(["", "𝔼", "Écart-type", "Médiane"], rows))] : [])];
 }
 
+// --- Courbe : un résultat selon une variable --------------------------------------------
+const STATS = { mean: "moyenne", std: "écart-type", median: "médiane" };
+const has = k => graph.variables.some(v => v.name === k);
+const valueOf = k => graph.variables.find(v => v.name === k)?.value;
+const dB = k => /snr|rsb|db$/i.test(k);
+/** Cette variable compte-t-elle des choses (tirages, faces…) ? Alors elle reste entière. */
+const whole1 = k => { const uses = new RegExp(`\\b${k}\\b`); return graph.nodes.some(m => blocks[m.type].params.some(p => p.kind === "int" && uses.test(m.params[p.name]))); };
+function rangeFor(k) {
+  const v = valueOf(k);
+  if (dB(k)) return { from: Math.min(-10, v - 5), to: Math.max(20, v + 5), log: "" };
+  if (whole1(k)) return { from: 1, to: Math.max(10, 3 * v), log: "" };
+  if (v > 0 && v < .1) return { from: +(v / 100).toPrecision(3), to: Math.min(.5, +(v * 100).toPrecision(3)), log: "1" };
+  if (v > 0) return { from: v < 1 ? .05 : 0.1, to: v < 1 ? .95 : 3 * v, log: "" };
+  return { from: v - 5, to: v + 5, log: "" };
+}
+/** « 0,1 ; 0,01 » ou « 0.1, 0.01 » : la virgule sépare seulement si elle ne peut pas être décimale. */
+function listOf(text) {
+  const t = String(text ?? "").trim(), parts = t.includes(";") ? t.split(";") : /,\s|\s/.test(t) ? t.split(/,\s+|\s+/) : t.includes(".") || (t.match(/,/g) ?? []).length > 1 ? t.split(",") : [t];
+  return [...new Set(parts.map(numeric).filter(v => typeof v === "number"))].slice(0, MOST);
+}
+const wiredTo = n => graph.edges.filter(e => e.to === n.id).slice(0, MOST);
+/** Le résultat d'un bloc est-il une probabilité ? */
+const isChance = e => ["detect", "compare", "roc", "likelihood", "power", "bernoulli"].includes(node(e.from).type);
+/** Un nombre unique : rien à choisir entre moyenne, écart-type et médiane. */
+const isNumber = e => isChance(e) || ["threshold", "distance", "qq"].includes(node(e.from).type);
+const statOf = n => wiredTo(n).every(isNumber) ? "mean" : n.params.stat ?? "mean";
+
+function curveRows(n) {
+  const p = n.params, names = graph.variables.map(v => v.name), row = (label, ...inputs) => el("label", { className: "param wide" }, el("span", {}, label), ...inputs);
+  const choose = (key, label, options, value, set) => {
+    const s = el("select", {}, ...options.map(([v, l]) => el("option", { value: v }, l)));
+    s.value = value; s.dataset.key = `${n.id}:${key}`; s.onchange = () => { set(s.value); changed(); };
+    return row(label, s);
+  };
+  const field = (key, value, label) => {
+    const i = el("input", { value, inputMode: key === "values" ? "text" : "decimal", "aria-label": label });
+    i.dataset.key = `${n.id}:${key}`;
+    i.oninput = () => {
+      const v = key === "values" ? i.value : numeric(i.value), ok = key === "values" ? listOf(v).length > 0 : typeof v === "number";
+      i.setAttribute("aria-invalid", !ok);
+      if (ok) { p[key] = v; changed({ redraw: false }); }
+    };
+    return i;
+  };
+  const out = [choose("x", "Selon la variable", [...(has(p.x) ? [] : [["", names.length ? "Choisir…" : "Ajoute d'abord une variable"]]), ...names.map(k => [k, k])], has(p.x) ? p.x : "", k => { p.x = k; if (p.by === k) p.by = ""; Object.assign(p, rangeFor(k)); })];
+  if (!has(p.x)) return out;
+  out.push(el("div", { className: "param span" }, el("label", {}, "de ", field("from", p.from, "Début")), el("label", {}, "à ", field("to", p.to, "Fin")),
+    (() => { const s = el("select", { "aria-label": "Échelle" }, el("option", { value: "" }, "linéaire"), el("option", { value: "1" }, "logarithmique")); s.value = p.log ? "1" : ""; s.dataset.key = `${n.id}:log`; s.onchange = () => { p.log = s.value; changed(); }; return s; })()));
+  if (names.length > 1) out.push(choose("by", "Une courbe par valeur de", [["", "aucune"], ...names.filter(k => k !== p.x).map(k => [k, k])], has(p.by) ? p.by : "", k => {
+    p.by = k; if (!k) return;
+    const v = valueOf(k), all = dB(k) ? [v - 5, v, v + 5] : v > 0 && v < .1 ? [v * 10, v, v / 10] : whole1(k) ? [Math.max(1, Math.round(v / 2)), v, 2 * v] : v ? [v / 2, v, 2 * v] : [-1, 0, 1];
+    p.values = all.map(x => String(+x.toPrecision(3)).replace(".", ",")).join(" ; ");
+  }));
+  if (has(p.by)) out.push(row("Valeurs, séparées par ;", field("values", p.values ?? "", "Valeurs de " + p.by)));
+  if (wiredTo(n).some(e => !isNumber(e))) out.push(choose("stat", "Tracer", Object.entries(STATS), p.stat ?? "mean", k => { p.stat = k; }));
+  return out;
+}
+
+const COUNT = 40, EXTRA = 24;
+const sweeps = {};              // par bloc : {key, x (valeurs demandées), rows: Map("z|x" -> résultats), old (courbe précédente)}
+let sweeping = false;
+/** Ce dont la courbe dépend. La valeur actuelle des variables balayées n'en fait pas partie : bouger leur curseur ne recalcule rien. */
+function sweepPlan(n) {
+  const p = n.params, wires = wiredTo(n);
+  if (!has(p.x) || !wires.length) return null;
+  const a = +p.from, b = +p.to, log = !!p.log, by = has(p.by) && p.by !== p.x ? p.by : "", zs = by ? listOf(p.values) : [null];
+  if (!(a < b)) return { problem: "Le début doit être plus petit que la fin." };
+  if (log && a <= 0) return { problem: "Une échelle logarithmique demande un début plus grand que 0." };
+  const int = whole1(p.x), at = i => { const v = log ? a * (b / a) ** (i / COUNT) : a + (b - a) * i / COUNT; return int ? Math.round(v) : +v.toPrecision(10); };
+  const free = new Set([p.x, by]), print = C.causes({ ...graph, variables: graph.variables.map(v => free.has(v.name) ? { ...v, value: "·" } : v) }, root.custom);
+  const nodes = [...new Set(wires.map(e => outKey(e.from, e.out)))];
+  return { key: JSON.stringify([p.x, a, b, log, by, zs, int, wires.map(e => [e.out ?? 0, print[e.from]])]), at, by, zs: zs.length ? zs : [null], int, log, nodes, wires };
+}
+const spot = (z, x) => `${z}|${x}`;
+/** Points suivants : d'abord quelques-uns répartis partout, puis entre eux, puis là où une courbe monte vite. */
+function nextPoints(n, plan, s) {
+  for (const step of [8, 4, 2, 1]) {
+    const xs = [...new Set(Array.from({ length: COUNT / step + 1 }, (_, i) => plan.at(i * step)))];
+    const left = xs.flatMap(x => plan.zs.filter(z => !s.rows.has(spot(z, x))).map(z => [z, x]));
+    if (left.length) return left;
+    if (s.slow && step === 2) return [];
+  }
+  if (plan.int || s.extra) return [];
+  s.extra = true;
+  const curves = seriesOf(n, plan, s), all = curves.flatMap(c => c.pts.map(q => q[1])), tall = Math.max(...all) - Math.min(...all) || 1, out = [];
+  for (const c of curves) c.pts.slice(1).forEach(([x, y], i) => {
+    const [w, v] = c.pts[i];
+    if (Math.abs(y - v) > .07 * tall) for (const t of [1 / 3, 2 / 3]) { const m = +(plan.log ? w * (x / w) ** t : w + (x - w) * t).toPrecision(10); if (!out.some(([z, q]) => z === c.z && q === m)) out.push([c.z, m, Math.abs(y - v)]); }
+  });
+  return out.sort((a, b) => b[2] - a[2]).slice(0, EXTRA).map(([z, x]) => [z, x]);
+}
+/** Les courbes : une par fil et par valeur de la seconde variable. */
+function seriesOf(n, plan, s) {
+  const stat = statOf(n), out = [];
+  for (const [i, e] of plan.wires.entries()) for (const z of plan.zs) {
+    if (out.length >= MOST) break;
+    const pts = [], id = outKey(e.from, e.out), errors = new Set();
+    let exact = true;
+    for (const [k, row] of s.rows) {
+      const cut = k.lastIndexOf("|"), r = row[id];
+      if (k.slice(0, cut) !== String(z) || !r) continue;
+      if (r.error || r[stat] === null) { errors.add(r.error ?? "valeur infinie"); continue; }
+      pts.push([+k.slice(cut + 1), r[stat], stat === "mean" ? r.err ?? 0 : 0]); exact &&= r.exact;
+    }
+    const own = node(e.from).name + (e.out ? ` ${blocks[node(e.from).type].outputs[e.out]}` : ""), tag = z === null ? "" : `${plan.by} = ${fmt(z)}`;
+    out.push({ z, e, exact, error: [...errors][0] ?? "", pts: pts.sort((a, b) => a[0] - b[0]), name: !tag ? own : plan.wires.length > 1 ? `${own}, ${tag}` : tag, color: `var(--c${(plan.zs.length > 1 ? out.length : e.slot ?? i) % MOST + 1})` });
+  }
+  return out;
+}
+/** Calcule les courbes qui ne sont plus à jour, par petits paquets, sans gêner le reste. */
+async function sweepAll() {
+  if (sweeping) return;
+  sweeping = true;
+  try {
+    for (let busy = true; busy;) {
+      busy = false;
+      for (const n of graph.nodes.filter(n => n.type === "curve")) {
+        if (computing || flying) return;            // relancé à la fin du calcul principal
+        const plan = sweepPlan(n);
+        if (!plan || plan.problem) continue;
+        let s = sweeps[n.id];
+        if (s?.key !== plan.key) s = sweeps[n.id] = { key: plan.key, rows: new Map(), old: s?.rows.size ? (s.curves ?? s.old) : s?.old };
+        if (s.done) continue;
+        const todo = nextPoints(n, plan, s).slice(0, 60);
+        if (!todo.length) { s.done = true; drawCurve(n); continue; }
+        busy = true;
+        const t = performance.now();
+        const { rows } = await post("/api/sweep", { graph: payload(), nodes: plan.nodes, points: todo.map(([z, x]) => ({ [n.params.x]: x, ...(plan.by ? { [plan.by]: z } : {}) })) });
+        if (sweeps[n.id] !== s) continue;
+        s.slow = (performance.now() - t) / rows.length > 700;
+        rows.forEach((row, i) => s.rows.set(spot(...todo[i]), row));
+        if (sweepPlan(node(n.id) ?? n)?.key === s.key) drawCurve(n);
+      }
+    }
+  } catch (e) { status(e.message, true); }
+  finally { sweeping = false; }
+}
+function drawCurve(n) {
+  if (!node(n.id)) return;
+  showResult(n);
+  if (selected === n.id && !$("#inspector").contains(document.activeElement)) inspect();
+}
+const heightAt = (pts, x, log) => {
+  const i = pts.findIndex(q => q[0] >= x);
+  if (i < 0 || !i && pts[0]?.[0] !== x) return null;
+  if (!i) return pts[0][1];
+  const u = v => log ? Math.log(v) : v, [a, b] = [pts[i - 1], pts[i]];
+  return a[1] + (b[1] - a[1]) * (u(x) - u(a[0])) / (u(b[0]) - u(a[0]));
+};
+/** Où la courbe passe par la hauteur y : la première fois. */
+const reachAt = (pts, y, log) => {
+  for (let i = 1; i < pts.length; i++) {
+    const [a, b] = [pts[i - 1], pts[i]];
+    if (a[1] === y) return a[0];
+    if ((a[1] - y) * (b[1] - y) <= 0 && a[1] !== b[1]) { const t = (y - a[1]) / (b[1] - a[1]); return log ? a[0] * (b[0] / a[0]) ** t : a[0] + t * (b[0] - a[0]); }
+  }
+  return null;
+};
+function sweepChart(n, plan, curves, big) {
+  const W = big ? 348 : 336, H = big ? 270 : 210, L = 46, R = 12, T = 10, B = 36, p = n.params, log = plan.log, u = v => log ? Math.log10(v) : v, a = +p.from, b = +p.to, now = +valueOf(p.x), goal = numeric(p.goal ?? "");
+  const ys = curves.flatMap(c => c.pts.flatMap(q => [q[1] - 2 * q[2], q[1] + 2 * q[2]])), chance = curves.every(c => isChance(c.e));
+  let lo = chance ? 0 : Math.min(...ys), hi = chance ? 1 : Math.max(...ys);
+  if (!chance) { if (lo > 0 && lo < .4 * hi) lo = 0; const pad = (hi - lo || Math.abs(hi) || 1) * .05; if (lo) lo -= pad; hi += pad; }
+  const X = v => L + (u(v) - u(a)) / (u(b) - u(a)) * (W - L - R), Y = v => H - B - (Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo) * (H - T - B);
+  const s = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart scope", role: "img", "aria-label": `Résultats selon ${p.x} : ${curves.map(c => c.name).join(", ")}` });
+  for (const t of ticks(lo, hi, 4)) s.append(svg("line", { x1: L, x2: W - R, y1: Y(t), y2: Y(t), class: "gridline" }), svg("text", { x: L - 6, y: Y(t) + 4, "text-anchor": "end" }, fmt(t, 3)));
+  const wide = u(b) - u(a), marks = !log ? ticks(a, b, 5) : wide > 1.5 ? ticks(Math.ceil(u(a) - 1e-9), Math.floor(u(b) + 1e-9) || .1, 5).filter(Number.isInteger).map(k => 10 ** k) : [1, 2, 5].flatMap(m => [-1, 0, 1, 2].map(k => m * 10 ** (Math.floor(u(a)) + k))).filter(v => v >= a * .999 && v <= b * 1.001);
+  for (const t of marks) s.append(svg("text", { x: X(t), y: H - 20, "text-anchor": "middle" }, fmt(t, 3)));
+  s.append(svg("text", { x: (L + W - R) / 2, y: H - 4, "text-anchor": "middle" }, p.x + (dB(p.x) ? " (dB)" : "")), svg("line", { x1: L, x2: W - R, y1: H - B, y2: H - B, class: "axis" }));
+  const here = now >= a && now <= b;
+  if (here) s.append(svg("line", { x1: X(now), x2: X(now), y1: T, y2: H - B, class: "guide" }));
+  if (typeof goal === "number" && goal >= lo && goal <= hi) s.append(svg("line", { x1: L, x2: W - R, y1: Y(goal), y2: Y(goal), class: "guide" }));
+  for (const c of curves) {
+    const g = svg("g", { style: `--series: ${c.color}` });
+    if (c.pts.some(q => q[2])) g.append(svg("path", { class: "area", style: "opacity:.18", d: path([...c.pts.map(q => [X(q[0]), Y(q[1] + 2 * q[2])]), ...c.pts.map(q => [X(q[0]), Y(q[1] - 2 * q[2])]).reverse()]) + "Z" }));
+    if (c.pts.length) g.append(svg("path", { class: "line", ...(c.exact ? {} : { "stroke-dasharray": "6 3" }), d: path(c.pts.map(q => [X(q[0]), Y(q[1])])) }));
+    if (plan.int && c.pts.length < 40) g.append(...c.pts.map(q => svg("circle", { cx: X(q[0]), cy: Y(q[1]), r: 2.5, class: "bead" })));
+    const y = here ? heightAt(c.pts, now, log) : null;
+    if (y !== null && (c.z === null || plan.zs.length === 1 || c.z === +valueOf(plan.by))) g.append(svg("circle", { cx: X(now), cy: Y(y), r: 5, class: "bead" }));
+    s.append(g);
+  }
+  const cross = svg("line", { y1: T, y2: H - B, class: "cross", visibility: "hidden" }), tip = $("#tip"); s.append(cross);
+  const from = e => { const r = s.getBoundingClientRect(); return [(e.clientX - r.x) * W / r.width, (e.clientY - r.y) * H / r.height]; };
+  s.addEventListener("pointermove", e => {
+    if (e.buttons) return;
+    const [px] = from(e), t = Math.min(1, Math.max(0, (px - L) / (W - L - R)));
+    let x = log ? a * (b / a) ** t : a + t * (b - a); if (plan.int) x = Math.round(x);
+    cross.setAttribute("x1", X(x)); cross.setAttribute("x2", X(x)); cross.setAttribute("visibility", "visible");
+    tip.replaceChildren(`${p.x} = ${fmt(x, 3)}`, ...curves.map(c => { const y = heightAt(c.pts, x, log); return el("div", { className: "key" }, swatch(c), el("span", {}, c.name), el("b", {}, y === null ? "—" : fmt(y, 3))); }));
+    tip.hidden = false;
+    tip.style.left = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8) + "px"; tip.style.top = Math.min(e.clientY + 14, innerHeight - tip.offsetHeight - 8) + "px";
+  });
+  s.addEventListener("pointerleave", () => { tip.hidden = true; cross.setAttribute("visibility", "hidden"); });
+  if (big) s.addEventListener("click", e => {
+    const [, py] = from(e), y = lo + (H - B - py) / (H - T - B) * (hi - lo);
+    if (y >= lo && y <= hi) { p.goal = chance ? Math.round(y * 100) / 100 : +y.toPrecision(2); changed({ compute: false }); }
+  });
+  return s;
+}
+function curveParts(n, big) {
+  const plan = sweepPlan(n);
+  if (!plan) return { parts: [el("p", {}, wiredTo(n).length ? "Choisis la variable à faire varier." : "Branche ici le résultat à tracer, par exemple un « Test de détection ».")] };
+  if (plan.problem) return { parts: [el("div", { className: "error" }, plan.problem)] };
+  const s = sweeps[n.id], fresh = s?.key === plan.key && s.rows.size >= 2 * plan.zs.length;
+  let curves = fresh ? seriesOf(n, plan, s) : null;
+  if (curves) { s.curves = curves; curves.of = n.params.x; }
+  // Pendant un nouveau calcul, l'ancienne courbe reste, estompée. Elle n'a de sens que pour la même variable, et si ses fils existent encore.
+  const past = s?.key === plan.key ? s.old : s?.curves, stale = !curves && past?.of === n.params.x && past.every(c => node(c.e.from));
+  if (stale) { const a = +n.params.from, b = +n.params.to; curves = past.map(c => ({ ...c, pts: c.pts.filter(q => q[0] >= a && q[0] <= b) })); }
+  if (!curves) return { parts: [el("p", {}, "Calcul de la courbe…")] };
+  const bad = curves.filter(c => c.error), drawn = curves.filter(c => c.pts.length);
+  if (!drawn.length) return { parts: [el("div", { className: "error" }, bad[0]?.error ?? "Rien à tracer.")] };
+  const chart = sweepChart(n, plan, drawn, big);
+  if (stale) chart.style.opacity = .45;
+  const same = drawn.every(c => c.exact === drawn[0].exact), many = plan.wires.length * plan.zs.length > MOST;
+  return { plan, curves: drawn, stale, parts: [chart, el("div", { className: "keys" }, ...drawn.map(c => el("div", { className: "key" }, swatch(c), el("span", {}, c.name))), ...(same ? [way(drawn[0])] : [way({ exact: true }), way({ exact: false })])),
+    ...(!stale && !s.done ? [el("p", {}, "La courbe s'affine…")] : []),
+    ...(bad.length ? [el("p", {}, `Des points manquent : ${bad[0].error}`)] : []), ...(many ? [el("p", {}, `Seules les ${MOST} premières courbes sont tracées.`)] : [])] };
+}
+function showCurve(n, box) { box.replaceChildren(...curveParts(n, false).parts); }
+function inspectCurve(n) {
+  const { plan, curves, stale, parts } = curveParts(n, true);
+  if (!curves) return parts;
+  const p = n.params, goal = el("input", { value: p.goal ?? "", inputMode: "decimal", placeholder: "0,9" });
+  goal.dataset.key = n.id + ":goal";
+  goal.onchange = () => { const v = numeric(goal.value); if (v === "" || typeof v !== "number") delete p.goal; else p.goal = v; changed({ compute: false }); inspect(); };
+  const y = numeric(p.goal ?? ""), out = [...parts, el("h2", {}, `Trouver ${p.x}`), el("div", { className: "ask" }, el("label", {}, "Résultat voulu ", goal)), el("p", {}, "Ou touche le graphique à la hauteur voulue.")];
+  if (typeof y === "number") out.push(table(["", `${p.x} pour ${fmt(y)}`], curves.map(c => { const x = reachAt(c.pts, y, plan.log); return [c.name, x === null ? "pas atteint ici" : "≈ " + fmt(x, 4)]; })));
+  const now = +valueOf(p.x);
+  if (now >= +p.from && now <= +p.to) out.push(el("h2", {}, `Pour ${p.x} = ${fmt(now)}`), table(["", "Résultat"], curves.map(c => { const v = heightAt(c.pts, now, plan.log); return [c.name, v === null ? "—" : fmt(v)]; })));
+  if (!curves.every(c => c.exact)) out.push(el("p", {}, "Trait en tirets : points simulés. La bande autour est la marge d'erreur (deux erreurs types)."));
+  if (!stale) out.push(el("div", { className: "actions" }, button("Télécharger la courbe (CSV)", () => {
+    const cell = t => /[",\n]/.test(t) ? `"${t.replaceAll('"', '""')}"` : t;
+    download(["courbe," + cell(p.x) + ",resultat,erreur_type", ...curves.flatMap(c => c.pts.map(q => [cell(c.name), ...q].join(",")))].join("\n") + "\n", n.name + ".csv", "text/csv");
+  })));
+  return out;
+}
+
 // --- variables ---------------------------------------------------------------
 // « 0,5 » devient 0.5 ; tout ce qui n'est pas un nombre reste une expression.
 function numeric(text) {
@@ -474,6 +715,7 @@ function renderVariables() {
       for (const n of graph.nodes) for (const p of blocks[n.type].params)
         if (["int", "float"].includes(p.kind) && typeof n.params[p.name] === "string") n.params[p.name] = n.params[p.name].replace(old, to);
       for (const n of graph.nodes) if (n.type === "sliders") n.params.vars = chosen(n).map(k => k === v.name ? to : k);
+        else if (n.type === "curve") for (const k of ["x", "by"]) if (n.params[k] === v.name) n.params[k] = to;
       if (inside.length) C.renameSetting(root, inside.at(-1), v.name, to);
       v.name = to; changed();
     };
@@ -573,10 +815,10 @@ function connect(from, to, port, out = 0) {
     status("Impossible : cela créerait une boucle.", true);
     return setTimeout(() => $("#status").textContent.startsWith("Impossible") && status(""), 4000);
   }
-  if (node(to).type === "scope") {
+  if (["scope", "curve"].includes(node(to).type)) {
     const mine = graph.edges.filter(e => e.to === to);
     if (mine.some(e => e.from === from && (e.out ?? 0) === out)) return;
-    if (mine.length >= MOST) return status(`Un Scope montre au plus ${MOST} distributions : ajoutes-en un autre.`, true);
+    if (mine.length >= MOST) return status(`Au plus ${MOST} fils ici : ajoute un autre bloc.`, true);
     // Chaque fil garde sa couleur, même si on en retire un autre.
     const slot = Array.from({ length: MOST }, (_, i) => i).find(i => !mine.some(e => e.slot === i));
     graph.edges.push({ from, ...(out ? { out } : {}), to, port, slot });
@@ -606,7 +848,7 @@ function renderNode(n) {
   name.onchange = () => { n.name = name.value.trim() || b.label; name.value = n.name; changed({ redraw: false }); };
   const close = el("button", { className: "remove", title: "Supprimer (Suppr)", "aria-label": "Supprimer " + n.name }, "×");
   close.onclick = () => remove(n.id);
-  const box = el("div", { className: "node" + (n.id === selected ? " selected" : "") + (n.type === "scope" ? " scope-node" : "") },
+  const box = el("div", { className: "node" + (n.id === selected ? " selected" : "") + (["scope", "curve"].includes(n.type) ? " scope-node" : "") },
     el("div", { className: "head" }, name, close), el("div", { className: "kind" }, ...(b.law ? [lawPicker(n)] : [el("b", {}, b.label), el("br")]), b.help));
   box.dataset.id = n.id;
   box.style.left = n.x + "px"; box.style.top = n.y + "px";
@@ -623,6 +865,7 @@ function renderNode(n) {
   }));
   if (b.inputs.length || !b.panel) box.append(el("div", { className: "ports" }, ins, outs));
   if (n.type === "sliders") box.append(...sliderRows(n));
+  if (n.type === "curve") box.append(...curveRows(n));
   for (const p of b.params) {
     if (p.name === "k" && (n.type === "repeat" || n.type === "reduce") && !/^(kth|sum_)/.test(n.params.agg)) continue;
     if (p.name === "m" && n.type === "modulus" && n.params.phase !== "psk") continue;
@@ -675,6 +918,7 @@ function showResult(n) {
   showPorts(n);
   for (const row of card.querySelectorAll("[data-plane]")) row.hidden = !graph.edges.some(e => e.to === n.id && source(e)?.complex);
   if (n.type === "scope") return showScope(n, box);
+  if (n.type === "curve") return showCurve(n, box);
   if (!r) return box.replaceChildren();
   if (r.error) return box.replaceChildren(el("div", { className: "error" }, r.error));
   if (r.versus) return box.replaceChildren(versusChart(n, r.versus, true) ?? "", el("div", { className: "mean" }, el("span", {}, VERSUS[r.versus.kind].label(r.versus) + " ", el("b", {}, versusValue(r))), way(r)));
@@ -1352,7 +1596,7 @@ function inspect() {
   drop.onclick = () => { remove(n.id); sheet(""); };
   const parts = [el("h1", {}, n.name, ...(r && !r.error && !b.panel ? [" ", way(r)] : [])), el("div", { className: "actions" }, twin, drop), el("p", {}, (b.law ? "Source : " + b.label.toLowerCase() : b.label) + ". " + b.help),
     el("table", { className: "io" }, io(flows.length > 1 ? "Entrées" : "Entrée", flows), b.outputs?.length > 1 ? io("Sorties", b.outputs) : io("Sortie", [b.output + (typeOf(r) ? " : " + typeName(r) : "")]))];
-  if (b.panel) return box.replaceChildren(parts[0], parts[1], el("p", {}, b.help), ...(n.type === "scope" ? inspectScope(n) : []));
+  if (b.panel) return box.replaceChildren(parts[0], parts[1], el("p", {}, b.help), ...(n.type === "scope" ? inspectScope(n) : n.type === "curve" ? inspectCurve(n) : []));
   if (b.custom) parts.splice(2, 0, el("div", { className: "actions" }, button("Voir et modifier l'intérieur", () => enter(n.type)), keeper(n.type)));
   if (b.outputs?.length > 1) parts.push(el("div", { className: "modes" }, ...b.outputs.map((label, k) => {
     const x = button(label, () => { shown[n.id] = k; showResult(n); inspect(); });
@@ -1761,7 +2005,7 @@ snapshot = JSON.stringify(root);
 const broken = await receive();
 addEventListener("hashchange", () => location.hash.startsWith("#p=") && location.reload());
 $("#file").textContent = project.file; document.title = project.file + " · distgraph";
-$("#palette").append(el("h2", {}, "Affichage"), paletteItem("scope", "Scope", PANELS.scope.help));
+$("#palette").append(el("h2", {}, "Affichage"), paletteItem("scope", "Scope", PANELS.scope.help), paletteItem("curve", "Courbe", PANELS.curve.help));
 for (const g of new Set(project.blocks.map(b => b.group))) {
   if (g === "Entrées et sorties") { $("#edges").append(el("h2", {}, g), ...project.blocks.filter(b => b.group === g).map(b => paletteItem(b.type, b.label, b.help))); continue; }
   $("#palette").append(el("h2", {}, g));

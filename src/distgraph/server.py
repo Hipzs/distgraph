@@ -73,6 +73,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, api.read_matrix(body))
             elif self.path == "/api/solve":
                 self._send(200, api.solve(body))
+            elif self.path == "/api/sweep":
+                self._send(200, api.sweep(body))
             elif self.path == "/api/learn":
                 self._send(200, api.learn(body))
             elif self.path == "/api/derive":

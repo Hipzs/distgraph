@@ -24,7 +24,7 @@ def is_custom(node):
     return str(node.get("type")).startswith(PREFIX)
 
 
-PANELS = {"sliders", "scope"}       # blocs d'affichage de l'interface : ils montrent, sans rien calculer
+PANELS = {"sliders", "scope", "curve"}       # blocs d'affichage de l'interface : ils montrent, sans rien calculer
 
 
 def without_panels(nodes, edges):

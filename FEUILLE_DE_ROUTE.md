@@ -52,11 +52,15 @@ Déjà là : deux exemples sans guidage, celui du premier lancement (dés) et «
 
 ## Pour plus tard
 
-- [ ] **Bloc d'affichage 2D** : faire varier une variable et tracer une sortie en fonction d'elle, `f(variable)`,
-  ou tracer deux sorties l'une contre l'autre. La courbe ROC (détection contre fausse alarme) en est un cas particulier.
+- [ ] **Mise à jour bayésienne** : partir d'une loi a priori, ajouter des mesures, obtenir la loi a posteriori.
+- [ ] **Estimation** : à partir de n mesures, l'intervalle de confiance d'un paramètre et la précision atteignable.
+- [ ] **Queues et événements rares** : estimer des probabilités très faibles, que la simulation simple rate.
+- [ ] **Processus dans le temps** : marche aléatoire, bruit corrélé, chaîne de Markov.
+- [ ] **Bloc « Courbe », la suite** : carte en couleurs selon deux variables, et un résultat tracé contre un autre (Pd contre Pfa).
 
 ## Fait
 
+- [x] Bloc « Courbe » : un résultat selon une variable, avec une courbe par valeur d'une deuxième.
 - [x] Blocs composés : entrées, sorties, réglages, librairie personnelle.
 - [x] Partage d'un projet par un simple lien.
 - [x] Bloc « Curseurs » pour les variables choisies, avec les courbes qui suivent.

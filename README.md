@@ -317,6 +317,9 @@ formules, la recherche de variable et le script Python marchent aussi à travers
   Dans le plan complexe, c'est un **module** : un cercle autour de zéro. Une constante donne directement le module ; le
   seuil d'un test sur |z|² est converti. Les cases de la légende choisissent ce qui s'affiche,
   élément par élément pour un vecteur.
+- **Courbe** : un bloc qui trace un résultat selon une variable, par exemple Pd selon le SNR. Une deuxième variable donne
+  une courbe par valeur. Traits pleins : calcul exact ; tirets et bande : simulation et sa marge d'erreur. Touche le graphique
+  à une hauteur pour lire la valeur de la variable qui y mène. « Exemple : détection » en contient une ;
 - Ces deux blocs montrent sans calculer : ils n'apparaissent ni dans le script Python ni dans les tirages.
 - **Partager** : tout le projet est dans le lien, rien n'est envoyé à un serveur. Celui qui l'ouvre voit une copie, et
   son propre projet reste intact tant qu'il ne choisit pas de le remplacer.
