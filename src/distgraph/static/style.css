@@ -145,7 +145,7 @@ table.io th, table.io td { text-align: left; vertical-align: top; } table.io th 
 #variables .row { display: flex; align-items: center; gap: 3px; margin-bottom: 4px; } #variables input { width: 0; flex: 1; padding: 2px 5px; }
 #palette #variables .remove { width: auto; padding: 0 3px; border: 0; color: var(--ink-2); } #palette #variables > button { border-color: var(--axis); }
 [aria-invalid=true] { border-color: var(--bad); }
-#palette > button { touch-action: pan-y; user-select: none; cursor: grab; }
+#palette .item { touch-action: pan-y; user-select: none; cursor: grab; }
 #ghost { position: fixed; z-index: 20; pointer-events: none; transform: translate(-50%, -50%); padding: 6px 12px; font-weight: 600; background: var(--surface); border: 1px dashed var(--axis); border-radius: 8px; opacity: .7; }
 #ghost.ok { border: 1px solid var(--accent); opacity: 1; }
 .law { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; } .law b { min-width: 42px; } .law select, .law input { flex: 1; width: 0; color: var(--ink); padding: 1px 6px; font-size: 13px; }
@@ -163,16 +163,31 @@ table.io th, table.io td { text-align: left; vertical-align: top; } table.io th 
 #chat form { display: flex; gap: 6px; padding: 8px 12px 4px; } #chat form button { min-height: 36px; white-space: nowrap; } #chat-text { flex: 1; }
 #chat form.busy { opacity: .5; pointer-events: none; } #chat-mic { font-weight: 600; } #chat-mic[aria-pressed=true] { background: var(--real); border-color: var(--real); color: #191919; }
 #chat small { padding: 0 12px 9px; color: var(--ink-2); font-size: 11px; }
+.slider { grid-column: 1 / -1; width: 100%; height: 16px; margin: 0; padding: 0; border: 0; background: none; appearance: none; cursor: ew-resize; touch-action: none; }
+.slider::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: var(--axis); } .slider::-moz-range-track { height: 4px; border-radius: 2px; background: var(--axis); }
+.slider::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%; background: var(--real); } .slider::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: var(--real); }
+#palette #variables .row { flex-wrap: wrap; } #palette #variables .slider { flex: 1 0 100%; width: 100%; padding: 0; }
+#mine .row { display: flex; } #palette #mine .remove { width: auto; color: var(--ink-2); } #mine > button:last-child { border-color: var(--axis) !important; margin-top: 4px; }
+.main { font-weight: 600; background: var(--ink); color: var(--surface); } .main:hover:not(:disabled) { background: var(--ink-2); }
+#over { position: absolute; z-index: 4; inset: 0 0 auto; display: grid; cursor: default; }
+#over > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; background: var(--surface); border-bottom: 1px solid var(--grid); }
+#over span { flex: 1; } #inside input { flex: 1 1 110px; font-weight: 600; } #inside .help { flex: 2 1 160px; font-weight: 400; }
+.picking .node { cursor: pointer; } .picking .node * { pointer-events: none; } .node.picked { outline: 3px solid var(--complex); outline-offset: 2px; }
+#make form { display: grid; gap: 10px; } #make label { display: grid; gap: 4px; } #make .check { display: flex; align-items: center; gap: 8px; } #make p, #share p, #csv p { margin: 0; color: var(--ink-2); } #csv p.error { color: var(--bad); }
+#make .end { display: flex; justify-content: flex-end; gap: 8px; } #share > input { width: 100%; margin: 12px 0; }
+#csv .body { display: grid; gap: 8px; margin-bottom: 12px; } #csv .file { white-space: nowrap; } .measure { fill: var(--axis); }
+.fit { display: flex; gap: 8px; align-items: center; } .fit .see { flex: 1; text-align: left; display: grid; padding: 6px 10px; } .fit small, .fit span { color: var(--ink-2); } .fit[aria-current=true] .see { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 /* Au doigt : cibles plus grandes, et 16 px pour que l'iPhone ne zoome pas sur les champs. */
 @media (pointer: coarse) {
   input, select, #palette #variables input { font-size: 16px; }
+  .slider { height: 30px; }
   .port { width: 44px; height: 44px; top: -4px; } .port::after { inset: 14px; }
   .port.in { left: -23px; } .port.out { right: -23px; }
   .node .remove { min-width: 34px; min-height: 34px; } .wire-hit { stroke-width: 28; }
 }
 @media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
   header { overflow-x: auto; white-space: nowrap; padding: 6px 8px; scrollbar-width: none; }
-  header button, header .file { flex: none; padding: 8px 12px; } header > * { order: 2; } #undo, #redo, #fit { order: 1; } #file, .grow { display: none; }
+  header button, header .file { flex: none; padding: 8px 12px; } header > * { order: 2; } #undo, #redo, #fit, #share-it { order: 1; } #file, .grow { display: none; }
   #status { position: fixed; z-index: 6; top: 56px; left: 50%; transform: translateX(-50%); max-width: 92vw; white-space: normal; padding: 4px 12px;
     background: var(--surface); border: 1px solid var(--grid); border-radius: 14px; pointer-events: none; }
   #status:empty { display: none; }
@@ -180,7 +195,7 @@ table.io th, table.io td { text-align: left; vertical-align: top; } table.io th 
   #palette, #inspector { display: none; position: absolute; z-index: 5; inset: auto 0 0; width: auto; max-height: 68%; padding: 8px 14px 16px;
     border: 0; border-top: 1px solid var(--axis); border-radius: 14px 14px 0 0; box-shadow: 0 -4px 20px rgb(0 0 0 / .15); overscroll-behavior: contain; }
   [data-sheet=palette] #palette { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; } [data-sheet=detail] #inspector { display: block; }
-  #palette h2, #variables { grid-column: 1 / -1; } #palette h2 { margin: 8px 0 0; }
+  #palette h2, #variables { grid-column: 1 / -1; } #mine, #edges { display: contents; } #palette #mine .remove { min-width: 42px; } #over button, dialog button, dialog .file { min-height: 40px; } #palette h2 { margin: 8px 0 0; }
   #palette button { min-height: 42px; padding: 6px 10px; border-color: var(--grid); } #palette #variables .remove { min-width: 42px; }
   #variables input { padding: 8px; }
   #bar { display: flex; gap: 8px; padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--grid); }

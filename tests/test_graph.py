@@ -88,7 +88,7 @@ def test_zero_median_is_displayed_as_zero():
 def test_every_source_is_offered_as_a_law():
     from distgraph.blocks import BLOCKS, LAWS
     offered = [t for types in LAWS.values() for t in types]
-    assert sorted(offered) == sorted(t for t, b in BLOCKS.items() if not b.inputs)
+    assert sorted(offered) == sorted(t for t, b in BLOCKS.items() if not b.inputs and t != "input")     # « input » : port d'un bloc composé
 
 
 def test_web_entry_point():

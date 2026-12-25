@@ -50,6 +50,18 @@ Déjà là : deux exemples sans guidage, celui du premier lancement (dés) et «
 - [ ] Page d'accueil claire, avec la phrase du but.
 - [ ] Mode simple qui masque les options avancées.
 
+## Pour plus tard
+
+- [ ] **Bloc d'affichage 2D** : faire varier une variable et tracer une sortie en fonction d'elle, `f(variable)`,
+  ou tracer deux sorties l'une contre l'autre. La courbe ROC (détection contre fausse alarme) en est un cas particulier.
+
+## Fait
+
+- [x] Blocs composés : entrées, sorties, réglages, librairie personnelle.
+- [x] Partage d'un projet par un simple lien.
+- [x] Curseurs sur les réglages et les variables, avec les courbes qui suivent.
+- [x] Import de mesures (CSV) et recherche de la loi qui leur ressemble.
+
 ## À décider
 
 - Colorer les fils dès le lancement, au lieu de les afficher gris jusqu'au premier calcul (pas encore noté).

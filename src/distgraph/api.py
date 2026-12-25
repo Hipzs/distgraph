@@ -20,7 +20,7 @@ EXAMPLE = {
         {"id": "n1", "type": "die", "name": "Dé", "x": 40, "y": 60, "params": {"sides": 6}},
         {"id": "n2", "type": "repeat", "name": "4 dés, garder 3", "x": 330, "y": 40,
          "params": {"n": 4, "agg": "sum_top", "k": 3}},
-        {"id": "n3", "type": "normal", "name": "Adversaire", "x": 40, "y": 400,
+        {"id": "n3", "type": "normal", "name": "Adversaire", "x": 40, "y": 470,
          "params": {"mu": 11, "sigma": 2.5}},
         {"id": "n4", "type": "compare", "name": "Victoire", "x": 620, "y": 250, "params": {"op": ">"}},
     ],
@@ -72,6 +72,12 @@ def sample(body):
     return Graph(body["graph"]).sample_csv(body["nodes"], int(body["n"]), body.get("seed"))
 
 
+def fit(body):
+    """Mesures importées -> lois du catalogue qui leur ressemblent, de la meilleure à la moins bonne."""
+    from .fit import fit as run
+    return run(body["text"], body.get("column"))
+
+
 def solve(body):
     from .solve import solve as run
     return run(Graph(body["graph"]), body["node"], body["variable"], body["target"])
@@ -100,7 +106,7 @@ def handle_json(path, text):
     try:
         if path == "/api/sample":
             return json.dumps({"ok": sample(body)})
-        out = {"/api/matrix": read_matrix, "/api/solve": solve, "/api/learn": learn, "/api/derive": derive}.get(path, lambda b: evaluate(b, "projet.json"))(body)
+        out = {"/api/matrix": read_matrix, "/api/solve": solve, "/api/learn": learn, "/api/derive": derive, "/api/fit": fit}.get(path, lambda b: evaluate(b, "projet.json"))(body)
         return json.dumps({"ok": out}, allow_nan=False)
     except (ValueError, KeyError, TypeError) as e:
         return json.dumps({"error": str(e) or "Requête invalide."})

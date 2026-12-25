@@ -14,6 +14,7 @@ from scipy import stats
 
 from . import engine
 from .blocks import BLOCKS
+from .composite import Flat, is_custom
 from .formulas import describe, describe_component, expectation, given_probability
 from .matrices import as_matrix
 from .variables import check_name, variable
@@ -23,6 +24,7 @@ API = {n: getattr(engine, n) for n in (
     "detect", "given", "mixture", "normal", "normal_vector", "product", "threshold", "total", "uniform", "where")}
 MAX_DIM = 256          # au-delà, passer par Python
 INLINE_DIM = 8
+LATE = "Une entrée est en erreur."
 OTHER_NAMES = {"Graph", "complex", "matrix", "print", "range", "stats", "variable"}
 
 
@@ -31,8 +33,11 @@ class Graph:
 
     def __init__(self, data):
         self.data = data
+        self.top = {n["id"]: n for n in data.get("nodes", [])}      # tels que dessinés, blocs composés compris
+        flat = Flat(data) if any(map(is_custom, self.top.values())) else None
+        self.ports, self.inside, self.problems = (flat.ports, flat.inside, flat.problems) if flat else ({}, {}, {})
         self.nodes = {}
-        for n in data.get("nodes", []):
+        for n in flat.nodes if flat else data.get("nodes", []):
             if n.get("type") not in BLOCKS:
                 raise ValueError(f"Bloc inconnu : {n.get('type')!r}")
             if n["id"] in self.nodes:
@@ -41,7 +46,7 @@ class Graph:
                 n["params"].setdefault("corr", "matrix")        # projets d'avant ce choix
             self.nodes[n["id"]] = n
         self.wires = {i: {} for i in self.nodes}
-        for e in data.get("edges", []):
+        for e in flat.edges if flat else data.get("edges", []):
             if e["from"] not in self.nodes or e["to"] not in self.nodes:
                 raise ValueError("Un fil est relié à un bloc absent.")
             self.wires[e["to"]].setdefault(int(e.get("port", 0)), []).append(e["from"])
@@ -60,10 +65,10 @@ class Graph:
         return cls(json.loads(Path(path).read_text("utf-8")))
 
     def names(self):
-        return [n["name"] for n in self.nodes.values()]
+        return [n["name"] for n in self.top.values()]
 
     def __getitem__(self, name):
-        ids = [i for i, n in self.nodes.items() if n["name"] == name]
+        ids = [i for i, n in self.top.items() if n["name"] == name]
         if len(ids) != 1:
             raise KeyError(f"{'Aucun bloc' if not ids else 'Plusieurs blocs'} « {name} ». "
                            f"Blocs : {', '.join(self.names())}")
@@ -133,10 +138,22 @@ class Graph:
     def variable(self, node_id):
         """La variable aléatoire d'un bloc ; ValueError si elle n'est pas calculable."""
         self._build()
-        out = self._built[node_id]
+        out = self._built[self.real(node_id)]
         if isinstance(out, ValueError):
-            raise out
+            raise self._cause(node_id)
         return out
+
+    def real(self, node_id):
+        """Bloc simple derrière un bloc composé (« n5 », ou « n5:1 » pour sa deuxième sortie)."""
+        return self.ports.get(node_id, node_id)
+
+    def _cause(self, node_id):
+        """L'erreur d'un bloc ; pour un bloc composé, celle du bloc fautif à l'intérieur."""
+        prefix = self.inside.get(str(node_id).split(":")[0])
+        for i, e in self._built.items() if prefix else ():
+            if i.startswith(prefix) and isinstance(e, ValueError) and str(e) != LATE:
+                return e if i in self.problems else ValueError(f"{self.nodes[i]['name']} : {e}")
+        return self._built[self.real(node_id)]
 
     def _build(self):
         if self._built:
@@ -145,8 +162,11 @@ class Graph:
             self._built[i] = ValueError("Ce bloc est pris dans une boucle.")
         for pos, i in enumerate(self.order()):
             srcs = {s for ss in self.wires[i].values() for s in ss}
+            if i in self.problems:
+                self._built[i] = ValueError(self.problems[i])
+                continue
             if any(isinstance(self._built[s], ValueError) for s in srcs):
-                self._built[i] = ValueError("Une entrée est en erreur.")
+                self._built[i] = ValueError(LATE)
                 continue
             names = {s: f"_{n}" for n, s in enumerate(srcs)}
             try:
@@ -162,7 +182,7 @@ class Graph:
     def solve(self, block, variable, target):
         """Valeur de `variable` pour laquelle l'espérance du bloc vaut `target` (nom ou identifiant du bloc)."""
         from .solve import solve
-        ids = [i for i, n in self.nodes.items() if n["name"] == block] or [i for i in self.nodes if i == block]
+        ids = [i for i, n in self.top.items() if n["name"] == block] or [i for i in self.top if i == block]
         if len(ids) != 1:
             raise KeyError(f"{'Aucun bloc' if not ids else 'Plusieurs blocs'} « {block} ».")
         return solve(self, ids[0], variable, target)["value"]
@@ -170,10 +190,15 @@ class Graph:
     def evaluate(self, **options):
         """{id: Law ou ValueError} pour tous les blocs."""
         self._build()
-        ok = {i: v for i, v in self._built.items() if not isinstance(v, ValueError)}
+        shown = set(self.nodes)
+        if self.ports:          # le contenu d'un bloc composé n'est pas affiché : on ne calcule que ses sorties
+            shown = {self.real(i) for i in [*self.top, *self.ports]}
+            shown |= {s for i in shown if self.nodes[i]["type"] in ("given", "detect") for ss in self.wires[i].values() for s in ss}
+        ok = {i: v for i, v in self._built.items() if i in shown and not isinstance(v, ValueError)}
         self.solver = engine.ExactSolver()
         laws = dict(zip(ok, engine.evaluate(ok.values(), solver=self.solver, **options)))
-        return {i: laws.get(i, self._built[i]) for i in self.nodes}
+        out = {i: laws.get(i, self._built[i]) for i in self.nodes if i in shown}
+        return {**out, **{p: self._cause(p) if isinstance(out[i], ValueError) else out[i] for p, i in self.ports.items()}}
 
     def summaries(self, **options):
         """Tout ce que l'interface affiche, par bloc."""
@@ -183,7 +208,8 @@ class Graph:
         self.laws = self.evaluate(**options)
         if self.variables:
             literal = LiteralSolver(self.solver)
-        for i, law in self.laws.items():
+        for i in [i for i in self.laws if i in self.nodes]:
+            law = self.laws[i]
             if isinstance(law, ValueError):
                 out[i] = {"error": str(law)}
             else:
@@ -205,7 +231,9 @@ class Graph:
                     out[i]["marginal"] = describe_component(self._built[i], self.solver)
                     if out[i]["marginal"]:
                         out[i]["expectation"] = expectation(self._built[i][0], self.solver)
-        return out
+        for p, i in self.ports.items():
+            out[p] = {"error": str(self.laws[p])} if isinstance(self.laws[p], ValueError) else out[i]
+        return {i: r for i, r in out.items() if i in self.top or i in self.ports}
 
     def _detection(self, node_id, law):
         """Seuil, probabilités et courbe COR (Pd en fonction de Pfa)."""
@@ -226,7 +254,7 @@ class Graph:
             raise ValueError("Fichier trop gros : réduis le nombre de points.")
         head, cols = [], []
         for i, r, x in zip(ids, rvs, engine.sample(n, *rvs, seed=seed)):
-            name = self.nodes[i]["name"]
+            name = self.nodes[self.real(i)]["name"]
             for j in range(r.dim or 1):
                 label, c = (f"{name}[{j + 1}]", x[:, j]) if r.dim else (name, x)
                 head += [f"{label} (re)", f"{label} (im)"] if r.is_complex else [label]
@@ -245,7 +273,7 @@ class Graph:
             names[i] = _identifier(self.nodes[i]["name"], taken)
             taken.add(names[i])
             if isinstance(self._built[i], ValueError):
-                lines.append(f"# {names[i]} : {self._built[i]}")
+                lines.append(f"# {names[i]} : {' '.join(str(self._built[i]).split())}")     # une seule ligne, sinon la suite serait du code
             else:
                 lines.append(f"{names[i]} = {self.expression(i, names, file)}")
         body = "\n".join(lines)

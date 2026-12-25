@@ -14,7 +14,7 @@ from . import api, rules
 from .graph import Graph
 
 STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
-          **{f"/{n}": (n, "text/javascript") for n in ("math.js", "assistant.js", "llm.js", "llm.worker.js")},
+          **{f"/{n}": (n, "text/javascript") for n in ("math.js", "assistant.js", "composite.js", "llm.js", "llm.worker.js")},
           "/style.css": ("style.css", "text/css")}
 MAX_BODY = 40_000_000
 
@@ -77,6 +77,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, api.learn(body))
             elif self.path == "/api/derive":
                 self._send(200, api.derive(body))
+            elif self.path == "/api/fit":
+                self._send(200, api.fit(body))
             elif self.path == "/api/sample":
                 csv = api.sample(body)
                 self._send(200, csv.encode(), "text/csv")

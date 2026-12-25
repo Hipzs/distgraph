@@ -1,11 +1,14 @@
 import { math } from "./math.js";
 import { apply, projectText } from "./assistant.js";
+import * as C from "./composite.js";
 import * as llm from "./llm.js";
 
 const $ = s => document.querySelector(s);
 const canvas = $("#canvas"), layer = $("#nodes"), wires = $("#wire-layer");
 const SVG = "http://www.w3.org/2000/svg";
 
+// `root` est le projet ; `graph` est ce qui est affiché : le projet, ou l'intérieur d'un bloc composé (le dernier de `inside`).
+let root, inside = [], shown = {}, guest = null;
 let graph, blocks, matrices = {}, results = {}, python = "", selected = null, mode = "y";
 let view = { x: 0, y: 0, k: 1 }, asked = {}, draws = { n: 1000, seed: "" };
 let past = [], future = [], snapshot = "";
@@ -33,9 +36,23 @@ const fmt = (x, d = 4) => x == null ? "—"
 const pct = p => p > 0 && p < 1e-4 ? "< 0,01 %" : p < 1 && p > 0.9999 ? "> 99,99 %"
   : (100 * p).toLocaleString("fr-FR", { maximumFractionDigits: 2 }) + " %";
 // Le graphe et les seules matrices importées qu'il utilise encore.
-function payload(g = graph) {
-  const keys = g.nodes.map(n => n.params.cov?.ref).filter(k => k && matrices[k]);
-  return keys.length ? { ...g, matrices: Object.fromEntries(keys.map(k => [k, matrices[k]])) } : g;
+function payload(g = graph, defs = root.custom) {
+  const custom = C.closure([...g.nodes, ...(g === graph ? [] : inside.map(type => ({ type })))], defs);
+  const keys = [g, ...Object.values(custom)].flatMap(d => d.nodes.map(n => n.params.cov?.ref)).filter(k => k && matrices[k]), { custom: _, ...rest } = g;
+  return { ...rest, ...(Object.keys(custom).length ? { custom } : {}), ...(keys.length ? { matrices: Object.fromEntries(keys.map(k => [k, matrices[k]])) } : {}) };
+}
+// Un bloc composé peut avoir plusieurs sorties : « n5 » est la première, « n5:1 » la suivante.
+const outKey = (id, out) => out ? `${id}:${out}` : id;
+const source = e => results[outKey(e.from, e.out)];
+const keyOf = id => outKey(id, shown[id] < (blocks[node(id)?.type]?.outputs?.length ?? 0) ? shown[id] : 0);
+function setGraph(g) {
+  if (inside.length) root.custom[inside.at(-1)] = g; else root = g;
+  graph = g;
+}
+// Les blocs composés du projet s'ajoutent au catalogue, avec leurs ports et leurs réglages du moment.
+function register() {
+  for (const k of Object.keys(blocks)) if (C.isCustom(k)) delete blocks[k];
+  for (const [k, def] of Object.entries(root.custom)) blocks[k] = C.describe(k, def);
 }
 const typeOf = r => !r || r.error ? null : r.complex ? "complex" : "real";
 const typeName = r => (r.complex ? "complexe" : "réel") + (r.vector ? " × " + r.dim : "");
@@ -81,8 +98,10 @@ function zoomTo(id) {
 
 // --- modifications, historique, enregistrement -------------------------------
 function changed({ redraw = true, compute = true } = {}) {
-  const now = JSON.stringify(graph);
+  if (inside.length) C.refreshPorts(root, inside.at(-1));
+  const now = JSON.stringify(root);
   if (now === snapshot) return;
+  register();
   past.push(snapshot); if (past.length > 200) past.shift();
   future = []; snapshot = now;
   after(redraw, compute);
@@ -93,20 +112,24 @@ function after(redraw, compute) {
   $("#undo").disabled = !past.length; $("#redo").disabled = !future.length;
   $("#empty").hidden = graph.nodes.length > 0;
   clearTimeout(saveTimer);
+  if (guest) return status("Projet reçu, pas encore enregistré");
   status("Modifications en cours…");
   saveTimer = setTimeout(save, 500);
 }
+const whole = g => payload(g, g.custom);
 async function save() {
   const sent = snapshot;
   try {
-    await post("/api/save", { graph: payload(JSON.parse(sent)) });
+    await post("/api/save", { graph: whole(JSON.parse(sent)) });
     if (sent === snapshot) status(saved);
     if (small.matches) setTimeout(() => $("#status").textContent === saved && status(""), 1500);
   } catch (e) { status("Non enregistré. " + e.message, true); }
 }
 function travel(from, to) {
   if (!from.length) return;
-  to.push(snapshot); snapshot = from.pop(); graph = JSON.parse(snapshot);
+  to.push(snapshot); snapshot = from.pop(); root = JSON.parse(snapshot);
+  while (inside.length && !root.custom[inside.at(-1)]) inside.pop();
+  graph = inside.length ? root.custom[inside.at(-1)] : root; register();
   if (!node(selected)) selected = null;
   after(true, true);
 }
@@ -143,7 +166,7 @@ function schedule() {
 }
 async function compute() {
   const run = ++evalRun, x = asked[selected];
-  const query = selected && x !== undefined && x !== "" ? { node: selected, x: +x } : null;
+  const query = selected && x !== undefined && x !== "" ? { node: keyOf(selected), x: +x } : null;
   // Les vecteurs coûtent cher : un brouillon d'abord, le calcul complet ensuite.
   const passes = graph.nodes.some(n => n.type === "vector" || n.params.dim !== undefined && n.params.dim !== 1 && n.params.dim !== "1") ? [true, false] : [false];
   try {
@@ -162,6 +185,57 @@ async function compute() {
   }
 }
 
+// Pendant qu'un curseur bouge : un brouillon à la fois, le suivant part dès que le précédent est rendu.
+let flying = false, again = false;
+async function live() {
+  clearTimeout(evalTimer);
+  if (flying) { again = true; return; }
+  flying = true;
+  do {
+    again = false;
+    const run = ++evalRun;
+    try {
+      const r = await post("/api/evaluate", { graph: payload(), draft: true });
+      if (run === evalRun) { ({ results, python } = r); graph.nodes.forEach(showResult); drawWires(); inspect(); }
+    } catch (e) { if (run === evalRun) status(e.message, true); }
+  } while (again);
+  flying = false;
+}
+// Un pas « rond » : 0,01, 0,02, 0,05, 0,1…
+const nice = x => { const m = 10 ** Math.floor(Math.log10(x)); return [1, 2, 5, 10].find(k => k * m >= x * .999) * m; };
+// Étendue du curseur : les limites du réglage quand elles sont proches, sinon jusqu'au double de la valeur.
+function span(v, { min, max, int }) {
+  if (min > 0 && max <= 1) return { log: true, a: Math.log10(Math.min(1e-6, v)), b: Math.log10(v > .5 ? max : .5) };
+  if (min != null && max != null && max - min <= 1) return { a: min, b: max, step: (max - min) / 100 };
+  let b = v ? nice(2 * Math.abs(v)) : 5, a = min > 0 && !int ? b / 200 : min ?? -b;
+  if (int) b = Math.max(10, b);
+  if (max != null) b = Math.min(b, max);
+  if (v < 0 && b < v) b = 0;
+  return { a, b, step: int ? 1 : nice((b - a) / 200) };
+}
+// Le curseur d'un champ : `get` et `set` lisent et écrivent la valeur ; caché quand le champ contient une expression.
+function slider(field, label, limits, get, set) {
+  const bar = el("input", { type: "range", className: "slider", "aria-label": label + ", curseur" });
+  let s;
+  const place = () => {
+    const v = get();
+    bar.hidden = typeof v !== "number" || limits.min != null && v < limits.min || limits.max != null && v > limits.max;
+    if (bar.hidden) return;
+    s = span(v, limits);
+    bar.min = s.a; bar.max = s.b; bar.step = s.log ? .02 : limits.int ? 1 : "any"; bar.value = s.log ? Math.log10(v) : v;
+    bar.title = s.log ? "" : `De ${fmt(s.a)} à ${fmt(s.b)}`;
+  };
+  bar.oninput = () => {
+    const x = s.log ? +(10 ** bar.value).toPrecision(2) : +Math.min(s.b, Math.max(s.a, Math.round(bar.value / s.step) * s.step)).toPrecision(10);
+    if (x === get()) return;
+    set(x); field.value = x; field.removeAttribute("aria-invalid"); live();
+  };
+  bar.onchange = () => { place(); changed({ redraw: false }); };
+  field.addEventListener("input", place);
+  place();
+  return bar;
+}
+
 // --- variables ---------------------------------------------------------------
 // « 0,5 » devient 0.5 ; tout ce qui n'est pas un nombre reste une expression.
 function numeric(text) {
@@ -170,13 +244,13 @@ function numeric(text) {
 }
 function renderVariables() {
   const list = graph.variables;
-  const add = el("button", {}, "Ajouter une variable");
+  const add = el("button", {}, inside.length ? "Ajouter un réglage" : "Ajouter une variable");
   add.onclick = () => {
     const free = ["sigma", "A", "n", "k", "mu", "lambda_", ...Array.from({ length: 99 }, (_, i) => "a" + (i + 1))];
     list.push({ name: free.find(f => !list.some(v => v.name === f)), value: 1 });
     changed(); $("#variables .row:last-of-type input").select();
   };
-  $("#variables").replaceChildren(el("h2", {}, "Variables"), ...list.map((v, i) => {
+  $("#variables").replaceChildren(el("h2", {}, inside.length ? "Réglages du bloc" : "Variables"), ...list.map((v, i) => {
     const name = el("input", { value: v.name, "aria-label": "Nom de la variable" }), value = el("input", { value: v.value, inputMode: "decimal", "aria-label": "Valeur de " + v.name });
     name.dataset.key = `var${i}:name`; value.dataset.key = `var${i}:value`;
     name.onchange = () => {
@@ -187,6 +261,7 @@ function renderVariables() {
       const old = new RegExp(`\\b${v.name}\\b`, "g");
       for (const n of graph.nodes) for (const p of blocks[n.type].params)
         if (["int", "float"].includes(p.kind) && typeof n.params[p.name] === "string") n.params[p.name] = n.params[p.name].replace(old, to);
+      if (inside.length) C.renameSetting(root, inside.at(-1), v.name, to);
       v.name = to; changed();
     };
     value.oninput = () => {
@@ -197,7 +272,10 @@ function renderVariables() {
     value.onblur = () => { value.value = v.value; value.removeAttribute("aria-invalid"); };
     const drop = el("button", { className: "remove", "aria-label": "Supprimer la variable " + v.name }, "×");
     drop.onclick = () => { list.splice(i, 1); changed(); };
-    return el("div", { className: "row" }, name, "=", value, drop);
+    // Une variable qui sert de nombre de tirages, de faces… reste entière.
+    const uses = new RegExp(`\\b${v.name}\\b`), int = graph.nodes.some(n => blocks[n.type].params.some(p => p.kind === "int" && uses.test(n.params[p.name])));
+    const bar = slider(value, v.name, int ? { int, min: 1 } : v.value > 0 ? { min: 1e-9 } : {}, () => v.value, x => { v.value = x; });
+    return el("div", { className: "row" }, name, "=", value, drop, bar);
   }), add);
 }
 
@@ -205,13 +283,14 @@ function renderVariables() {
 const defaults = b => Object.fromEntries(b.params.map(p => [p.name, structuredClone(p.default)]));
 // Ajoute un bloc sous le point (x, y) de l'écran, ou au centre.
 function add(type, at) {
+  if (C.isCustom(type) && !root.custom[type]) { type = C.bring(library[type], root.custom, matrices); register(); }
   const b = blocks[type], r = canvas.getBoundingClientRect(), [x, y] = at ?? [r.x + r.width / 2, r.y + r.height / 2];
   insert(type, b.label, defaults(b), (x - r.x - view.x) / view.k - 124, (y - r.y - view.y) / view.k - (at ? 16 : 90));
   if (small.matches) { sheet(""); zoomTo(selected); }
 }
 // Entrée de la palette : un clic ajoute au centre, un glissement pose le bloc où on le lâche.
 function paletteItem(type, label, title) {
-  const b = el("button", { title: title + " Clique, ou glisse vers le graphe." }, label);
+  const b = el("button", { className: "item", title: title + " Clique, ou glisse vers le graphe." }, label);
   let dragged = false;
   b.onclick = () => { if (!dragged) add(type); };
   b.onpointerdown = e => {
@@ -279,13 +358,13 @@ function reaches(from, to) {
   if (from === to) return true;
   return graph.edges.some(e => e.from === from && reaches(e.to, to));
 }
-function connect(from, to, port) {
+function connect(from, to, port, out = 0) {
   if (reaches(to, from)) {
     status("Impossible : cela créerait une boucle.", true);
     return setTimeout(() => $("#status").textContent.startsWith("Impossible") && status(""), 4000);
   }
   if (!blocks[node(to).type].variadic) graph.edges = graph.edges.filter(e => e.to !== to || e.port !== port);
-  graph.edges.push({ from, to, port });
+  graph.edges.push({ from, ...(out ? { out } : {}), to, port });
   changed();
 }
 function select(id) {
@@ -298,7 +377,7 @@ function render() {
   const active = document.activeElement?.dataset?.key;
   layer.replaceChildren(...graph.nodes.map(renderNode));
   graph.nodes.forEach(showResult); showBusy();
-  renderVariables(); drawWires(); inspect();
+  renderVariables(); renderMine(); drawWires(); inspect();
   if (active) document.querySelector(`[data-key="${CSS.escape(active)}"]`)?.focus();
 }
 function renderNode(n) {
@@ -318,8 +397,12 @@ function renderNode(n) {
     p.dataset.port = port;
     ins.append(el("div", { className: "port-row" }, p, label, el("small")));
   });
-  const out = el("button", { className: "port out", "aria-label": "Sortie de " + n.name });
-  box.append(el("div", { className: "ports" }, ins, el("div", { className: "port-row right" }, out, b.output, el("small"))));
+  const outs = el("div", {}, ...(b.outputs ?? [b.output]).map((label, k) => {
+    const p = el("button", { className: "port out", "aria-label": b.outputs ? `Sortie ${label} de ${n.name}` : "Sortie de " + n.name });
+    p.dataset.out = k;
+    return el("div", { className: "port-row right" }, p, label, el("small"));
+  }));
+  box.append(el("div", { className: "ports" }, ins, outs));
   for (const p of b.params) {
     if (p.name === "k" && (n.type === "repeat" || n.type === "reduce") && !/^(kth|sum_)/.test(n.params.agg)) continue;
     if (p.name === "m" && n.type === "modulus" && n.params.phase !== "psk") continue;
@@ -352,7 +435,8 @@ function renderNode(n) {
       box.querySelector(".law").after(el("label", { className: "law" }, el("b", {}, "dim"), input));
       continue;
     }
-    box.append(el("label", { className: "param" + (p.kind === "text" || p.name === "agg" || n.type === "apply" ? " wide" : "") }, el("span", {}, p.label), input));
+    box.append(el("label", { className: "param" + (p.kind === "text" || p.name === "agg" || n.type === "apply" ? " wide" : "") }, el("span", {}, p.label), input,
+      ...(["int", "float"].includes(p.kind) ? [slider(input, p.label, { min: p.min, max: p.max, int: p.kind === "int" }, () => numeric(n.params[p.name] ?? p.default), x => { n.params[p.name] = x; })] : [])));
   }
   const ring = svg("svg", { class: "ring", "aria-hidden": "true" });
   ring.append(svg("rect"));
@@ -360,7 +444,7 @@ function renderNode(n) {
   return box;
 }
 function showResult(n) {
-  const box = layer.querySelector(`[data-id="${n.id}"] .result`), r = results[n.id];
+  const box = layer.querySelector(`[data-id="${n.id}"] .result`), r = results[keyOf(n.id)];
   if (!box) return;
   box.classList.remove("stale");
   showPorts(n);
@@ -378,18 +462,19 @@ function showResult(n) {
 }
 // Étiquette chaque port avec son type : celui qui passe dans le fil, ou celui attendu.
 function showPorts(n) {
-  const box = layer.querySelector(`[data-id="${n.id}"]`), b = blocks[n.type], r = results[n.id];
+  const box = layer.querySelector(`[data-id="${n.id}"]`), b = blocks[n.type];
   const paint = (port, res, wired, text) => {
     const type = typeOf(res);
     port.className = port.className.replace(/ (wired|t-\w+)/g, "") + (wired && type ? ` wired t-${type}` : "");
     port.parentElement.querySelector("small").textContent = text;
   };
   b.inputs.forEach((inp, i) => {
-    const src = graph.edges.filter(e => e.to === n.id && e.port === i).map(e => results[e.from]).filter(typeOf);
+    const src = graph.edges.filter(e => e.to === n.id && e.port === i).map(source).filter(typeOf);
     const kinds = [...new Set(src.map(typeName))];
     paint(box.querySelector(`[data-port="${i}"]`), src.find(s => s.complex) ?? src[0], true, kinds.length ? kinds.join(" + ") : b.fallback[i] ? "ou une valeur" : inp.accepts + (b.variadic ? ", plusieurs fils" : ""));
   });
-  paint(box.querySelector(".out"), r, true, typeOf(r) ? typeName(r) : "");
+  box.querySelectorAll(".port.out").forEach((p, k) => { const r = results[outKey(n.id, k)]; paint(p, r, true, typeOf(r) ? typeName(r) : ""); });
+  const r = results[keyOf(n.id)];
   box.classList.remove("t-real", "t-complex");
   if (typeOf(r)) box.classList.add("t-" + typeOf(r));
 }
@@ -404,11 +489,11 @@ const curve = ([x1, y1], [x2, y2]) => {
 };
 function drawWires() {
   wires.replaceChildren(...graph.edges.map(e => {
-    const d = curve(portAt(e.from, ".out"), portAt(e.to, `[data-port="${e.port}"]`));
+    const d = curve(portAt(e.from, `.out[data-out="${e.out ?? 0}"]`), portAt(e.to, `[data-port="${e.port}"]`));
     const hit = svg("path", { d, class: "wire-hit" }), g = svg("g");
     hit.append(svg("title", {}, "Cliquer pour débrancher"));
     hit.addEventListener("click", () => { graph.edges.splice(graph.edges.indexOf(e), 1); changed(); });
-    g.append(hit, svg("path", { d, class: `wire${typeOf(results[e.from]) ? " t-" + typeOf(results[e.from]) : ""}${results[e.from]?.vector ? " vector" : ""}` }));
+    g.append(hit, svg("path", { d, class: `wire${typeOf(source(e)) ? " t-" + typeOf(source(e)) : ""}${source(e)?.vector ? " vector" : ""}` }));
     return g;
   }));
 }
@@ -422,10 +507,10 @@ function fit() {
   if (!boxes.length) { view = { x: 0, y: 0, k: 1 }; return applyView(); }
   const [x0, y0] = [0, 1].map(i => Math.min(...boxes.map(b => b[i])));
   const [x1, y1] = [2, 3].map(i => Math.max(...boxes.map(b => b[i])));
-  const { width: w, height, top } = canvas.getBoundingClientRect(), chat = $("#chat");
-  const h = chat.hidden ? height : Math.max(160, chat.getBoundingClientRect().top - top);      // au-dessus de l'assistant
+  const { width: w, height, top } = canvas.getBoundingClientRect(), chat = $("#chat"), bar = $("#over").offsetHeight;
+  const h = (chat.hidden ? height : Math.max(160 + bar, chat.getBoundingClientRect().top - top)) - bar;      // au-dessus de l'assistant
   const k = Math.max(0.2, Math.min(1, (w - 60) / (x1 - x0), (h - 60) / (y1 - y0)));
-  view = { k, x: (w - (x1 + x0) * k) / 2, y: (h - (y1 + y0) * k) / 2 };
+  view = { k, x: (w - (x1 + x0) * k) / 2, y: bar + (h - (y1 + y0) * k) / 2 };
   applyView();
 }
 
@@ -485,11 +570,16 @@ function tapPort(id, port) {
   const out = port.classList.contains("out"), from = armed;
   if (!from || from.id === id || from.out === out) return arm(from?.port === port ? null : { id, port, out });
   arm(null);
-  from.out ? connect(from.id, id, +port.dataset.port) : connect(id, from.id, +from.port.dataset.port);
+  from.out ? connect(from.id, id, +port.dataset.port, +from.port.dataset.out) : connect(id, from.id, +from.port.dataset.port, +port.dataset.out);
 }
 canvas.addEventListener("pointerdown", e => {
-  if (e.button || e.target.closest(".wire-hit")) return;
+  if (e.button || e.target.closest(".wire-hit, #over")) return;
   const box = e.target.closest(".node"), port = e.target.closest(".port");
+  if (box && (picked || e.shiftKey && !port && !e.target.closest("input, select, button"))) {
+    e.preventDefault();
+    if (!picked) pick(selected ? [selected] : []);
+    return toggle(box.dataset.id);
+  }
   if (port) return wire(e, box.dataset.id, port);
   if (box) {
     if (selected !== box.dataset.id) select(box.dataset.id);
@@ -518,13 +608,13 @@ canvas.addEventListener("pointerdown", e => {
 function wire(e, id, port) {
   e.preventDefault();
   const out = port.classList.contains("out"), c = canvas.getBoundingClientRect();
-  const here = portAt(id, out ? ".out" : `[data-port="${port.dataset.port}"]`);
+  const here = portAt(id, out ? `.out[data-out="${port.dataset.out}"]` : `[data-port="${port.dataset.port}"]`);
   const ghost = svg("path", { class: "wire" }); wires.append(ghost);
   // On peut lâcher n'importe où sur le bloc : l'entrée libre la plus logique est prise.
   const find = ev => {
     const t = document.elementFromPoint(ev.clientX, ev.clientY), box = t?.closest(".node");
     if (!box || box.dataset.id === id) return null;
-    if (!out) return box.querySelector(".out");
+    if (!out) return t.closest(".port.out") ?? box.querySelector(".out");
     const exact = t.closest(".port.in"); if (exact) return exact;
     return freeInput(box);
   };
@@ -538,7 +628,7 @@ function wire(e, id, port) {
     if (ev.type === "pointerup" && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 6) return tapPort(id, port);
     if (ev.type === "pointercancel" || !(target = find(ev))) return;
     const other = target.closest(".node").dataset.id;
-    out ? connect(id, other, +target.dataset.port) : connect(other, id, +port.dataset.port);
+    out ? connect(id, other, +target.dataset.port, +port.dataset.out) : connect(other, id, +port.dataset.port, +target.dataset.out);
   });
 }
 canvas.addEventListener("wheel", e => {
@@ -551,6 +641,7 @@ canvas.addEventListener("wheel", e => {
   applyView();
 }, { passive: false });
 addEventListener("keydown", e => {
+  if (e.key === "Escape" && picked && !e.target.closest("dialog")) return pick(null);
   // Un texte sélectionné garde le copier habituel ; sinon Ctrl+C copie le bloc, même depuis un de ses champs.
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "c" && selected && !e.target.closest("dialog, #palette, #inspector")) {
     const f = e.target, inField = f.matches("input") && f.selectionStart !== f.selectionEnd;
@@ -681,7 +772,7 @@ function sampling(n) {
   };
   return [el("h2", {}, "Tirer des points (CSV)"),
     el("div", { className: "ask" }, el("label", {}, "Points ", count), el("label", {}, "Graine ", seed)),
-    el("div", { className: "ask" }, get("Ce bloc", () => [n.id]),
+    el("div", { className: "ask" }, get("Ce bloc", () => [keyOf(n.id)]),
       get("Tous les blocs, mêmes tirages", () => graph.nodes.filter(m => results[m.id] && !results[m.id].error).map(m => m.id)))];
 }
 const path = pts => "M" + pts.map(p => p.map(v => v.toFixed(2)).join(",")).join("L");
@@ -804,7 +895,7 @@ let quest = {};
 // « Quelle valeur de snr donne Pd = 0,9 ? »
 // Le calcul développé par SymPy, étape par étape.
 function developing(n, r) {
-  const at = JSON.stringify([graph.nodes.map(m => [m.id, m.type, m.params]), graph.edges, graph.variables]);      // déplacer un bloc n'efface rien
+  const at = JSON.stringify([keyOf(n.id), graph.nodes.map(m => [m.id, m.type, m.params]), graph.edges, graph.variables, root.custom]);      // déplacer un bloc n'efface rien
   if (steps.node !== n.id || steps.at !== at) steps = { node: n.id, at };
   const q = steps, out = [];
   if (r.learn && !tried.has(ruleOf(r))) {
@@ -822,7 +913,7 @@ function developing(n, r) {
   const go = el("button", { disabled: !!q.busy }, q.busy ? "SymPy développe le calcul…" : "Développer le calcul");
   go.onclick = async () => {
     q.busy = true; q.error = ""; inspect();
-    try { q.result = await post("/api/derive", { graph: payload(), node: n.id }); } catch (e) { q.error = e.message; }
+    try { q.result = await post("/api/derive", { graph: payload(), node: keyOf(n.id) }); } catch (e) { q.error = e.message; }
     q.busy = false;
     if (steps === q) inspect();
   };
@@ -846,7 +937,7 @@ function solving(n, r) {
     const goal = numeric(target.value), run = quest = { ...quest, target: target.value, goal, at: snapshot, result: null, error: "" };
     if (typeof goal !== "number") { run.error = "Écris la valeur voulue, par exemple 0,9."; return inspect(); }
     run.busy = true; inspect();
-    try { run.result = await post("/api/solve", { graph: payload(), node: n.id, variable: run.variable, target: goal }); }
+    try { run.result = await post("/api/solve", { graph: payload(), node: keyOf(n.id), variable: run.variable, target: goal }); }
     catch (e) { run.error = e.message; }
     run.busy = false;
     if (quest === run) inspect();
@@ -869,7 +960,7 @@ function table(head, rows) {
     el("tbody", {}, ...rows.map(r => el("tr", {}, ...r.map(c => el("td", {}, c))))));
 }
 function inspect() {
-  const box = $("#inspector"), n = node(selected), r = results[selected];
+  const box = $("#inspector"), n = node(selected), r = n && results[keyOf(selected)];
   const focused = document.activeElement?.id === "ask", open = box.querySelector("details")?.open;
   $("#tip").hidden = true;
   box.classList.remove("stale");
@@ -878,14 +969,20 @@ function inspect() {
   box.classList.toggle("t-complex", !!r?.complex);
   const io = (l, items) => items.length ? el("tr", {}, el("th", {}, l), el("td", {}, items.join(", "))) : "";
   const flows = b.inputs.map((inp, i) => {
-    const src = graph.edges.filter(e => e.to === n.id && e.port === i).map(e => node(e.from).name + (typeOf(results[e.from]) ? ` (${typeName(results[e.from])})` : ""));
+    const src = graph.edges.filter(e => e.to === n.id && e.port === i).map(e => node(e.from).name + (e.out ? ` ${blocks[node(e.from).type].outputs[e.out]}` : "") + (typeOf(source(e)) ? ` (${typeName(source(e))})` : ""));
     return inp.name + " ← " + (src.join(" + ") || (b.fallback[i] ? String(n.params[b.fallback[i]] ?? 0) : "rien de branché"));
   });
   const twin = el("button", { title: "Ctrl+C puis Ctrl+V" }, "Dupliquer"), drop = el("button", { title: "Suppr" }, "Supprimer");
   twin.onclick = () => { copy(); paste(); if (small.matches) { sheet(""); zoomTo(selected); } };
   drop.onclick = () => { remove(n.id); sheet(""); };
   const parts = [el("h1", {}, n.name), el("div", { className: "actions" }, twin, drop), el("p", {}, (b.law ? "Source : " + b.label.toLowerCase() : b.label) + ". " + b.help),
-    el("table", { className: "io" }, io(flows.length > 1 ? "Entrées" : "Entrée", flows), io("Sortie", [b.output + (typeOf(r) ? " : " + typeName(r) : "")]))];
+    el("table", { className: "io" }, io(flows.length > 1 ? "Entrées" : "Entrée", flows), b.outputs?.length > 1 ? io("Sorties", b.outputs) : io("Sortie", [b.output + (typeOf(r) ? " : " + typeName(r) : "")]))];
+  if (b.custom) parts.splice(2, 0, el("div", { className: "actions" }, button("Voir et modifier l'intérieur", () => enter(n.type)), keeper(n.type)));
+  if (b.outputs?.length > 1) parts.push(el("div", { className: "modes" }, ...b.outputs.map((label, k) => {
+    const x = button(label, () => { shown[n.id] = k; showResult(n); inspect(); });
+    x.setAttribute("aria-pressed", keyOf(n.id) === outKey(n.id, k));
+    return x;
+  })));
   const formulas = r?.marginal?.length ? [el("h2", {}, "Formule exacte de chaque élément, pris seul"), el("div", { className: "formulas" }, ...r.marginal.map(f => math(f))),
     el("p", {}, "La loi jointe de tous les éléments, elle, est simulée.")]
     : r?.formula?.length ? [el("h2", {}, "Formule exacte"), el("div", { className: "formulas" }, ...r.formula.map(f => math(f)))]
@@ -996,16 +1093,17 @@ function assistant() {
     say("me", text);
     const wait = say("ai", "Je réfléchis…");
     try {
-      const start = snapshot, project = () => projectText(graph, blocks, results, selected), run = a => a.actions?.length ? apply(a.actions, graph, blocks) : null;
-      let answer = await llm.ask(text, project(), blocks, graph.nodes, talk.slice(-4)), done;
+      const start = snapshot, offered = Object.fromEntries(Object.entries(blocks).filter(([k]) => inside.length || !["input", "output"].includes(k))),
+        project = () => projectText(graph, offered, results, selected), run = a => a.actions?.length ? apply(a.actions, graph, offered) : null;
+      let answer = await llm.ask(text, project(), offered, graph.nodes, talk.slice(-4)), done;
       try { done = run(answer); } catch (e) {      // une seule nouvelle chance, en expliquant l'erreur
-        answer = await llm.ask(`${text}\n(Ta réponse précédente était impossible : ${e.message})`, project(), blocks, graph.nodes, talk.slice(-4));
+        answer = await llm.ask(`${text}\n(Ta réponse précédente était impossible : ${e.message})`, project(), offered, graph.nodes, talk.slice(-4));
         try { done = run(answer); } catch (e) { throw new Error(`Je n'ai pas réussi, et rien n'a changé. ${e.message}`); }
       }
       if (snapshot !== start) throw new Error("Le projet a changé pendant ma réponse : redis-moi ta demande.");
       if (done) {
         const more = done.graph.nodes.some(n => !node(n.id));
-        graph = done.graph;
+        setGraph(done.graph);
         if (done.last || !node(selected)) selected = done.last;
         changed(); if (more) fit();
       }
@@ -1033,6 +1131,161 @@ function assistant() {
     e.onend = () => { ear = null; mic.textContent = "Parler"; mic.setAttribute("aria-pressed", false); if (heard && !chat.hidden) ask(heard, true); };
     try { e.start(); mic.textContent = "J'écoute…"; mic.setAttribute("aria-pressed", true); } catch { ear = null; }
   };
+}
+
+// --- blocs composés ---------------------------------------------------------------
+const button = (label, run, props = {}) => { const b = el("button", props, label); b.onclick = run; return b; };
+const SHELF = "distgraph-blocs";        // la librairie de cette personne, dans son navigateur, commune à tous ses projets
+let library = {}, picked = null;
+try { library = JSON.parse(localStorage.getItem(SHELF)) ?? {}; } catch { /* stockage refusé : librairie vide */ }
+function shelve(change) {
+  const before = { ...library };
+  change();
+  try { localStorage.setItem(SHELF, JSON.stringify(library)); } catch { library = before; status("La librairie n'a pas pu être enregistrée dans ce navigateur.", true); }
+  render();
+}
+const kept = id => library[id] && JSON.stringify(library[id].custom) === JSON.stringify(C.bundle(id, root.custom, matrices).custom);
+const keep = id => shelve(() => { library[id] = C.bundle(id, root.custom, matrices); });
+const keeper = id => button(kept(id) ? "Dans ma librairie" : library[id] ? "Mettre à jour ma librairie" : "Ajouter à ma librairie", () => keep(id), { disabled: !!kept(id) });
+function renderMine() {
+  const all = { ...Object.fromEntries(Object.entries(library).map(([id, p]) => [id, C.describe(id, p.custom[id])])), ...Object.fromEntries(Object.keys(root.custom).map(id => [id, blocks[id]])) };
+  // Un bloc ne peut pas se contenir lui-même.
+  const fits = id => !inside.some(p => p in C.closure([{ type: id }], { ...library[id]?.custom, ...root.custom }));
+  $("#mine").replaceChildren(el("h2", {}, "Mes blocs"), ...Object.entries(all).filter(([id]) => fits(id)).map(([id, b]) => {
+    const item = paletteItem(id, b.label, b.help);
+    if (!library[id]) return item;
+    return el("div", { className: "row" }, item, button("×", () => confirm(`Retirer « ${b.label} » de ta librairie ? Les projets qui l'utilisent le gardent.`) && shelve(() => { delete library[id]; }), { className: "remove", "aria-label": `Retirer ${b.label} de la librairie` }));
+  }), button("Créer un bloc", () => { if (small.matches) sheet(""); graph.nodes.length ? pick(selected ? [selected] : []) : make([]); }));
+  $("#edges").hidden = !inside.length;
+  // Bandeau : où l'on est.
+  const def = graph, bar = $("#inside");
+  bar.hidden = !inside.length;
+  if (!inside.length) return;
+  const name = el("input", { value: def.label, "aria-label": "Nom du bloc" }), help = el("input", { value: def.help, placeholder: "À quoi il sert", "aria-label": "Description du bloc" });
+  name.dataset.key = "inside:name"; help.dataset.key = "inside:help"; help.className = "help";
+  name.onchange = () => { def.label = name.value.trim() || def.label; changed(); };
+  help.onchange = () => { def.help = help.value.trim(); changed(); };
+  bar.replaceChildren(button("‹ Terminer", leave, { className: "main" }), name, help, keeper(inside.at(-1)));
+}
+function go() { results = {}; quest = {}; asked = {}; shown = {}; pick(null); render(); fit(); schedule(); $("#empty").hidden = graph.nodes.length > 0; }
+function enter(id) {
+  if (small.matches) sheet("");
+  inside.push(id); graph = root.custom[id]; selected = null; go();
+}
+function leave() {
+  const id = inside.pop();
+  graph = inside.length ? root.custom[inside.at(-1)] : root;
+  selected = graph.nodes.find(n => n.type === id)?.id ?? null; go();
+}
+// Choisir les blocs à réunir : on les touche un par un.
+function pick(ids) {
+  picked = ids && new Set(ids.filter(id => !["input", "output"].includes(node(id)?.type)));
+  document.body.classList.toggle("picking", !!picked);
+  showPicked();
+}
+function toggle(id) {
+  if (["input", "output"].includes(node(id).type)) return;
+  picked.delete(id) || picked.add(id); showPicked();
+}
+function showPicked() {
+  layer.querySelectorAll(".node").forEach(e => e.classList.toggle("picked", !!picked?.has(e.dataset.id)));
+  const bar = $("#pick"), n = picked?.size ?? 0;
+  bar.hidden = !picked;
+  if (picked) bar.replaceChildren(el("span", {}, n ? `${n} bloc${n > 1 ? "s" : ""} à réunir` : "Touche les blocs à réunir en un seul"),
+    button("Réunir", () => make([...picked]), { disabled: !n, className: "main" }), button("Partir d'un bloc vide", () => make([])), button("Annuler", () => pick(null)));
+}
+function make(ids) {
+  const box = $("#make"), [name, help] = box.querySelectorAll("input:not([type])"), shelf = box.querySelector("[type=checkbox]");
+  name.value = "Mon bloc"; help.value = "";
+  box.querySelector("p").textContent = ids.length ? "Ce qui entre dans ces blocs devient ses entrées, ce qui en sort devient ses sorties, et tes variables deviennent ses réglages."
+    : "Il s'ouvre avec une entrée et une sortie. Pose tes blocs entre les deux ; tu peux ajouter d'autres entrées, sorties et réglages.";
+  box.querySelector("form").onsubmit = () => {
+    const label = name.value.trim() || "Mon bloc";
+    let id;
+    if (ids.length) {
+      const r = C.group(graph, ids, blocks, results, label, help.value.trim());
+      root.custom[id = r.id] = r.definition; setGraph(r.graph); selected = r.node;
+    } else {
+      root.custom[id = C.newId()] = C.blank(label, help.value.trim());
+      register(); const c = canvas.getBoundingClientRect();
+      const n = { id: "n" + (1 + Math.max(0, ...graph.nodes.map(n => +n.id.slice(1) || 0))), type: id, name: freeName(label), x: Math.round((c.width / 2 - view.x) / view.k - 124), y: Math.round((c.height / 2 - view.y) / view.k - 90), params: {} };
+      while (graph.nodes.some(m => Math.abs(m.x - n.x) < 24 && Math.abs(m.y - n.y) < 24)) { n.x += 32; n.y += 32; }
+      graph.nodes.push(n); selected = n.id;
+    }
+    pick(null); changed();
+    if (shelf.checked) keep(id);
+    if (!ids.length) enter(id);
+  };
+  box.querySelector("[type=button]").onclick = () => box.close();
+  box.showModal(); name.select();
+}
+
+// --- mesures importées --------------------------------------------------------------
+function measures() {
+  const box = $("#csv"), body = box.querySelector(".body"), file = box.querySelector("[type=file]");
+  let text = "", title = "";
+  const poser = (type, params, name) => { insert(type, name, { ...defaults(blocks[type]), ...params }, (canvas.clientWidth / 2 - view.x) / view.k - 124, (canvas.clientHeight / 2 - view.y) / view.k - 90); box.close(); if (small.matches) { sheet(""); zoomTo(selected); } };
+  async function read(column) {
+    body.replaceChildren(el("p", {}, "Recherche de la loi…"));
+    let r;
+    try { r = await post("/api/fit", { text, column }); } catch (e) { return body.replaceChildren(el("p", { className: "error" }, e.message)); }
+    const name = r.columns.length > 1 || !r.column.startsWith("Colonne") ? r.column : title, chartBox = el("div");
+    const draw = f => { chartBox.replaceChildren(fitChart(r.hist, f?.curve)); body.querySelectorAll(".fit").forEach((e, i) => e.setAttribute("aria-current", r.fits[i] === f)); };
+    const cols = el("select", { "aria-label": "Colonne" }, ...r.columns.map(c => el("option", { value: c }, c)));
+    cols.value = r.column; cols.onchange = () => read(cols.value);
+    const rows = r.fits.map(f => {
+      const b = blocks[f.type], says = f.gap <= (r.chance ?? 0) ? "compatible avec tes mesures" : "s'en écarte plus que le hasard";
+      const see = button("", () => draw(f), { className: "see" });
+      see.append(el("b", {}, b.label), el("span", {}, Object.entries(f.params).map(([k, v]) => `${b.params.find(p => p.name === k).label.toLowerCase()} ${fmt(v)}`).join(", ")), el("small", {}, `Écart maximal ${pct(f.gap)} : ${says}`));
+      return el("div", { className: "fit" }, see, button("Ajouter", () => poser(f.type, f.params, name)));
+    });
+    body.replaceChildren(el("p", {}, ...(r.columns.length > 1 ? ["Colonne ", cols, " : "] : []), `${r.n.toLocaleString("fr-FR")} mesures, moyenne ${fmt(r.mean)}, écart-type ${fmt(r.std)}.` + (r.lost ? ` ${r.lost} case(s) sans nombre ignorée(s).` : "")),
+      chartBox, ...rows, ...(r.table ? [button("Garder les mesures telles quelles", () => poser("table", { table: r.table }, name))] : []),
+      el("p", {}, "L'écart compare le cumul des mesures à celui de la loi. Plusieurs lois peuvent convenir : choisis celle qui a un sens pour toi."));
+    draw(r.fits[0]);
+  }
+  file.onchange = async () => { const f = file.files[0]; file.value = ""; if (!f) return; title = f.name.replace(/\.\w+$/, ""); if (f.size > 2e7) return body.replaceChildren(el("p", { className: "error" }, "Fichier trop gros : au plus 20 Mo.")); text = await f.text(); read(); };
+  body.replaceChildren(el("p", {}, "Choisis un fichier avec une mesure par ligne. S'il a plusieurs colonnes, tu choisiras la bonne. Il reste sur ton appareil."));
+  box.showModal();
+}
+function fitChart(h, curve) {
+  const W = 480, H = 210, L = 50, R = 10, T = 10, B = 24, a = h.x[0] - h.width / 2, b = h.x.at(-1) + h.width / 2, top = Math.max(...h.y, ...(curve?.y ?? []).filter(y => y < 3 * Math.max(...h.y))) * 1.05;
+  const X = x => L + (x - a) / (b - a) * (W - L - R), Y = y => H - B - Math.min(y / top, 1) * (H - T - B), w = X(a + h.width) - X(a);
+  const s = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img", "aria-label": "Histogramme des mesures, et courbe de la loi choisie" });
+  for (const t of ticks(0, top, 4)) s.append(svg("line", { x1: L, x2: W - R, y1: Y(t), y2: Y(t), class: "gridline" }), svg("text", { x: L - 6, y: Y(t) + 4, "text-anchor": "end" }, fmt(t, 3)));
+  for (const t of ticks(a, b, 6)) s.append(svg("text", { x: X(t), y: H - 7, "text-anchor": "middle" }, fmt(t)));
+  h.x.forEach((x, i) => s.append(svg("rect", { x: X(x) - w / 2 + .5, width: Math.max(.5, w - 1), y: Y(h.y[i]), height: H - B - Y(h.y[i]), class: "measure" })));
+  if (curve) s.append(svg("path", { class: "line", d: path(curve.x.map((x, i) => [X(x), Y(curve.y[i])])) }));
+  return s;
+}
+
+// --- partage ------------------------------------------------------------------------
+const SITE = "https://hipzs.github.io/distgraph/";
+async function share() {
+  const url = (web ? location.origin + location.pathname : SITE) + "#p=" + await C.pack(whole(root)), long = url.length > 8000;
+  if (url.length > 60000) return status("Ce projet est trop gros pour un lien, sans doute à cause d'une grande matrice. Envoie plutôt son fichier.", true);
+  if (small.matches && navigator.share) {
+    try { return await navigator.share({ title: "distgraph", url }); } catch (e) { if (e.name === "AbortError") return; }
+  }
+  const box = $("#share"), field = box.querySelector("input"), copy = box.querySelector("[type=button]");
+  field.value = url; copy.textContent = "Copier";
+  box.querySelector("p").textContent = "Tout le projet est dans ce lien : la personne qui l'ouvre reçoit une copie, et tes prochaines modifications n'y seront pas." + (long ? ` Il est long (${url.length.toLocaleString("fr-FR")} caractères) : certaines messageries peuvent le couper.` : "");
+  copy.onclick = async () => { try { await navigator.clipboard.writeText(url); } catch { field.select(); document.execCommand("copy"); } copy.textContent = "Copié"; };
+  box.showModal(); field.select();
+}
+// Un projet reçu par lien ne remplace celui de la personne que si elle le demande.
+async function receive() {
+  if (!location.hash.startsWith("#p=")) return;
+  const own = snapshot;
+  try {
+    const g = await C.unpack(location.hash.slice(3)), next = normalize(C.clean(g, simple()));
+    guest = { own, matrices }; matrices = { ...matrices, ...g.matrices }; root = graph = next; register(); snapshot = JSON.stringify(root);
+  } catch { history.replaceState(null, "", location.pathname + location.search); return "Ce lien est incomplet ou abîmé : demande-le à nouveau."; }
+  const end = () => { guest = null; $("#guest").hidden = true; history.replaceState(null, "", location.pathname + location.search); };
+  $("#guest").replaceChildren(el("span", {}, "Projet reçu par un lien"),
+    button("Le garder à la place du mien", () => { past.unshift(own); $("#undo").disabled = false; end(); save(); }, { className: "main" }),
+    button("Revenir au mien", () => { matrices = guest.matrices; root = graph = JSON.parse(own); snapshot = own; inside = []; past = []; future = []; selected = graph.nodes.at(-1)?.id ?? null; register(); end(); $("#undo").disabled = $("#redo").disabled = true; status(""); go(); }));
+  $("#guest").hidden = false;
 }
 
 // --- matrice de covariance ------------------------------------------------------
@@ -1082,17 +1335,19 @@ function editMatrix(n) {
 }
 
 function normalize(g) {
-  const out = { nodes: g.nodes ?? [], edges: g.edges ?? [], variables: g.variables ?? [] };
+  const { matrices: _, ...rest } = g, out = { ...rest, nodes: g.nodes ?? [], edges: g.edges ?? [], variables: g.variables ?? [] };
+  if (!("label" in g)) out.custom = Object.fromEntries(Object.entries(g.custom ?? {}).map(([k, def]) => [k, normalize({ label: "Bloc", help: "", inputs: [], outputs: [], ...def })]));
   out.nodes.forEach((n, i) => { n.params ??= {}; if (n.type === "vector" && n.params.cov) n.params.corr ??= "matrix"; n.x ??= 40 + 290 * (i % 4); n.y ??= 40 + 300 * Math.floor(i / 4); });
   out.edges.forEach(e => e.port ??= 0);
   return out;
 }
 
 // --- démarrage ---------------------------------------------------------------
+$("#share-it").onclick = share;
 $("#undo").onclick = () => travel(past, future);
 $("#redo").onclick = () => travel(future, past);
 $("#fit").onclick = fit;
-$("#example").onclick = () => { graph = normalize(structuredClone(project.detection)); results = {}; quest = {}; selected = "n6"; changed(); fit(); };
+$("#example").onclick = () => { inside = []; shown = {}; pick(null); root = graph = normalize(structuredClone(project.detection)); results = {}; quest = {}; selected = "n6"; changed(); fit(); };
 $("#python").onclick = async () => {
   clearTimeout(evalTimer); await compute();
   $("#code pre").textContent = python; $("#copy").textContent = "Copier"; $("#code").showModal();
@@ -1100,21 +1355,27 @@ $("#python").onclick = async () => {
 $("#copy").onclick = async () => { await navigator.clipboard.writeText(python); $("#copy").textContent = "Copié"; };
 let width = innerWidth;
 addEventListener("resize", () => {
+  if (!graph) return;             // projet pas encore chargé
   if (small.matches && innerWidth !== width) fit(); else drawWires();      // téléphone tourné
   width = innerWidth;
 });
-small.addEventListener("change", () => { sheet(""); fit(); });
+small.addEventListener("change", () => { if (graph) { sheet(""); fit(); } });
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => inspect());
 
 const project = web ? await web.project() : await (await fetch("/api/project")).json();
 matrices = project.graph.matrices ?? {};
-graph = normalize(project.graph);
-blocks = Object.fromEntries(project.blocks.map(b => [b.type, b]));
-snapshot = JSON.stringify(graph);
+root = graph = normalize(project.graph);
+const simple = () => Object.fromEntries(project.blocks.map(b => [b.type, b]));
+blocks = simple();
+register();
+snapshot = JSON.stringify(root);
+const broken = await receive();
+addEventListener("hashchange", () => location.hash.startsWith("#p=") && location.reload());
 $("#file").textContent = project.file; document.title = project.file + " · distgraph";
 for (const g of new Set(project.blocks.map(b => b.group))) {
+  if (g === "Entrées et sorties") { $("#edges").append(el("h2", {}, g), ...project.blocks.filter(b => b.group === g).map(b => paletteItem(b.type, b.label, b.help))); continue; }
   $("#palette").append(el("h2", {}, g));
-  if (g === "Sources") $("#palette").append(paletteItem("normal", "Source", "Une valeur aléatoire ; la loi se choisit dans le bloc."));
+  if (g === "Sources") $("#palette").append(paletteItem("normal", "Source", "Une valeur aléatoire ; la loi se choisit dans le bloc."), button("Mesures (CSV)…", measures, { title: "Importe tes mesures et trouve la loi qui leur ressemble." }));
   else for (const b of project.blocks.filter(b => b.group === g)) $("#palette").append(paletteItem(b.type, b.label, b.help));
 }
 $("#undo").disabled = $("#redo").disabled = true;
@@ -1122,18 +1383,18 @@ $("#empty").hidden = graph.nodes.length > 0;
 selected = graph.nodes.at(-1)?.id ?? null;
 if (web) {
   $("#web").hidden = false;
-  $("#save-file").onclick = () => download(JSON.stringify(payload(), null, 2), "projet.json", "application/json");
+  $("#save-file").onclick = () => download(JSON.stringify(whole(root), null, 2), "projet.json", "application/json");
   $("#open-file").onchange = async e => {
     const file = e.target.files[0]; e.target.value = "";
     if (!file) return;
     try {
       const g = JSON.parse(await file.text());
-      if (!Array.isArray(g.nodes) || g.nodes.some(n => !blocks[n.type])) throw new Error();
+      const next = normalize(C.clean(g, simple()));
       Object.assign(matrices, g.matrices);
-      graph = normalize(g); results = {}; computing = true; quest = {}; selected = null; changed(); fit();
+      inside = []; shown = {}; pick(null); root = graph = next; results = {}; computing = true; quest = {}; selected = null; changed(); fit();
     } catch { status("Ce fichier n'est pas un projet distgraph.", true); }
   };
   web.onProgress(text => status(text));
 }
 assistant();
-render(); fit(); await compute(); if (web) status(""); fit();
+render(); fit(); await compute(); if (broken) status(broken, true); else if (web) status(""); fit();

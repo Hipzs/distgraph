@@ -150,7 +150,11 @@ def _scipy(expr):
 SOURCES, VECTORS, COMBINE, TRANSFORM, LOGIC = ("Sources", "Vecteurs", "Combiner", "Transformer",
                                                "Conditions")
 DECISION = "Décision"
+EDGE = "Entrées et sorties"         # seulement à l'intérieur d'un bloc composé (voir composite.py)
 REAL, ANY, VEC = "réel", "réel ou complexe", "vecteur"
+
+TRIALS = {"normal": ("normale", "normal(0, 1)"), "uniform": ("uniforme, 0 à 1", "uniform(0, 1)"), "complex": ("gaussienne complexe", "complex_normal(0, 1)"),
+          "event": ("0 ou 1", "discrete([1, 0], [0.5, 0.5])")}
 
 BLOCKS = {b.type: b for b in [
     Block("die", "Dé", SOURCES, lambda i, p: f"discrete(range(1, {p['sides'] + 1}))",
@@ -274,6 +278,12 @@ BLOCKS = {b.type: b for b in [
           [Param("pfa", "Fausse alarme Pfa", 0.001, min=1e-9, max=0.999)],
           inputs=[("H0 : bruit seul", REAL), ("H1 : avec signal", REAL)], output="0 ou 1",
           help="Règle le seuil sur H0 pour tenir la fausse alarme, puis donne la probabilité de détection."),
+
+    Block("input", "Entrée", EDGE, lambda i, p: TRIALS[p["trial"]][1],
+          [Param("trial", "Loi d'essai", "normal", "choice", choices=[(k, label) for k, (label, _) in TRIALS.items()])], output="X",
+          help="Une entrée du bloc composé. La loi d'essai ne sert qu'ici, pour voir le résultat pendant que tu construis."),
+    Block("output", "Sortie", EDGE, lambda i, p: i[0], inputs=[("X", ANY)],
+          help="Une sortie du bloc composé : son nom sera affiché sur le bloc."),
 ]}
 
 # L'interface réunit toutes les sources en un seul bloc : ces lois sont ses choix.
@@ -294,7 +304,7 @@ def _with_dim(block):
 
 
 for _b in BLOCKS.values():
-    if not _b.inputs and _b.type not in ("constant", "vector"):
+    if not _b.inputs and _b.type not in ("constant", "vector", "input"):
         _with_dim(_b)
 
 

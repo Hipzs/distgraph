@@ -12,14 +12,16 @@
   <span id="web" hidden><label class="file">Ouvrir<input type="file" id="open-file" accept=".json"></label><button id="save-file">Télécharger</button></span>
   <button id="talk" aria-expanded="false">Assistant</button>
   <button id="example" title="Remplace le projet affiché ; « Annuler » le rend">Exemple : détection</button>
+  <button id="share-it" title="Un lien qui contient tout le projet">Partager</button>
   <button id="undo" title="Ctrl+Z">Annuler</button>
   <button id="redo" title="Ctrl+Maj+Z">Rétablir</button>
   <button id="fit">Tout voir</button>
   <button id="python">Code Python</button>
 </header>
 <main>
-  <nav id="palette" aria-label="Variables et blocs"><section id="variables"></section></nav>
+  <nav id="palette" aria-label="Variables et blocs"><section id="edges" hidden></section><section id="variables"></section><section id="mine"></section></nav>
   <div id="canvas" tabindex="-1">
+    <div id="over"><div id="guest" hidden></div><div id="inside" hidden></div><div id="pick" role="status" hidden></div></div>
     <svg id="wires"><g id="wire-layer"></g></svg>
     <div id="nodes"></div>
     <p id="legend"><span class="t-real"><i></i>réel</span><span class="t-complex"><i></i>complexe</span><span><i class="thick"></i>fil épais : vecteur</span></p>
@@ -47,6 +49,27 @@
   <p class="error" role="alert"></p>
   <form method="dialog"><label class="file">Importer un CSV ou un .npy<input type="file" accept=".csv,.txt,.tsv,.npy"></label>
     <button type="button" id="matrix-hand" hidden>Saisir à la main</button><span class="grow"></span><button>Fermer</button></form>
+</dialog>
+<dialog id="make">
+  <h2>Nouveau bloc</h2>
+  <form method="dialog">
+    <label>Nom <input maxlength="40" required></label>
+    <label>À quoi il sert <input maxlength="160"></label>
+    <label class="check"><input type="checkbox" checked> L'ajouter à ma librairie, pour tous mes projets</label>
+    <p></p>
+    <div class="end"><button type="button">Annuler</button><button type="submit" class="main">Créer</button></div>
+  </form>
+</dialog>
+<dialog id="csv">
+  <h2>Trouver la loi de mes mesures</h2>
+  <div class="body"></div>
+  <form method="dialog"><label class="file">Choisir un fichier CSV<input type="file" accept=".csv,.txt,.tsv,text/csv,text/plain"></label><span class="grow"></span><button>Fermer</button></form>
+</dialog>
+<dialog id="share">
+  <h2>Partager ce projet</h2>
+  <p></p>
+  <input readonly aria-label="Lien du projet">
+  <form method="dialog"><button type="button" class="main">Copier</button><button>Fermer</button></form>
 </dialog>
 <div id="tip" hidden></div>
 <script src="app.js" type="module"></script>

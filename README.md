@@ -266,6 +266,30 @@ regarde si ça dépasse 12 ». Un petit modèle d'IA (Qwen3.5, par WebLLM) crée
   puis appliquées toutes ensemble ou pas du tout. Il peut mal comprendre : le résumé dit ce qui a été fait.
 - La dictée est celle du navigateur ; Chrome envoie en général l'audio à Google. Sans dictée, on écrit.
 
+## Blocs composés : fabriquer ses propres blocs
+
+Dans « Mes blocs », **Créer un bloc** : touche les blocs à réunir (ou Maj+clic), puis « Réunir ». Ce qui entrait
+dans ces blocs devient ses **entrées**, ce qui en sortait ses **sorties**, et les variables utilisées ses **réglages**.
+Les résultats ne changent pas : avant le calcul, le bloc est remplacé par son contenu, donc le calcul exact, les
+formules, la recherche de variable et le script Python marchent aussi à travers lui.
+
+- « Partir d'un bloc vide » ouvre un bloc avec une entrée et une sortie, à remplir.
+- « Voir et modifier l'intérieur » change tous les exemplaires du bloc dans le projet. La loi d'essai d'une entrée ne
+  sert qu'à voir des résultats pendant la construction.
+- Un bloc composé peut en contenir d'autres, mais pas lui-même.
+- La **librairie** garde tes blocs pour tous tes projets, dans ce navigateur seulement. Un projet enregistré ou
+  partagé emporte les blocs qu'il utilise.
+
+## Curseurs, partage et mesures
+
+- **Curseurs** : un par réglage numérique et par variable. Les résultats suivent le mouvement (simulation réduite
+  pendant le geste, complète au relâchement). Pas de curseur quand le champ contient une expression.
+- **Partager** : tout le projet est dans le lien, rien n'est envoyé à un serveur. Celui qui l'ouvre voit une copie, et
+  son propre projet reste intact tant qu'il ne choisit pas de le remplacer.
+- **Mesures (CSV)** : choisis une colonne ; les lois du catalogue sont ajustées (maximum de vraisemblance) et classées
+  (critère d'Akaike). « Compatible » veut dire que l'écart maximal entre les cumuls reste sous 1,36/√n. C'est un repère
+  indulgent, puisque la loi a été ajustée sur ces mêmes mesures : il écarte les mauvaises lois, il ne prouve pas la bonne.
+
 ## Organisation
 
 - `engine.py` : variables aléatoires, calcul exact, simulation
@@ -275,6 +299,7 @@ regarde si ça dépasse 12 ». Un petit modèle d'IA (Qwen3.5, par WebLLM) crée
 - `formulas.py` : formules analytiques ; `matrices.py` : lecture et contrôle des covariances
 - `derivation.py` : calcul développé (sympy) ; `rules.py`, `regles.json` : règles apprises, régénérées par `tools/learn_rules.py`
 - `graph.py` : fichier de projet, export Python
+- `composite.py`, `static/composite.js` : blocs composés (calcul ; création, librairie et lien) ; `fit.py` : lois ajustées à des mesures
 - `api.py` : réponses à l'interface, communes au serveur local et au site web
 - `static/assistant.js` : consignes du modèle, contrôle de ses actions ; `static/llm.js`, `static/llm.worker.js` : modèle dans le navigateur
 - `server.py`, `static/` : serveur local et interface, sans étape de compilation
