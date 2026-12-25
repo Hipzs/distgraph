@@ -134,12 +134,18 @@ function travel(from, to) {
   if (!node(selected)) selected = null;
   after(true, true);
 }
-// Un bloc est « en calcul » tant que son résultat n'est pas définitif.
-const pending = n => computing || learning && !!results[n.id]?.learn && !tried.has(ruleOf(results[n.id]));
+// Un bloc est « en calcul » seulement si son propre résultat va changer : lui, ou un bloc branché avant lui, a été
+// modifié depuis le dernier calcul ; ou SymPy cherche sa formule en ce moment.
+let known = {}, sought = null;      // causes des résultats affichés, règle cherchée
+const rules = n => { const r = results[n.id]; return !!r?.learn && ruleOf(r) === sought; };
+const pending = (n, now) => !isPanel(n) && computing && (now[n.id] !== known[n.id] || !results[keyOf(n.id)]) || rules(n);
 const ruleOf = r => r.learn.key + " " + r.learn.values.join(" ");
 function showBusy() {
+  const now = computing ? C.causes(graph, root.custom) : {};
   for (const n of graph.nodes) {
-    const box = layer.querySelector(`[data-id="${n.id}"]`), busy = pending(n);
+    const box = layer.querySelector(`[data-id="${n.id}"]`), busy = pending(n, now);
+    if (computing) box?.querySelector(".result")?.classList.toggle("stale", busy);
+    if (computing && n.id === selected) $("#inspector").classList.toggle("stale", busy);
     box?.classList.toggle("busy", busy); box?.setAttribute("aria-busy", busy);
   }
 }
@@ -150,19 +156,18 @@ async function learn(id) {
   learning = true;
   try {
     for (let r; !computing && (r = wanted());) {
-      showBusy(); inspect();
+      sought = ruleOf(r); showBusy(); inspect();
       const { learned, push } = await post("/api/learn", r.learn);
       if (push) added++;
       tried.add(ruleOf(r));
       if (learned) { computing = true; await compute(); }
     }
   } catch (e) { graph.nodes.forEach(n => results[n.id]?.learn && tried.add(ruleOf(results[n.id]))); if (web) status(e.message, true); }
-  learning = false;
+  learning = false; sought = null;
   showBusy(); inspect();
 }
 function schedule() {
   computing = true; showBusy();
-  document.querySelectorAll(".result, #inspector").forEach(e => e.classList.add("stale"));
   clearTimeout(evalTimer); evalTimer = setTimeout(compute, 150);
 }
 async function compute() {
@@ -174,10 +179,10 @@ async function compute() {
     for (const draft of passes) {
       if (!draft && passes.length > 1) await new Promise(ok => setTimeout(ok, 400));
       if (run !== evalRun) return;
-      const r = await post("/api/evaluate", { graph: payload(), query, draft });
+      const now = C.causes(graph, root.custom), r = await post("/api/evaluate", { graph: payload(), query, draft });
       if (run !== evalRun) return;
       ({ results, python } = r);
-      if (!draft) computing = false;
+      if (!draft) { computing = false; known = now; }
       graph.nodes.forEach(showResult); showBusy(); drawWires(); inspect();
     }
     if (!web) learn();        // en ligne, SymPy est long à charger : un bouton le propose
@@ -231,10 +236,114 @@ function slider(field, label, limits, get, set) {
     if (x === get()) return;
     set(x); field.value = x; field.removeAttribute("aria-invalid"); live();
   };
-  bar.onchange = () => { place(); changed({ redraw: false }); };
+  bar.onchange = () => { place(); changed({ redraw: false }); renderVariables(); };
   field.addEventListener("input", place);
   place();
   return bar;
+}
+
+// --- blocs d'affichage : Curseurs et Scope --------------------------------------------
+// Ils vivent dans le projet comme les autres blocs, mais le calcul les ignore (PANELS dans composite.py).
+const PANELS = {
+  sliders: { label: "Curseurs", inputs: [], help: "Un curseur pour chaque variable choisie : tout suit pendant que tu le bouges." },
+  scope: { label: "Scope", inputs: [{ name: "distributions", accepts: "réel" }], variadic: true, help: "Superpose plusieurs distributions sur le même graphique. Branche jusqu'à 8 blocs.",
+    params: [{ name: "view", label: "Affichage", default: "y", kind: "choice", min: null, max: null, choices: [["y", "distributions"], ["cdf", "cumuls"]] }] },
+};
+for (const [type, p] of Object.entries(PANELS)) Object.assign(p, { type, group: "Affichage", panel: true, output: "", outputs: [], fallback: {}, variadic: !!p.variadic, law: null, params: p.params ?? [] });
+const isPanel = n => !!blocks[n.type].panel;
+/** Le projet sans ses blocs d'affichage, pour l'assistant. */
+const plain = () => { const shown = new Set(graph.nodes.filter(isPanel).map(n => n.id)); return { ...graph, nodes: graph.nodes.filter(n => !shown.has(n.id)), edges: graph.edges.filter(e => !shown.has(e.to)) }; };
+const chosen = n => Array.isArray(n.params.vars) ? n.params.vars.filter(k => graph.variables.some(v => v.name === k)) : [];
+
+function sliderRows(n) {
+  const list = chosen(n), rows = list.map(k => {
+    const v = graph.variables.find(v => v.name === k), field = el("input", { value: v.value, inputMode: "decimal", "aria-label": "Valeur de " + k });
+    field.dataset.key = `${n.id}:var:${k}`;
+    // Une variable qui sert de nombre de tirages, de faces… reste entière.
+    const uses = new RegExp(`\\b${k}\\b`), int = graph.nodes.some(m => blocks[m.type].params.some(p => p.kind === "int" && uses.test(m.params[p.name])));
+    const bar = slider(field, k, int ? { int, min: 1 } : v.value > 0 ? { min: 1e-9 } : {}, () => v.value, x => { v.value = x; });
+    field.oninput = () => { const x = numeric(field.value), ok = typeof x === "number"; field.setAttribute("aria-invalid", !ok); if (ok) { v.value = x; changed({ redraw: false }); renderVariables(); } };
+    field.onblur = () => { field.value = v.value; field.removeAttribute("aria-invalid"); };
+    const drop = el("button", { className: "remove", "aria-label": `Retirer le curseur de ${k}`, title: "Retirer ce curseur ; la variable reste" }, "×");
+    drop.onclick = () => { n.params.vars = list.filter(o => o !== k); changed(); };
+    return el("div", { className: "slide" }, el("b", {}, k), field, drop, bar);
+  });
+  const left = graph.variables.filter(v => !list.includes(v.name));
+  const more = el("select", { "aria-label": "Ajouter un curseur" }, el("option", { value: "" }, "Ajouter un curseur…"), ...left.map(v => el("option", { value: "v:" + v.name }, v.name)), el("option", { value: "+" }, inside.length ? "Nouveau réglage" : "Nouvelle variable"));
+  more.onchange = () => { n.params.vars = [...list, more.value === "+" ? newVariable().name : more.value.slice(2)]; changed(); };
+  return [...rows, el("div", { className: "slide" }, more)];
+}
+
+const MOST = 8;
+/** Ce qui est branché sur un Scope : nom, couleur (fixe pour chaque fil), résultat, ou pourquoi il n'est pas traçable. */
+function traces(n) {
+  return graph.edges.filter(e => e.to === n.id).slice(0, MOST).map((e, i) => {
+    const r = source(e), from = node(e.from);
+    const why = !r ? "en attente" : r.error ? "en erreur" : r.vector ? "vecteur : passe par « Résumer le vecteur »" : r.complex ? "complexe : passe par « Fonction »" : !r.plot?.cdf ? "pas de courbe" : "";
+    return { name: from.name + (e.out ? ` ${blocks[from.type].outputs[e.out]}` : ""), color: `var(--c${((e.slot ?? i) % MOST) + 1})`, r, why };
+  });
+}
+function scopeChart(list, view, big) {
+  const W = big ? 348 : 336, H = big ? 260 : 190, L = 44, R = 10, T = 10, B = 22, ok = list.filter(t => !t.why), ps = ok.map(t => t.r.plot);
+  const s = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart scope", role: "img", "aria-label": "Distributions superposées : " + ok.map(t => t.name).join(", ") });
+  if (!ok.length) return s;
+  // Une probabilité et une densité n'ont pas la même unité. Ensemble, on ramène les probabilités à une densité : P divisée par l'écart entre valeurs.
+  const bars = ps.map(p => p.kind === "bars"), mixed = view === "y" && bars.some(Boolean) && !bars.every(Boolean);
+  const gap = p => p.x.length > 1 ? Math.min(...p.x.slice(1).map((x, i) => x - p.x[i])) : 1;
+  const ys = ps.map((p, i) => view === "cdf" ? p.cdf : mixed && bars[i] ? p.y.map(y => y / gap(p)) : p.y);
+  const ends = ps.map(range), a = Math.min(...ends.map(e => e[0])), b = Math.max(...ends.map(e => e[1])), top = view === "cdf" ? 1 : Math.max(...ys.flat()) * 1.05 || 1;
+  const X = x => L + 8 + (x - a) / (b - a) * (W - L - R - 16), Y = y => H - B - y / top * (H - B - T), isP = view === "cdf" || bars.every(Boolean);
+  for (const t of ticks(0, top, 4)) s.append(svg("line", { x1: L, x2: W - R, y1: Y(t), y2: Y(t), class: "gridline" }), svg("text", { x: L - 6, y: Y(t) + 4, "text-anchor": "end" }, isP ? pct(t) : fmt(t, 3)));
+  for (const t of ticks(a, b, 5)) s.append(svg("text", { x: X(t), y: H - 6, "text-anchor": "middle" }, fmt(t)));
+  ps.forEach((p, i) => {
+    const pts = p.x.map((x, k) => [X(x), Y(ys[i][k])]), g = svg("g", { style: `--series: ${ok[i].color}` });
+    // Le cumul d'une loi discrète monte par marches.
+    const line = view === "cdf" && bars[i] ? [[X(a), Y(0)], ...pts.flatMap(([x, y], k) => [[x, k ? pts[k - 1][1] : Y(0)], [x, y]]), [X(b), Y(1)]] : pts;
+    g.append(svg("path", { class: "line", d: path(line) }));
+    if (bars[i] && view === "y" && p.x.length <= 60) g.append(...pts.map(([x, y]) => svg("circle", { cx: x, cy: y, r: 3.5, class: "bead" })));
+    for (const [x, q] of view === "y" ? p.atoms ?? [] : []) g.append(svg("line", { x1: X(x), x2: X(x), y1: Y(0), y2: Y(Math.min(top, mixed || !isP ? top : q)), class: "atom" }));
+    s.append(g);
+  });
+  const cross = svg("line", { y1: T, y2: H - B, class: "cross", visibility: "hidden" });
+  s.append(svg("line", { x1: L, x2: W - R, y1: H - B, y2: H - B, class: "axis" }), cross);
+  // Valeur de chaque courbe à cet endroit ; entre deux valeurs, une loi discrète vaut 0 (ou garde son cumul).
+  const at = (i, x) => {
+    const p = ps[i], y = ys[i];
+    let k = p.x.findIndex(v => v > x); if (k < 0) k = p.x.length;
+    if (bars[i]) { if (view === "cdf") return k ? y[k - 1] : 0; const near = p.x.reduce((m, v, j) => Math.abs(v - x) < Math.abs(p.x[m] - x) ? j : m, 0); return Math.abs(p.x[near] - x) <= gap(p) * 1e-6 ? y[near] : 0; }
+    if (!k || k === p.x.length) return view === "cdf" ? +(k > 0) : 0;
+    return y[k - 1] + (y[k] - y[k - 1]) * (x - p.x[k - 1]) / (p.x[k] - p.x[k - 1]);
+  };
+  const tip = $("#tip");
+  s.addEventListener("pointermove", e => {
+    if (e.buttons) return;
+    const box = s.getBoundingClientRect(), px = (e.clientX - box.x) * W / box.width;
+    let x = Math.min(b, Math.max(a, a + (px - L - 8) / (W - L - R - 16) * (b - a)));
+    const snaps = ps.flatMap((p, i) => bars[i] ? p.x : []);       // s'accroche aux valeurs des lois discrètes
+    if (snaps.length) { const near = snaps.reduce((m, v) => Math.abs(v - x) < Math.abs(m - x) ? v : m); if (bars.every(Boolean) || Math.abs(X(near) - px) < 6) x = near; }
+    cross.setAttribute("x1", X(x)); cross.setAttribute("x2", X(x)); cross.setAttribute("visibility", "visible");
+    tip.replaceChildren((view === "cdf" ? "P(X ≤ x), x = " : "x = ") + fmt(x), ...ok.map((t, i) => el("div", { className: "key" }, swatch(t), el("span", {}, t.name), el("b", {}, isP ? pct(at(i, x)) : fmt(at(i, x), 3)))));
+    tip.hidden = false;
+    tip.style.left = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8) + "px"; tip.style.top = Math.min(e.clientY + 14, innerHeight - tip.offsetHeight - 8) + "px";
+  });
+  s.addEventListener("pointerleave", () => { tip.hidden = true; cross.setAttribute("visibility", "hidden"); });
+  s.mixed = mixed;
+  return s;
+}
+const swatch = t => { const i = el("i"); i.style.background = t.color; return i; };
+const noteOf = s => s.mixed ? [el("p", {}, "Lois discrètes et continues ensemble : les probabilités sont divisées par l'écart entre deux valeurs, pour partager la même échelle.")] : [];
+function showScope(n, box) {
+  const list = traces(n);
+  if (!list.length) return box.replaceChildren(el("p", {}, "Branche ici les sorties des blocs à comparer."));
+  const s = scopeChart(list, n.params.view, false);
+  box.replaceChildren(s, el("div", { className: "keys" }, ...list.map(t => el("div", { className: "key" }, swatch(t), el("span", {}, t.name + (t.why ? ` (${t.why})` : ""))))), ...noteOf(s));
+}
+function inspectScope(n) {
+  const list = traces(n), ok = list.filter(t => !t.why);
+  if (!ok.length) return [el("p", {}, "Branche les sorties des blocs à comparer.")];
+  const s = scopeChart(list, n.params.view, true), rows = ok.map(({ name, r }) => [name, fmt(r.mean), fmt(r.std), fmt(r.quantiles[2][1])]);
+  return [s, el("div", { className: "keys" }, ...list.map(t => el("div", { className: "key" }, swatch(t), el("span", {}, t.name + (t.why ? ` (${t.why})` : ""))))), ...noteOf(s),
+    el("div", { className: "scroll" }, table(["", "𝔼", "Écart-type", "Médiane"], rows))];
 }
 
 // --- variables ---------------------------------------------------------------
@@ -243,13 +352,17 @@ function numeric(text) {
   const t = String(text).trim().replace(",", ".");
   return t !== "" && Number.isFinite(+t) ? +t : t;
 }
+function newVariable() {
+  const free = ["sigma", "A", "n", "k", "mu", "lambda_", ...Array.from({ length: 99 }, (_, i) => "a" + (i + 1))];
+  const v = { name: free.find(f => !graph.variables.some(v => v.name === f)), value: 1 };
+  graph.variables.push(v);
+  return v;
+}
 function renderVariables() {
   const list = graph.variables;
   const add = el("button", {}, inside.length ? "Ajouter un réglage" : "Ajouter une variable");
   add.onclick = () => {
-    const free = ["sigma", "A", "n", "k", "mu", "lambda_", ...Array.from({ length: 99 }, (_, i) => "a" + (i + 1))];
-    list.push({ name: free.find(f => !list.some(v => v.name === f)), value: 1 });
-    changed(); $("#variables .row:last-of-type input").select();
+    newVariable(); changed(); $("#variables .row:last-of-type input").select();
   };
   $("#variables").replaceChildren(el("h2", {}, inside.length ? "Réglages du bloc" : "Variables"), ...list.map((v, i) => {
     const name = el("input", { value: v.name, "aria-label": "Nom de la variable" }), value = el("input", { value: v.value, inputMode: "decimal", "aria-label": "Valeur de " + v.name });
@@ -262,6 +375,7 @@ function renderVariables() {
       const old = new RegExp(`\\b${v.name}\\b`, "g");
       for (const n of graph.nodes) for (const p of blocks[n.type].params)
         if (["int", "float"].includes(p.kind) && typeof n.params[p.name] === "string") n.params[p.name] = n.params[p.name].replace(old, to);
+      for (const n of graph.nodes) if (n.type === "sliders") n.params.vars = chosen(n).map(k => k === v.name ? to : k);
       if (inside.length) C.renameSetting(root, inside.at(-1), v.name, to);
       v.name = to; changed();
     };
@@ -273,11 +387,8 @@ function renderVariables() {
     value.onblur = () => { value.value = v.value; value.removeAttribute("aria-invalid"); };
     const drop = el("button", { className: "remove", "aria-label": "Supprimer la variable " + v.name }, "×");
     drop.onclick = () => { list.splice(i, 1); changed(); };
-    // Une variable qui sert de nombre de tirages, de faces… reste entière.
-    const uses = new RegExp(`\\b${v.name}\\b`), int = graph.nodes.some(n => blocks[n.type].params.some(p => p.kind === "int" && uses.test(n.params[p.name])));
-    const bar = slider(value, v.name, int ? { int, min: 1 } : v.value > 0 ? { min: 1e-9 } : {}, () => v.value, x => { v.value = x; });
-    return el("div", { className: "row" }, name, "=", value, drop, bar);
-  }), add);
+    return el("div", { className: "row" }, name, "=", value, drop);
+  }), add, paletteItem("sliders", "Curseurs", PANELS.sliders.help));
 }
 
 // --- graphe ----------------------------------------------------------------
@@ -364,6 +475,15 @@ function connect(from, to, port, out = 0) {
     status("Impossible : cela créerait une boucle.", true);
     return setTimeout(() => $("#status").textContent.startsWith("Impossible") && status(""), 4000);
   }
+  if (node(to).type === "scope") {
+    const mine = graph.edges.filter(e => e.to === to);
+    if (mine.some(e => e.from === from && (e.out ?? 0) === out)) return;
+    if (mine.length >= MOST) return status(`Un Scope montre au plus ${MOST} distributions : ajoutes-en un autre.`, true);
+    // Chaque fil garde sa couleur, même si on en retire un autre.
+    const slot = Array.from({ length: MOST }, (_, i) => i).find(i => !mine.some(e => e.slot === i));
+    graph.edges.push({ from, ...(out ? { out } : {}), to, port, slot });
+    return changed();
+  }
   if (!blocks[node(to).type].variadic) graph.edges = graph.edges.filter(e => e.to !== to || e.port !== port);
   graph.edges.push({ from, ...(out ? { out } : {}), to, port });
   changed();
@@ -388,7 +508,7 @@ function renderNode(n) {
   name.onchange = () => { n.name = name.value.trim() || b.label; name.value = n.name; changed({ redraw: false }); };
   const close = el("button", { className: "remove", title: "Supprimer (Suppr)", "aria-label": "Supprimer " + n.name }, "×");
   close.onclick = () => remove(n.id);
-  const box = el("div", { className: "node" + (n.id === selected ? " selected" : "") },
+  const box = el("div", { className: "node" + (n.id === selected ? " selected" : "") + (n.type === "scope" ? " scope-node" : "") },
     el("div", { className: "head" }, name, close), el("div", { className: "kind" }, ...(b.law ? [lawPicker(n)] : [el("b", {}, b.label), el("br")]), b.help));
   box.dataset.id = n.id;
   box.style.left = n.x + "px"; box.style.top = n.y + "px";
@@ -403,7 +523,8 @@ function renderNode(n) {
     p.dataset.out = k;
     return el("div", { className: "port-row right" }, p, label, el("small"));
   }));
-  box.append(el("div", { className: "ports" }, ins, outs));
+  if (b.inputs.length || !b.panel) box.append(el("div", { className: "ports" }, ins, outs));
+  if (n.type === "sliders") box.append(...sliderRows(n));
   for (const p of b.params) {
     if (p.name === "k" && (n.type === "repeat" || n.type === "reduce") && !/^(kth|sum_)/.test(n.params.agg)) continue;
     if (p.name === "m" && n.type === "modulus" && n.params.phase !== "psk") continue;
@@ -436,12 +557,11 @@ function renderNode(n) {
       box.querySelector(".law").after(el("label", { className: "law" }, el("b", {}, "dim"), input));
       continue;
     }
-    box.append(el("label", { className: "param" + (p.kind === "text" || p.name === "agg" || n.type === "apply" ? " wide" : "") }, el("span", {}, p.label), input,
-      ...(["int", "float"].includes(p.kind) ? [slider(input, p.label, { min: p.min, max: p.max, int: p.kind === "int" }, () => numeric(n.params[p.name] ?? p.default), x => { n.params[p.name] = x; })] : [])));
+    box.append(el("label", { className: "param" + (p.kind === "text" || p.name === "agg" || n.type === "apply" ? " wide" : "") }, el("span", {}, p.label), input));
   }
   const ring = svg("svg", { class: "ring", "aria-hidden": "true" });
   ring.append(svg("rect"));
-  box.append(el("div", { className: "result" }), ring);
+  if (n.type !== "sliders") box.append(el("div", { className: "result" }), ring);
   return box;
 }
 function showResult(n) {
@@ -449,6 +569,7 @@ function showResult(n) {
   if (!box) return;
   box.classList.remove("stale");
   showPorts(n);
+  if (n.type === "scope") return showScope(n, box);
   if (!r) return box.replaceChildren();
   if (r.error) return box.replaceChildren(el("div", { className: "error" }, r.error));
   box.replaceChildren(r.detection ? rocChart(r.detection, true) : sparkline(r.plot),
@@ -969,7 +1090,7 @@ function inspect() {
   const b = blocks[n.type];
   box.classList.toggle("t-complex", !!r?.complex);
   const io = (l, items) => items.length ? el("tr", {}, el("th", {}, l), el("td", {}, items.join(", "))) : "";
-  const flows = b.inputs.map((inp, i) => {
+  const flows = b.panel ? [] : b.inputs.map((inp, i) => {
     const src = graph.edges.filter(e => e.to === n.id && e.port === i).map(e => node(e.from).name + (e.out ? ` ${blocks[node(e.from).type].outputs[e.out]}` : "") + (typeOf(source(e)) ? ` (${typeName(source(e))})` : ""));
     return inp.name + " ← " + (src.join(" + ") || (b.fallback[i] ? String(n.params[b.fallback[i]] ?? 0) : "rien de branché"));
   });
@@ -978,6 +1099,7 @@ function inspect() {
   drop.onclick = () => { remove(n.id); sheet(""); };
   const parts = [el("h1", {}, n.name), el("div", { className: "actions" }, twin, drop), el("p", {}, (b.law ? "Source : " + b.label.toLowerCase() : b.label) + ". " + b.help),
     el("table", { className: "io" }, io(flows.length > 1 ? "Entrées" : "Entrée", flows), b.outputs?.length > 1 ? io("Sorties", b.outputs) : io("Sortie", [b.output + (typeOf(r) ? " : " + typeName(r) : "")]))];
+  if (b.panel) return box.replaceChildren(parts[0], parts[1], el("p", {}, b.help), ...(n.type === "scope" ? inspectScope(n) : []));
   if (b.custom) parts.splice(2, 0, el("div", { className: "actions" }, button("Voir et modifier l'intérieur", () => enter(n.type)), keeper(n.type)));
   if (b.outputs?.length > 1) parts.push(el("div", { className: "modes" }, ...b.outputs.map((label, k) => {
     const x = button(label, () => { shown[n.id] = k; showResult(n); inspect(); });
@@ -1096,11 +1218,11 @@ function assistant() {
     say("me", text);
     const wait = say("ai", "Je réfléchis…");
     try {
-      const start = snapshot, offered = Object.fromEntries(Object.entries(blocks).filter(([k]) => inside.length || !["input", "output"].includes(k))),
-        project = () => projectText(graph, offered, results, selected), run = a => a.actions?.length ? apply(a.actions, graph, offered) : null;
-      let answer = await llm.ask(text, project(), offered, graph.nodes, talk.slice(-4)), done;
+      const start = snapshot, offered = Object.fromEntries(Object.entries(blocks).filter(([k, b]) => !b.panel && (inside.length || !["input", "output"].includes(k)))),
+        project = () => projectText(plain(), offered, results, selected), run = a => a.actions?.length ? apply(a.actions, graph, offered) : null;
+      let answer = await llm.ask(text, project(), offered, plain().nodes, talk.slice(-4)), done;
       try { done = run(answer); } catch (e) {      // une seule nouvelle chance, en expliquant l'erreur
-        answer = await llm.ask(`${text}\n(Ta réponse précédente était impossible : ${e.message})`, project(), offered, graph.nodes, talk.slice(-4));
+        answer = await llm.ask(`${text}\n(Ta réponse précédente était impossible : ${e.message})`, project(), offered, plain().nodes, talk.slice(-4));
         try { done = run(answer); } catch (e) { throw new Error(`Je n'ai pas réussi, et rien n'a changé. ${e.message}`); }
       }
       if (snapshot !== start) throw new Error("Le projet a changé pendant ma réponse : redis-moi ta demande.");
@@ -1191,12 +1313,12 @@ function leave() {
 }
 // Choisir les blocs à réunir : on les touche un par un.
 function pick(ids) {
-  picked = ids && new Set(ids.filter(id => !["input", "output"].includes(node(id)?.type)));
+  picked = ids && new Set(ids.filter(id => node(id) && !["input", "output", ...Object.keys(PANELS)].includes(node(id).type)));
   document.body.classList.toggle("picking", !!picked);
   showPicked();
 }
 function toggle(id) {
-  if (["input", "output"].includes(node(id).type)) return;
+  if (["input", "output", ...Object.keys(PANELS)].includes(node(id).type)) return;
   picked.delete(id) || picked.add(id); showPicked();
 }
 function showPicked() {
@@ -1377,13 +1499,14 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => insp
 const project = web ? await web.project() : await (await fetch("/api/project")).json();
 matrices = project.graph.matrices ?? {};
 root = graph = normalize(project.graph);
-const simple = () => Object.fromEntries(project.blocks.map(b => [b.type, b]));
+const simple = () => ({ ...Object.fromEntries(project.blocks.map(b => [b.type, b])), ...PANELS });
 blocks = simple();
 register();
 snapshot = JSON.stringify(root);
 const broken = await receive();
 addEventListener("hashchange", () => location.hash.startsWith("#p=") && location.reload());
 $("#file").textContent = project.file; document.title = project.file + " · distgraph";
+$("#palette").append(el("h2", {}, "Affichage"), paletteItem("scope", "Scope", PANELS.scope.help));
 for (const g of new Set(project.blocks.map(b => b.group))) {
   if (g === "Entrées et sorties") { $("#edges").append(el("h2", {}, g), ...project.blocks.filter(b => b.group === g).map(b => paletteItem(b.type, b.label, b.help))); continue; }
   $("#palette").append(el("h2", {}, g));

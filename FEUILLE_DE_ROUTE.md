@@ -59,7 +59,8 @@ Déjà là : deux exemples sans guidage, celui du premier lancement (dés) et «
 
 - [x] Blocs composés : entrées, sorties, réglages, librairie personnelle.
 - [x] Partage d'un projet par un simple lien.
-- [x] Curseurs sur les réglages et les variables, avec les courbes qui suivent.
+- [x] Bloc « Curseurs » pour les variables choisies, avec les courbes qui suivent.
+- [x] Bloc « Scope » : plusieurs distributions sur le même graphique.
 - [x] Import de mesures (CSV) et recherche de la loi qui leur ressemble.
 
 ## À décider

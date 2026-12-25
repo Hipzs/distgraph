@@ -13,6 +13,9 @@
   --neg: light-dark(#ec4647, #eb6263);
   --mid: light-dark(#efefef, #383838);
   --bad: #dc3c3d;
+  /* Scope : couleurs distinctes, y compris pour les daltoniens, dans cet ordre */
+  --c1: light-dark(#257de0, #338ced); --c2: light-dark(#f47230, #e76624); --c3: light-dark(#00b894, #00a888); --c4: light-dark(#f2a600, #d28e05);
+  --c5: light-dark(#ee7fac, #e24d8b); --c6: light-dark(#008a17, #0aac23); --c7: light-dark(#6a4ce2, #9887ef); --c8: light-dark(#ec4647, #eb6263);
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -166,7 +169,9 @@ table.io th, table.io td { text-align: left; vertical-align: top; } table.io th 
 .slider { grid-column: 1 / -1; width: 100%; height: 16px; margin: 0; padding: 0; border: 0; background: none; appearance: none; cursor: ew-resize; touch-action: none; }
 .slider::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: var(--axis); } .slider::-moz-range-track { height: 4px; border-radius: 2px; background: var(--axis); }
 .slider::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%; background: var(--real); } .slider::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: var(--real); }
-#palette #variables .row { flex-wrap: wrap; } #palette #variables .slider { flex: 1 0 100%; width: 100%; padding: 0; }
+.slide { display: grid; grid-template-columns: 1fr 84px auto; align-items: center; gap: 2px 6px; padding: 4px 12px; } .slide > select { grid-column: 1 / -1; } .slide b { overflow: hidden; text-overflow: ellipsis; } .slide + .slide { border-top: 1px solid var(--grid); }
+.scope-node { width: 360px; } .chart.scope { height: auto; } .bead { fill: var(--series); stroke: var(--surface); stroke-width: 1.5; } .atom { stroke: var(--series); stroke-width: 2; stroke-dasharray: 3 3; }
+.keys { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 4px; } .key { display: flex; align-items: center; gap: 6px; } .key i { flex: none; width: 12px; height: 4px; border-radius: 2px; } #tip .key b { display: inline; font-size: 13px; margin-left: auto; } .scope-node .result p { margin: 4px 0; color: var(--ink-2); }
 #mine .row { display: flex; } #palette #mine .remove { width: auto; color: var(--ink-2); } #mine > button:last-child { border-color: var(--axis) !important; margin-top: 4px; }
 .main { font-weight: 600; background: var(--ink); color: var(--surface); } .main:hover:not(:disabled) { background: var(--ink-2); }
 #over { position: absolute; z-index: 4; inset: 0 0 auto; display: grid; cursor: default; }

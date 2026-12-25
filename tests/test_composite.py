@@ -144,3 +144,16 @@ def test_fit_route():
     import json
     out = json.loads(api.handle_json("/api/fit", json.dumps({"text": "x\n1\n2\n3\n4\n5.5\n"})))
     assert out["ok"]["fits"]
+
+
+def test_display_blocks_are_ignored_by_the_computation():
+    """« Curseurs » et « Scope » montrent sans calculer, dehors comme dans un bloc composé."""
+    extra = [n("n8", "sliders", "Curseurs", vars=["g"]), n("n9", "scope", "Scope", view="y")]
+    data = project()
+    want = Graph(data).summaries()
+    inner = {**AMP, "nodes": [*AMP["nodes"], *extra], "edges": [*AMP["edges"], e("n2", "n9")]}
+    data = {**data, "nodes": [*data["nodes"], *extra], "edges": [*data["edges"], {**e("n2", "n9", out=1), "slot": 3}], "custom": {"bloc:amp": inner}}
+    g = Graph(data)
+    got = g.summaries()
+    assert set(got) == set(want) and got["n3"]["mean"] == want["n3"]["mean"]
+    assert "Scope" not in g.names() and "scope" not in g.to_python()

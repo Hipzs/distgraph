@@ -20,7 +20,7 @@ EXAMPLE = {
         {"id": "n1", "type": "die", "name": "Dé", "x": 40, "y": 60, "params": {"sides": 6}},
         {"id": "n2", "type": "repeat", "name": "4 dés, garder 3", "x": 330, "y": 40,
          "params": {"n": 4, "agg": "sum_top", "k": 3}},
-        {"id": "n3", "type": "normal", "name": "Adversaire", "x": 40, "y": 470,
+        {"id": "n3", "type": "normal", "name": "Adversaire", "x": 40, "y": 400,
          "params": {"mu": 11, "sigma": 2.5}},
         {"id": "n4", "type": "compare", "name": "Victoire", "x": 620, "y": 250, "params": {"op": ">"}},
     ],

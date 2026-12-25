@@ -93,3 +93,19 @@ def test_assistant_keeps_composite_blocks():
         out({ kept: JSON.stringify(done.graph?.custom) === JSON.stringify(root.custom), more: done.graph?.nodes.length - root.nodes.length, text: done.text });"""
     out = node(code, graph=EXAMPLE, ids=["n1", "n2"])
     assert out["kept"] and out["more"] == 1, out
+
+
+def test_only_blocks_that_depend_on_a_change_are_recomputed():
+    """Les pointillés entourent le bloc modifié et ceux qui le suivent, pas les autres."""
+    code = GROUP + """const seen = (g, change) => { const a = C.causes(g, g.custom), h = structuredClone(g); change(h); const b = C.causes(h, h.custom); return h.nodes.filter(n => a[n.id] !== b[n.id]).map(n => n.name).sort(); };
+        const by = (g, name) => g.nodes.find(n => n.name === name);
+        out({ param: seen(g0, g => { by(g, "Puissance du bruit").params.f = "exp"; }),
+          variable: seen(g0, g => { g.variables.find(v => v.name === "A").value = 3; }),
+          unused: seen(g0, g => { g.variables.push({ name: "zz", value: 3 }); }),
+          moved: seen(g0, g => { for (const n of g.nodes) { n.x += 5; n.name += "!"; } }),
+          wire: seen(g0, g => { g.edges = g.edges.filter(e => e.to !== "n6"); }),
+          inside: seen(root, g => { g.custom[r.id].nodes[0].params.f = "exp"; }),
+          loop: seen(g0, g => { g.edges.push({ from: "n3", to: "n3", port: 0 }); }).length > 0 });"""
+    out = node(code, graph=DETECTION, ids=["n4"])
+    assert out == {"param": sorted(["Détection", "Puissance du bruit"]), "variable": sorted(["Signal", "Signal + bruit", "Puissance avec signal", "Détection"]),
+                   "unused": [], "moved": [], "wire": ["Détection"], "inside": sorted(["Mon bloc", "Détection"]), "loop": True}

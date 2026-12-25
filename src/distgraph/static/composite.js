@@ -23,6 +23,29 @@ export function closure(nodes, custom) {
   return Object.fromEntries([...found].map(id => [id, custom[id]]));
 }
 
+/** Ce dont dépend le résultat de chaque bloc : ses réglages, les variables qu'il lit, et tout ce qui est branché avant lui.
+ *  Deux textes égaux = même résultat, donc rien à recalculer. La place et le nom du bloc ne comptent pas. */
+export function causes(graph, custom) {
+  const values = Object.fromEntries(graph.variables.map(v => [v.name, v.value])), done = {};
+  const of = id => {
+    if (id in done) return done[id];
+    done[id] = "boucle";
+    const n = graph.nodes.find(n => n.id === id);
+    if (!n) return done[id] = "";
+    const read = [...new Set(Object.values(n.params).flatMap(names))].filter(k => k in values).map(k => [k, values[k]]);
+    const before = graph.edges.filter(e => e.to === id).map(e => [e.port, e.out ?? 0, of(e.from)]).sort((a, b) => a[0] - b[0]);
+    // Empreinte courte : sans elle, le texte doublerait à chaque étage du graphe.
+    return done[id] = print(JSON.stringify([n.type, n.params, read, isCustom(n.type) ? closure([n], custom) : 0, before]));
+  };
+  graph.nodes.forEach(n => of(n.id));
+  return done;
+}
+function print(text) {
+  let a = 0x811c9dc5, b = 0x1b873593;
+  for (let i = 0; i < text.length; i++) { const c = text.charCodeAt(i); a = Math.imul(a ^ c, 0x01000193); b = Math.imul(b ^ c, 0x85ebca6b) + i | 0; }
+  return `${a >>> 0}.${b >>> 0}`;
+}
+
 /** Réunit des blocs en un seul. Rend { graph, definition, id, node } sans modifier `graph` ; le résultat du calcul reste le même. */
 export function group(graph, ids, blocks, results, label, help = "") {
   const inside = new Set(ids), nodes = structuredClone(graph.nodes.filter(n => inside.has(n.id)));

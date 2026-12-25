@@ -24,6 +24,14 @@ def is_custom(node):
     return str(node.get("type")).startswith(PREFIX)
 
 
+PANELS = {"sliders", "scope"}       # blocs d'affichage de l'interface : ils montrent, sans rien calculer
+
+
+def without_panels(nodes, edges):
+    shown = {n["id"] for n in nodes if n.get("type") in PANELS}
+    return [n for n in nodes if n["id"] not in shown], [e for e in edges if e["from"] not in shown and e["to"] not in shown]
+
+
 class Flat:
     """`nodes` et `edges` sans bloc composé ; `ports` : "n5" ou "n5:1" -> bloc simple qui donne cette sortie."""
 
@@ -44,6 +52,7 @@ class _Level:
     def __init__(self, flat, nodes, edges, prefix="", parent=None, holder=None, stack=()):
         self.flat, self.prefix, self.parent, self.holder = flat, prefix, parent, holder
         self.nodes, self.into, self.children = {}, {}, {}
+        nodes, edges = without_panels(nodes, edges)
         for n in nodes:
             if n["id"] in self.nodes:
                 raise ValueError(f"Identifiant en double : {n['id']!r}")

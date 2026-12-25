@@ -14,7 +14,7 @@ from scipy import stats
 
 from . import engine
 from .blocks import BLOCKS
-from .composite import Flat, is_custom
+from .composite import Flat, is_custom, without_panels
 from .formulas import describe, describe_component, expectation, given_probability
 from .matrices import as_matrix
 from .variables import check_name, variable
@@ -33,11 +33,12 @@ class Graph:
 
     def __init__(self, data):
         self.data = data
-        self.top = {n["id"]: n for n in data.get("nodes", [])}      # tels que dessinés, blocs composés compris
+        nodes, edges = without_panels(data.get("nodes", []), data.get("edges", []))
+        self.top = {n["id"]: n for n in nodes}      # tels que dessinés, blocs composés compris
         flat = Flat(data) if any(map(is_custom, self.top.values())) else None
         self.ports, self.inside, self.problems = (flat.ports, flat.inside, flat.problems) if flat else ({}, {}, {})
         self.nodes = {}
-        for n in flat.nodes if flat else data.get("nodes", []):
+        for n in flat.nodes if flat else nodes:
             if n.get("type") not in BLOCKS:
                 raise ValueError(f"Bloc inconnu : {n.get('type')!r}")
             if n["id"] in self.nodes:
@@ -46,7 +47,7 @@ class Graph:
                 n["params"].setdefault("corr", "matrix")        # projets d'avant ce choix
             self.nodes[n["id"]] = n
         self.wires = {i: {} for i in self.nodes}
-        for e in flat.edges if flat else data.get("edges", []):
+        for e in flat.edges if flat else edges:
             if e["from"] not in self.nodes or e["to"] not in self.nodes:
                 raise ValueError("Un fil est relié à un bloc absent.")
             self.wires[e["to"]].setdefault(int(e.get("port", 0)), []).append(e["from"])

@@ -284,10 +284,14 @@ formules, la recherche de variable et le script Python marchent aussi à travers
 - La **librairie** garde tes blocs pour tous tes projets, dans ce navigateur seulement. Un projet enregistré ou
   partagé emporte les blocs qu'il utilise.
 
-## Curseurs, partage et mesures
+## Curseurs, Scope, partage et mesures
 
-- **Curseurs** : un par réglage numérique et par variable. Les résultats suivent le mouvement (simulation réduite
-  pendant le geste, complète au relâchement). Pas de curseur quand le champ contient une expression.
+- **Curseurs** : un bloc, dans la section « Variables ». Choisis les variables à y mettre ; chacune a son curseur, et
+  tous les résultats suivent le mouvement (simulation réduite pendant le geste, complète au relâchement).
+- **Scope** : un bloc qui superpose jusqu'à 8 distributions, ou leurs cumuls. Branche-lui les sorties à comparer ;
+  chaque fil garde sa couleur. Lois discrètes et continues ensemble : les probabilités sont divisées par l'écart
+  entre deux valeurs, pour partager l'échelle des densités.
+- Ces deux blocs montrent sans calculer : ils n'apparaissent ni dans le script Python ni dans les tirages.
 - **Partager** : tout le projet est dans le lien, rien n'est envoyé à un serveur. Celui qui l'ouvre voit une copie, et
   son propre projet reste intact tant qu'il ne choisit pas de le remplacer.
 - **Mesures (CSV)** : choisis une colonne ; les lois du catalogue sont ajustées (maximum de vraisemblance) et classées
