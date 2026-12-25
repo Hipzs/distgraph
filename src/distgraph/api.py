@@ -79,8 +79,9 @@ def solve(body):
 
 def learn(body):
     """Cherche la règle d'une forme que le moteur ne connaît pas encore."""
-    from .rules import learn as run
-    return {"learned": run(str(body["key"]), body["values"]) is not None}
+    from . import rules
+    learned = rules.learn(str(body["key"]), body["values"]) is not None
+    return {"learned": learned, "push": learned and rules.store == rules.SHIPPED}
 
 
 def derive(body):

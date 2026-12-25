@@ -8,7 +8,7 @@ let graph, blocks, matrices = {}, results = {}, python = "", selected = null, mo
 let view = { x: 0, y: 0, k: 1 }, asked = {}, draws = { n: 1000, seed: "" };
 let past = [], future = [], snapshot = "";
 let evalTimer, saveTimer, evalRun = 0;
-let computing = true, learning = false, tried = new Set(), steps = {};       // calcul en cours, règles déjà cherchées, développement affiché
+let computing = true, learning = false, tried = new Set(), steps = {}, added = 0;       // calcul en cours, règles déjà cherchées, développement affiché
 
 // --- petits outils ---------------------------------------------------------
 function el(tag, props = {}, ...kids) {
@@ -125,7 +125,8 @@ async function learn(id) {
   try {
     for (let r; !computing && (r = wanted());) {
       showBusy(); inspect();
-      const { learned } = await post("/api/learn", r.learn);
+      const { learned, push } = await post("/api/learn", r.learn);
+      if (push) added++;
       tried.add(ruleOf(r));
       if (learned) { computing = true; await compute(); }
     }
@@ -814,6 +815,7 @@ function developing(n, r) {
       ...(s.lines.length ? [el("div", { className: "formulas" }, ...s.lines.map(f => math(f)))] : [])]), el("p", {}, q.result.check)));
     return out;
   }
+  if (added) out.unshift(el("p", {}, `${added > 1 ? added + " nouvelles règles ajoutées" : "Nouvelle règle ajoutée"} dans src/distgraph/regles.json. Fais un commit et un push sur main pour ${added > 1 ? "les" : "la"} retrouver sur le site.`));
   const go = el("button", { disabled: !!q.busy }, q.busy ? "SymPy développe le calcul…" : "Développer le calcul");
   go.onclick = async () => {
     q.busy = true; q.error = ""; inspect();

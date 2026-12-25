@@ -24,7 +24,7 @@ from .laws import Continuous
 LETTERS = "abcd"
 MAX_SHAPE = 3
 SHIPPED = Path(__file__).with_name("regles.json")
-store = None            # fichier où garder les règles apprises, choisi par le serveur local
+store = None            # fichier où garder les règles apprises, choisi par le serveur local (`open_store`)
 failed = set()          # formes sans règle : inutile de redemander
 
 
@@ -156,18 +156,54 @@ def load(path):
         pass
 
 
+def checkout():
+    """Dossier du dépôt git si distgraph est lancé depuis ses sources, sinon None."""
+    root = SHIPPED.parents[2]
+    return root if (root / ".git").exists() and (root / "pyproject.toml").exists() else None
+
+
+def open_store(home):
+    """Choisit où garder les règles : regles.json du dépôt, à pousser avec git, ou le dossier personnel."""
+    global store
+    load(home)
+    if checkout():
+        known = {_id(r) for r in _read(SHIPPED)}
+        waiting = [r for r in _read(home) if _id(r) not in known]     # apprises avant, hors du dépôt
+        store = SHIPPED
+        if waiting:
+            write(SHIPPED, _read(SHIPPED) + waiting)
+
+
+def _id(rule):
+    return rule["key"], json.dumps(rule["conditions"])
+
+
+def _read(path):
+    try:
+        return json.loads(Path(path).read_text("utf-8"))
+    except (OSError, ValueError):
+        return []
+
+
+def write(path, rules):
+    """Une règle par ligne : les ajouts se lisent bien dans git."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text("[\n" + ",\n".join(json.dumps(r, ensure_ascii=False) for r in rules) + "\n]\n", "utf-8", newline="\n")
+    os.replace(tmp, path)
+
+
 def keep(rule):
-    """Ajoute une règle apprise, et l'enregistre si un fichier est prévu."""
+    """Ajoute une règle apprise. Renvoie le fichier où elle est écrite, ou None (session seulement)."""
     add(rule)
     if store:
         try:
             old = json.loads(store.read_text("utf-8")) if store.exists() else []
-            store.parent.mkdir(parents=True, exist_ok=True)
-            tmp = store.with_name(store.name + ".tmp")
-            tmp.write_text(json.dumps([*old, rule], ensure_ascii=False, indent=1), "utf-8")
-            os.replace(tmp, store)
-        except (OSError, ValueError):
-            pass                # la règle reste valable pour cette session
+            if _id(rule) not in {_id(r) for r in old}:
+                write(store, [*old, rule])
+            return store
+        except (OSError, ValueError):       # fichier illisible : on n'y touche pas
+            return None
 
 
 def holds(rule, env):

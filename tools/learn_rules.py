@@ -72,6 +72,9 @@ if __name__ == "__main__":
             out[futures[f]], trouble = f.result()
             if trouble:
                 print("Sans règle :", trouble, flush=True)
-    lines = [json.dumps(r, ensure_ascii=False) for k, _ in jobs for r in out[k]]
-    rules.SHIPPED.write_text("[\n" + ",\n".join(lines) + "\n]\n", "utf-8")
-    print(f"{len(lines)} règles, {rules.SHIPPED.stat().st_size // 1000} ko")
+    found = [r for k, _ in jobs for r in out[k]]
+    # Les règles apprises en se servant de l'application, puis poussées, sont gardées.
+    keys = {k for k, _ in jobs}
+    found += [r for r in rules._read(rules.SHIPPED) if r["key"] not in keys]
+    rules.write(rules.SHIPPED, found)
+    print(f"{len(found)} règles, {rules.SHIPPED.stat().st_size // 1000} ko")

@@ -4,7 +4,7 @@ import json
 import numpy as np
 import pytest
 
-from distgraph import (complex_normal, detect, die, exponential, gamma, maximum, normal, uniform, variable)
+from distgraph import (complex_normal, constant_modulus, detect, die, exponential, gamma, maximum, normal, uniform, variable)
 from distgraph import rules
 from distgraph.api import handle_json
 from distgraph.derivation import NoDerivation, derive
@@ -76,13 +76,38 @@ def test_learning_is_kept_on_disk(tmp_path, monkeypatch):
     rv = uniform(0, 1) + exponential(2)
     assert not rv.law().exact
     body = {"key": "U G1", "values": [1, 2]}
-    assert json.loads(handle_json("/api/learn", json.dumps(body))) == {"ok": {"learned": True}}
+    assert json.loads(handle_json("/api/learn", json.dumps(body))) == {"ok": {"learned": True, "push": False}}
     exact_and_right(uniform(0, 1) + exponential(2))
     monkeypatch.setattr(rules, "_rules", {})
     rules.load(path)
     assert (uniform(0, 1) + exponential(2)).law().exact
     path.write_text("abîmé")
     rules.load(path)
+
+
+@pytest.mark.parametrize("rule", rules._read(rules.SHIPPED), ids=lambda r: r["key"].replace(" ", "_"))
+def test_every_shipped_rule(rule):
+    """Aussi pour les règles apprises en local puis poussées : le site n'est publié que si elles sont justes."""
+    assert rules.holds(rule, dict(zip(rules.LETTERS, rule["example"])))
+    assert rules.verified(rule, rule["example"])
+
+
+def test_checkout_receives_the_rules(tmp_path, monkeypatch):
+    shipped, home = tmp_path / "src" / "distgraph" / "regles.json", tmp_path / "home.json"
+    old, new, waiting = rules._read(rules.SHIPPED)[:3]
+    rules.write(shipped, [old])
+    rules.write(home, [old, waiting])
+    monkeypatch.setattr(rules, "store", None)
+    monkeypatch.setattr(rules, "_rules", {})
+    monkeypatch.setattr(rules, "SHIPPED", shipped)
+    rules.open_store(home)
+    assert rules.store is None or rules.store == home       # pas un dépôt git : dossier personnel
+    (tmp_path / ".git").mkdir()
+    (tmp_path / "pyproject.toml").touch()
+    rules.open_store(home)
+    rules.keep(new)
+    rules.keep(new)
+    assert rules._read(shipped) == [old, waiting, new]
 
 
 @pytest.mark.parametrize("body", [{"key": "Z", "values": [1]}, {"key": "U U", "values": [1]}, {"key": "U U", "values": [1, -1]},
@@ -101,6 +126,10 @@ s, a = variable("sigma", 0.7), variable("A", 1.5)
     (uniform(0, 1) * uniform(0, 1), r"\frac{7}{144}"),
     (complex_normal(0, s ** 2).abs2(), r"\frac{e^{- \frac{z}{\sigma^{2}}}}{\sigma^{2}}"),
     (detect(complex_normal(0, s ** 2).abs2(), complex_normal(0, s ** 2 + a ** 2).abs2(), 0.001), r"1000^{- \frac{\sigma^{2}}{A^{2} + \sigma^{2}}}"),
+    (detect(complex_normal(0, s ** 2).abs2(), (constant_modulus(a) + complex_normal(0, s ** 2)).abs2(), 0.001), r"Q_1\left(\frac{\sqrt{2} A}{\sigma}"),
+    ((constant_modulus(a) + complex_normal(0, s ** 2)).abs2(), r"A^{2} + \sigma^{2}"),
+    (abs(constant_modulus(a) + complex_normal(0, 1) + complex_normal(0, 2)), "loi de Rice"),
+    (abs(complex_normal(2, 1)), "loi de Rice"),
     (die().repeat(4, "sum_top", 3), r"\frac{15869}{1296}"),
     (normal(1, 2).apply("square"), r"\text{Var}"),
 ])

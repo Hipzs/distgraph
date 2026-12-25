@@ -124,7 +124,7 @@ def main():
         server = make_server(path, args.port)
     except OSError as e:
         ap.error(f"port {args.port} indisponible ({e.strerror}) ; essaie --port 8766")
-    rules.load(Path.home() / ".distgraph" / "regles.json")
+    rules.open_store(Path.home() / ".distgraph" / "regles.json")
     url = f"http://127.0.0.1:{server.server_port}/"
     print(f"{path} ouvert sur {url}  (Ctrl+C pour arrêter)")
     if not args.no_browser:

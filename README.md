@@ -237,8 +237,18 @@ Quand un bloc additionne ou multiplie des lois que le moteur ne sait que simuler
 répartition **avec des lettres à la place des nombres**. La formule est comparée à une simulation,
 puis gardée avec ses conditions de validité (l'ordre des paramètres). Le moteur la réutilise ensuite
 sans SymPy, seulement pour des entrées indépendantes. `regles.json` contient les formes courantes ;
-les nouvelles vont dans `~/.distgraph/regles.json`. Sur le site web, un bouton lance la recherche et
-la règle dure le temps de la visite.
+lancée depuis ce dépôt git, l'application y ajoute les nouvelles (sinon dans `~/.distgraph/regles.json`).
+Pour les retrouver sur le site, il suffit de les pousser sur `main` :
+
+```
+git add src/distgraph/regles.json
+git commit -m "Ajoute des règles apprises"
+git pull --rebase
+git push
+```
+
+Les tests vérifient chaque règle avant la mise en ligne. Sur le site web, un bouton lance la recherche
+et la règle dure le temps de la visite.
 
 Au plus 4 paramètres par règle. Sans forme simple (produit d'exponentielles, par exemple), le bloc reste simulé.
 

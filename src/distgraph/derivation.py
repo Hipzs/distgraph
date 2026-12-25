@@ -20,6 +20,7 @@ from fractions import Fraction
 import numpy as np
 import sympy as sp
 from scipy.integrate import quad
+from scipy.stats import ncx2
 from scipy.special import ndtr
 
 from . import rules
@@ -53,6 +54,30 @@ class Phi(sp.Function):
     def _latex(self, printer, exp=None):
         out = rf"\Phi\left({printer._print(self.args[0])}\right)"
         return out if exp is None else rf"{out}^{{{exp}}}"
+
+
+class MarcumQ(sp.Function):
+    """Q₁(a, b) : probabilité que |a + bruit| dépasse b, avec un bruit de variance 1 par composante."""
+    nargs = 2
+
+    def fdiff(self, argindex=1):
+        a, b = self.args
+        if argindex != 2:
+            raise sp.ArgumentIndexError(self, argindex)
+        return -b * sp.exp(-(a ** 2 + b ** 2) / 2) * sp.besseli(0, a * b)
+
+    def _eval_evalf(self, prec):
+        a, b = (x.evalf() for x in self.args)
+        return sp.Float(float(ncx2.sf(float(b) ** 2, 2, float(a) ** 2))) if a.is_number and b.is_number else None
+
+    def _latex(self, printer, exp=None):
+        out = rf"Q_1\left({printer._print(self.args[0])},\, {printer._print(self.args[1])}\right)"
+        return out if exp is None else rf"{out}^{{{exp}}}"
+
+
+def _leaves(node):
+    """Termes d'une somme de lois."""
+    return [x for n in node.inputs for x in _leaves(n)] if node.op == "add" else [node]
 
 
 @dataclass
@@ -533,12 +558,20 @@ class Derivation:
         return [(a, b, h)]
 
     def _modulus(self, source, f, steps):
-        """|Z|² et |Z| d'une gaussienne complexe centrée, par passage en polaires."""
-        if source.op != "source" or not source.literal or source.literal[0] != "cn" or f not in ("abs", "abs2"):
-            raise NoDerivation("Développement disponible seulement pour le module d'une gaussienne complexe centrée.")
-        mu, v = map(to_sympy, source.literal[1])
-        if mu != 0:
-            raise NoDerivation("Développement disponible seulement pour une gaussienne complexe centrée.")
+        """|Z|² et |Z| pour un module constant ou une moyenne, plus du bruit gaussien complexe centré."""
+        parts = _leaves(source)
+        if f not in ("abs", "abs2") or any(not n.literal or n.literal[0] not in ("cn", "circle") for n in parts):
+            raise NoDerivation("Développement disponible seulement pour du bruit gaussien complexe, avec ou sans signal de module constant.")
+        if len(set(parts)) < len(parts):
+            raise NoDerivation("Deux entrées partagent le même tirage : ce cas n'a pas encore de développement.")
+        noise = [tuple(map(to_sympy, n.literal[1])) for n in parts if n.literal[0] == "cn"]
+        circles = [to_sympy(n.literal[1][0]) for n in parts if n.literal[0] == "circle"]
+        mu, v = sum((m for m, _ in noise), sp.Integer(0)), sum((w for _, w in noise), sp.Integer(0))
+        if len(circles) > 1 or circles and mu != 0 or not noise:
+            raise NoDerivation("Développement disponible avec un seul signal de module constant, plus du bruit.")
+        level = circles[0] if circles else sp.Abs(mu)
+        if level != 0:
+            return self._rice(level, v, f, steps, bool(circles))
         r, x = sp.symbols("r x", positive=True)
         start = sp.sqrt(x) if f == "abs2" else x
         joint = sp.exp(-r ** 2 / v) / (sp.pi * v)
@@ -549,6 +582,35 @@ class Derivation:
         steps.add("Passage en coordonnées polaires", "L'angle fait un tour complet, d'où le facteur 2π.",
                   rf"P(Z > z) = \int_{{{show(start).replace('x', 'z')}}}^{{\infty}} {show(joint)} \, 2 \pi r \, dr = {show(tail.subs(x, sp.Symbol('z', positive=True)))}")
         steps.add("Densité", "On dérive la répartition.", r"f_Z(z) = -\frac{d}{dz} P(Z > z)", *self.density_lines(out, "Z", "z"))
+        return out
+
+    def _rice(self, a, v, f, steps, circle):
+        """|a + bruit| : l'intégrale sur l'angle donne une fonction de Bessel, celle sur le module un Q de Marcum."""
+        m, var = tex(a), tex(v)
+        w = r"W = S + N,\; |S| = " + m if circle else rf"W = \mu + N,\; |\mu| = {m}"
+        steps.add("Loi de départ", "Le bruit N a la même loi dans toutes les directions : la phase du signal ne change rien, on la prend nulle."
+                  if circle else "Seul le module de la moyenne compte : le bruit N a la même loi dans toutes les directions.",
+                  w + rf",\; N \sim \mathcal{{CN}}\left(0,\, {var}\right)",
+                  "f(w) = " + show(1 / (sp.pi * v)) + rf" \, e^{{-\frac{{|w-{_group(a)}|^{{2}}}}{{{var}}}}}")
+        r, x = sp.symbols("r x", positive=True)
+        ring = 2 * r / v * sp.exp(-(r ** 2 + a ** 2) / v) * sp.besseli(0, 2 * a * r / v)
+        steps.add("Passage en coordonnées polaires", "On écrit w avec son module r et son angle θ, puis on additionne sur tous les angles.",
+                  rf"|w-{_group(a)}|^{{2}} = r^{{2}} + {show(a ** 2)} - {show(2 * a * r)} \cos \theta",
+                  rf"f_R(r) = \int_{{0}}^{{2 \pi}} {show(r / (sp.pi * v))} \, e^{{-\frac{{r^{{2}} + {show(a ** 2)} - {show(2 * a * r)} \cos \theta}}{{{var}}}}} \, d\theta")
+        steps.add("Intégrale sur l'angle", "I₀ est la fonction de Bessel modifiée : elle n'a pas de forme plus simple.",
+                  r"I_0(x) = \frac{1}{2 \pi} \int_{0}^{2 \pi} e^{x \cos \theta} \, d\theta", f"f_R(r) = {show(ring)}")
+        first, second = MarcumQ(sp.sqrt(2 / v) * a, sp.sqrt(2 * X / v) if f == "abs2" else sp.sqrt(2 / v) * X), None
+        density = sp.exp(-(X + a ** 2) / v) * sp.besseli(0, 2 * a * sp.sqrt(X) / v) / v if f == "abs2" else ring.subs(r, X)
+        if f == "abs2":
+            second = (sp.expand(a ** 2 + v), sp.expand(v ** 2 + 2 * a ** 2 * v))
+        out = Dens([(sp.Integer(0), sp.oo, density)], moments=second or (), cdf=[(sp.Integer(0), sp.oo, 1 - first)])
+        if f == "abs2":
+            steps.add("Changement de variable", "Z est le carré du module.", r"z = r^{2},\; f_Z(z) = \frac{f_R(\sqrt{z})}{2 \sqrt{z}}", *self.density_lines(out, "Z", "z"))
+        else:
+            steps.add("Densité obtenue", "C'est la loi de Rice.", *self.density_lines(out, "Z", "z"))
+        steps.add("Répartition", "Cette intégrale porte un nom : Q₁, la fonction de Marcum.",
+                  r"Q_1(a, b) = \int_{b}^{\infty} t \, e^{-\frac{t^{2} + a^{2}}{2}} I_0(a t) \, dt",
+                  f"P(Z > z) = {show(first.subs(X, sp.Symbol('z', positive=True)))}")
         return out
 
     # --- ordre et répétitions -----------------------------------------------
@@ -736,12 +798,31 @@ class Derivation:
         return Const(self._level(law, to_sympy(node.literal[1][0]), node.params["side"], steps))
 
     def _detect(self, node, steps):
-        h0, h1 = (self.law(n) for n in node.inputs)
-        steps.add("Lois de départ", "H0 : bruit seul. H1 : avec signal.",
-                  *self.density_lines(h0, "H_0", "x"), *self.density_lines(h1, "H_1", "x"))
+        laws = []
+        for n, side, name in zip(node.inputs, ("Bruit seul (H0)", "Avec signal (H1)"), ("H_0", "H_1")):
+            own = Steps()
+            laws.append(self.law(n, own))
+            if n.op == "source" or not own.items:
+                own.items = []
+                own.add("loi de départ", "", *self.density_lines(laws[-1], name, "x"))
+            for i in own.items:
+                title = i["title"]
+                steps.add(f"{side} : {title[0].lower()}{title[1:]}", i["text"], *i["lines"])
+        h0, h1 = laws
         s = self._level(h0, to_sympy(node.literal[1][0]), "above", steps)
-        steps.add("Détection", "On applique ce seuil à H1, notée X.")
-        return self._bernoulli(self._above(h1, Const(s), steps))
+        steps.items[-1]["text"] = "Il ne dépend que du bruit : on inverse la répartition sous H0, avec la fausse alarme voulue."
+        steps.items[-1]["lines"] = [i.replace("P(X", "P(Z").replace("F_X", "F_{H_0}") for i in steps.items[-1]["lines"]]
+        if not isinstance(h1, Dens):
+            steps.add("Détection", "On applique ce seuil à H1, notée X.")
+            return self._bernoulli(self._above(h1, Const(s), steps))
+        F = next((g for a, b, g in self.cdf(h1) if self.value(a) <= self.value(s) <= self.value(b)), None)
+        if F is None:
+            raise NoDerivation("Le seuil sort des valeurs possibles avec signal.")
+        p = 1 - F.subs(X, s)
+        p = p if p.has(MarcumQ) else sp.simplify(p)
+        steps.add("Probabilité de détection", "On applique ce seuil à la loi avec signal.", r"P_D = P(Z > s \mid H_1)",
+                  f"P_D = {show(p)}{self.about(p)}")
+        return self._bernoulli(p)
 
     # --- conclusion ---------------------------------------------------------
     def _conclude(self, law, steps, name):
@@ -918,7 +999,7 @@ def rule_for(key, values, seconds=20):
         s = sp.Symbol("@x@")
         text = "f(@x@) = " + sp.latex(f.subs(X, s), ln_notation=True, symbol_names={s: "@x@"}) + d.interval("@x@", a, b)
         out.append([str(a), str(b), str(F), text])
-    return {"key": key, "conditions": sorted([c, v] for c, v in d.conditions.items()), "pieces": out}
+    return {"key": key, "example": list(values), "conditions": sorted([c, v] for c, v in d.conditions.items()), "pieces": out}
 
 
 def derive(node, engine=None, seconds=20):
