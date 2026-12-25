@@ -1015,7 +1015,7 @@ function assistant() {
       if (spoken && $("#chat-aloud").checked && window.speechSynthesis) {
         const voice = new SpeechSynthesisUtterance(reply); voice.lang = "fr-FR"; speechSynthesis.cancel(); speechSynthesis.speak(voice);
       }
-    } catch (e) { wait.textContent = e.message; wait.className = "ai error"; if (!spoken) input.value = text; }
+    } catch (e) { wait.textContent = e.message; wait.className = "ai error"; if (!spoken) input.value = text; if (llm.stopped()) { form.hidden = true; offer(small.matches ? llm.MODELS.slice(0, 1) : llm.MODELS); } }
     busy = false; form.classList.remove("busy"); log.scrollTop = log.scrollHeight;
   }
   form.onsubmit = e => { e.preventDefault(); ask(input.value, false); };
