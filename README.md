@@ -195,6 +195,11 @@ Cinq blocs prennent deux entrées A et B, et ne regardent que leurs lois. Chacun
 | Rapport de vraisemblance | `likely_first(a, b, x)` | probabilité que x vienne de A |
 | Test sur échantillons | `test_power(a, b, n)` | puissance du test, nombre de mesures nécessaire |
 
+A et B peuvent être **complexes** toutes les deux. L'écart de Kolmogorov et de Wasserstein se mesure alors dans la direction
+du plan où elles diffèrent le plus, la courbe ROC est celle de la meilleure règle possible, les quantiles sont ceux des
+modules (ou d'une des deux parties), et Student devient le test de Hotelling. Le calcul reste exact entre gaussiennes
+complexes, et entre lois invariantes par rotation (bruit, signal de module constant) ; sinon il est simulé.
+
 Le calcul est exact quand les deux lois le sont. `method="simulation"` (réglage « Calcul ») force les tirages, pour vérifier.
 Le test sur échantillons n'a de forme exacte qu'avec Student entre deux normales de même écart-type ; sinon il est simulé.
 

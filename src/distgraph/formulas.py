@@ -255,12 +255,45 @@ def describe(node, solver):
     return _operation(node, laws, law)
 
 
+def _versus_plane(kind, options, d, a, b, value):
+    """La même chose dans le plan complexe, avec la grandeur réelle qui résume z."""
+    where = [_family(l)[0].replace("Z", n, 1) for l, n in ((a, "A"), (b, "B"))]
+    normal = hasattr(a, "var") and hasattr(b, "var") and not hasattr(a, "circle") and not hasattr(b, "circle")
+    how = {"module": [r"\frac{f_A(z)}{f_B(z)} \text{ ne dépend que de } |z|"],
+           "direction": [r"\frac{f_A(z)}{f_B(z)} \text{ ne dépend que de la position de } z \text{ sur l'axe } \mu_A \mu_B"],
+           "center": [rf"\frac{{f_A(z)}}{{f_B(z)}} \text{{ ne dépend que de }} |z-c|,\; c = {num(complex(*d.get('center', (0, 0))))}"]}.get(d.get("by"), [])
+    if kind == "distance":
+        m = options["measure"]
+        angle = [r"X_\theta = \text{Re}\left(Z e^{-i\theta}\right),\; \theta \text{ : direction de plus grand écart}"]
+        if m == "ks":
+            return [rf"D = \max_{{\theta,\, x}} \left|F_{{A_\theta}}(x)-F_{{B_\theta}}(x)\right| \approx {value}"] + angle + where
+        if m == "w1":
+            return [rf"W = \max_\theta \int \left|F_{{A_\theta}}(x)-F_{{B_\theta}}(x)\right| dx \approx {value}"] + angle + where
+        if m == "tv":
+            return [rf"V = \frac{{1}}{{2}} \int \left|f_A(z)-f_B(z)\right| d^2z \approx {value}"] + how + where
+        closed = [r"K = \ln\frac{\sigma_B^2}{\sigma_A^2} + \frac{\sigma_A^2+|\mu_A-\mu_B|^2}{\sigma_B^2} - 1"] if normal else []
+        return [rf"K = \int f_A(z) \, \ln\frac{{f_A(z)}}{{f_B(z)}} \, d^2z \approx {value}"] + closed + where
+    if kind == "roc":
+        return [rf"P\left(L(B)>L(A)\right) + \frac{{1}}{{2}} P\left(L(B)=L(A)\right) \approx {value}", r"L(z) = \frac{f_B(z)}{f_A(z)}"] + how + where
+    if kind == "qq":
+        of = {"abs": "|Z|", "real": r"\text{Re}(Z)", "imag": r"\text{Im}(Z)"}[options["part"]]
+        return [rf"r = \text{{corr}}\left(F_A^{{-1}}(p),\, F_B^{{-1}}(p)\right) \approx {value}", rf"F \text{{ : répartition de }} {of}"] + where
+    if kind == "likelihood":
+        return [rf"P(A \mid z) = \frac{{p \, f_A(z)}}{{p \, f_A(z)+(1-p) \, f_B(z)}} \approx {value}",
+                rf"p = {num(options['prior'])},\; z = {num(complex(options['x']))}"] + how + where
+    n, alpha = d["n"], num(d["alpha"])
+    return [rf"P(T>c) \approx {value}", rf"T \sim F'_{{2,\, {2 * n - 3}}}(\lambda),\; \lambda = \frac{{{n} \, |\mu_A-\mu_B|^2}}{{\sigma^2}}",
+            rf"c = F_{{2,\, {2 * n - 3}}}^{{-1}}\left(1-{alpha}\right)"] + where
+
+
 def _versus(node, solver):
     """Définition de la comparaison, puis forme close entre deux normales."""
     kind, options, d = node.params["kind"], node.params["options"], node.detail[1]
     a, b = map(solver.law, node.inputs)
     value, both = num(d["value"]), getattr(a, "normal", None) and getattr(b, "normal", None)
     where = _where(a, "A") + _where(b, "B")
+    if d.get("complex"):
+        return _versus_plane(kind, options, d, a, b, value)
     if kind == "distance":
         m = options["measure"]
         if m == "ks":

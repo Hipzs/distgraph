@@ -228,3 +228,4 @@ table.io th, table.io td { text-align: left; vertical-align: top; } table.io th 
 .node.by-draws::before { background: repeating-linear-gradient(90deg, var(--way) 0 10px, transparent 10px 15px); }
 .result .mean { align-items: center; gap: 6px; }
 #legend { right: 12px; flex-wrap: wrap; row-gap: 4px; } #legend span { white-space: nowrap; }
+.mark { fill: var(--ink); stroke: var(--surface); stroke-width: 2; }

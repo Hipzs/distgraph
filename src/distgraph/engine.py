@@ -284,11 +284,15 @@ def _complexity(op, inputs, params):
         return params["f"] == "square"
     if op == "apply" or op == "eq":
         return False
+    if op == "versus":
+        if inputs[0].is_complex != inputs[1].is_complex:
+            raise ValueError("Compare deux valeurs réelles, ou deux complexes : prends d'abord le module ou la partie réelle du complexe.")
+        return False
     if op == "given":
         if inputs[1].is_complex:
             raise ValueError("La condition doit valoir 0 ou 1 : utilise « Comparer ».")
         return first
-    ordered = (op in ("kth", "gt", "ge", "detect", "threshold", "versus") and any(i.is_complex for i in inputs)
+    ordered = (op in ("kth", "gt", "ge", "detect", "threshold") and any(i.is_complex for i in inputs)
                or op in ("repeat", "reduce") and first and params["agg"] not in ("sum", "mean"))
     if ordered or op == "where" and first:
         raise ValueError("Les nombres complexes ne sont pas ordonnés : prends d'abord le module "
@@ -489,6 +493,7 @@ def law_distance(a, b, measure="ks", method="auto"):
     """Écart entre les lois de a et de b : "ks" (Kolmogorov), "tv" (variation totale), "w1" (Wasserstein), "kl" (Kullback-Leibler, en nats).
 
     C'est un nombre : il ne dépend que des deux lois, pas de la façon dont a et b sont liés.
+    Entre complexes, "ks" et "w1" se mesurent dans la direction du plan où les deux lois diffèrent le plus.
     method="simulation" refait le calcul par tirages, même quand il existe un calcul exact.
     """
     if measure not in versus.MEASURES:
@@ -501,16 +506,21 @@ def roc_area(a, b, method="auto"):
     return _versus("roc", a, b, method)
 
 
-def quantile_match(a, b, method="auto"):
-    """Corrélation entre les quantiles de a et de b : 1 si les lois ont la même forme, à une échelle et un décalage près."""
-    return _versus("qq", a, b, method)
+def quantile_match(a, b, part="abs", method="auto"):
+    """Corrélation entre les quantiles de a et de b : 1 si les lois ont la même forme, à une échelle et un décalage près.
+
+    Pour des complexes, part choisit ce qui est comparé : "abs" (module), "real" ou "imag".
+    """
+    if part not in ("abs", "real", "imag"):
+        raise ValueError('Choisis "abs", "real" ou "imag".')
+    return _versus("qq", a, b, method, part=part)
 
 
 def likely_first(a, b, x, prior=0.5, method="auto"):
     """Probabilité que la valeur x vienne de a plutôt que de b, sachant que a a la probabilité `prior` au départ."""
     if not 0 < prior < 1:
         raise ValueError("La probabilité de A doit être entre 0 et 1.")
-    return _versus("likelihood", a, b, method, x=float(x), prior=float(prior))
+    return _versus("likelihood", a, b, method, x=complex(x) if np.iscomplexobj(x) else float(x), prior=float(prior))
 
 
 def test_power(a, b, n=30, alpha=0.05, test="means", goal=0.9, method="auto"):
@@ -1515,7 +1525,7 @@ class Sampler:
                         raise NotExact
                     laws.append(solver.law(x))
                 except NotExact:
-                    laws.append(Samples(sampler.sample(x)))
+                    laws.append((ComplexSamples if x.is_complex else Samples)(sampler.sample(x)))
             node.detail = n, versus.compute(node.params["kind"], *laws, node.params["options"])[0]
         return node.detail[1]["value"]
 

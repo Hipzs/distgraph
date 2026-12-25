@@ -61,6 +61,10 @@ def _method(p):
     return ", method='simulation'" if p["method"] == "simulation" else ""
 
 
+def _point(p):
+    return f"complex({p['x']!r}, {p['im']!r})" if p["im"] or isinstance(p["im"], Literal) else repr(p["x"])
+
+
 @dataclass
 class Block:
     type: str
@@ -289,24 +293,25 @@ BLOCKS = {b.type: b for b in [
 
     Block("distance", "Écart entre lois", VERSUS, lambda i, p: f"law_distance({i[0]}, {i[1]}, {p['measure']!r}{_method(p)})",
           [Param("measure", "Mesure", "ks", "choice", choices=[("ks", "Kolmogorov"), ("tv", "variation totale"), ("w1", "Wasserstein"), ("kl", "Kullback-Leibler")]), METHOD],
-          inputs=[("A", REAL), ("B", REAL)], output="écart",
+          inputs=[("A", ANY), ("B", ANY)], output="écart",
           help="À quel point les lois de A et de B diffèrent : 0 si elles sont identiques."),
     Block("roc", "Séparabilité (ROC)", VERSUS, lambda i, p: f"roc_area({i[0]}, {i[1]}{_method(p)})", [METHOD],
-          inputs=[("A", REAL), ("B", REAL)], output="aire",
+          inputs=[("A", ANY), ("B", ANY)], output="aire",
           help="Peut-on distinguer B de A avec un seuil ? Aire de 0,5 : non. 1 ou 0 : toujours."),
-    Block("qq", "Quantiles contre quantiles", VERSUS, lambda i, p: f"quantile_match({i[0]}, {i[1]}{_method(p)})", [METHOD],
-          inputs=[("A", REAL), ("B", REAL)], output="corrélation",
+    Block("qq", "Quantiles contre quantiles", VERSUS, lambda i, p: f"quantile_match({i[0]}, {i[1]}, {p['part']!r}{_method(p)})",
+          [Param("part", "Comparer", "abs", "choice", choices=[("abs", "module"), ("real", "partie réelle"), ("imag", "partie imaginaire")]), METHOD],
+          inputs=[("A", ANY), ("B", ANY)], output="corrélation",
           help="Où les lois diffèrent : au centre, dans les queues, par l'échelle. Lois identiques : les points suivent la diagonale."),
-    Block("likelihood", "Rapport de vraisemblance", VERSUS, lambda i, p: f"likely_first({i[0]}, {i[1]}, {p['x']!r}, {p['prior']!r}{_method(p)})",
-          [Param("x", "Valeur observée x", 1), Param("prior", "P(A) au départ", 0.5, min=1e-9, max=1 - 1e-9), METHOD],
-          inputs=[("A", REAL), ("B", REAL)], output="P(A | x)",
+    Block("likelihood", "Rapport de vraisemblance", VERSUS, lambda i, p: f"likely_first({i[0]}, {i[1]}, {_point(p)}, {p['prior']!r}{_method(p)})",
+          [Param("x", "Valeur observée x", 1), Param("im", "Partie imaginaire", 0), Param("prior", "P(A) au départ", 0.5, min=1e-9, max=1 - 1e-9), METHOD],
+          inputs=[("A", ANY), ("B", ANY)], output="P(A | x)",
           help="Une valeur x est observée : vient-elle plutôt de A ou de B ?"),
     Block("power", "Test sur échantillons", VERSUS,
           lambda i, p: f"test_power({i[0]}, {i[1]}, {p['n']!r}, {p['alpha']!r}, {p['test']!r}, {p['goal']!r}{_method(p)})",
           [Param("test", "Test", "means", "choice", choices=[("means", "moyennes (Student)"), ("ranks", "rangs (Mann-Whitney)"), ("cdfs", "cumuls (Kolmogorov)")]),
            Param("n", "Mesures de chaque", 30, "int", 2, 2000), Param("alpha", "Fausse alerte", 0.05, min=1e-6, max=0.5),
            Param("goal", "Puissance voulue", 0.9, min=0.01, max=0.999), METHOD],
-          inputs=[("A", REAL), ("B", REAL)], output="puissance",
+          inputs=[("A", ANY), ("B", ANY)], output="puissance",
           help="Avec n mesures de A et n de B, quelle chance de voir qu'elles diffèrent ?"),
 
     Block("input", "Entrée", EDGE, lambda i, p: TRIALS[p["trial"]][1],

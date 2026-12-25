@@ -2,7 +2,7 @@
 
 Chaque fonction de KINDS reçoit deux lois (exactes ou simulées) et rend un dictionnaire : `value`, le nombre
 qui sort du bloc, et de quoi tracer le graphique. Tout passe par les répartitions : une même formule traite
-les lois discrètes, continues, mixtes et simulées.
+les lois discrètes, continues, mixtes et simulées. Les lois complexes sont dans plane.py.
 """
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import numpy as np
 from scipy import stats
 from scipy.special import expit, gammaln, ndtr
 
-from .laws import Continuous, Discrete, Samples, _num
+from .laws import ComplexLaw, ComplexSamples, Continuous, Discrete, Samples, _num
 
 MEASURES = {"ks": "Kolmogorov", "tv": "variation totale", "w1": "Wasserstein", "kl": "Kullback-Leibler"}
 TESTS = {"means": "moyennes (Student)", "ranks": "rangs (Mann-Whitney)", "cdfs": "cumuls (Kolmogorov)"}
@@ -223,10 +223,12 @@ def likelihood(a, b, x=0.0, prior=0.5):
 # --- test sur échantillons ----------------------------------------------------------
 def _drawer(law):
     """Une fonction (rng, forme) -> tirages indépendants de cette loi."""
+    if isinstance(law, ComplexLaw) and not isinstance(law, ComplexSamples):
+        return lambda rng, size: law.draw(rng, size[0] * size[1]).reshape(size)
     if isinstance(law, Discrete):
         c = np.cumsum(law.probs)
         return lambda rng, size: law.values[np.minimum(np.searchsorted(c, rng.random(size), side="right"), len(c) - 1)]
-    if isinstance(law, Samples):
+    if isinstance(law, (Samples, ComplexSamples)):
         return lambda rng, size: law.samples[rng.integers(len(law.samples), size=size)]
     if getattr(law, "normal", None):
         return lambda rng, size: rng.normal(*law.normal, size)
@@ -257,6 +259,9 @@ def _ks_limit(n, alpha):
 def _rejects(xa, xb, test, alpha):
     """Pour chaque ligne : le test voit-il une différence ?"""
     n = xa.shape[1]
+    if np.iscomplexobj(xa):
+        from .plane import rejects
+        return rejects(xa, xb, alpha)
     if test == "means":
         gap = np.abs(xa.mean(1) - xb.mean(1))
         return gap > stats.t.ppf(1 - alpha / 2, 2 * n - 2) * np.sqrt((xa.var(1, ddof=1) + xb.var(1, ddof=1)) / n)
@@ -284,17 +289,16 @@ def same_normals(a, b):
     return bool(getattr(a, "normal", None) and getattr(b, "normal", None) and np.isclose(a.std, b.std, rtol=1e-9))
 
 
-def power(a, b, n=30, alpha=0.05, goal=0.9, test="means", exact=False):
+def power(a, b, n=30, alpha=0.05, goal=0.9, test="means", closed=None):
     """Probabilité que le test voie une différence avec n mesures de chaque, et n nécessaire pour `goal`."""
     n = int(n)
     out = {"n": n, "alpha": float(alpha), "goal": float(goal), "test": test}
-    if exact:
-        effect = abs(a.mean - b.mean) / a.std
-        f = lambda m: _student(np.asarray(m, float), effect, alpha)
+    if closed:
+        f = closed
         value, need = float(f(n)), None
         if float(f(2)) >= goal:
             need = 2
-        elif effect and float(f(1e7)) >= goal:
+        elif float(f(1e7)) >= goal:
             lo, hi = 2, 10 ** 7
             while hi - lo > 1:
                 m = (lo + hi) // 2
@@ -333,8 +337,16 @@ KINDS = {"distance": distance, "roc": separability, "qq": quantiles, "likelihood
 
 def compute(kind, a, b, params):
     """(détail, exact ?). `exact` : aucune simulation, ni dans A, ni dans B, ni dans le calcul."""
+    if isinstance(a, ComplexLaw):
+        from .plane import compute as in_plane
+        return in_plane(kind, a, b, params)
     exact = a.exact and b.exact
+    params = {k: v for k, v in params.items() if k != "part"}            # ne sert qu'aux complexes
+    if kind == "likelihood":
+        params["x"] = np.real(params["x"])
     if kind == "power":
-        closed = exact and params["test"] == "means" and same_normals(a, b)
-        return {"kind": kind, **power(a, b, **params, exact=closed)}, closed
+        closed = None
+        if exact and params["test"] == "means" and same_normals(a, b):
+            closed = lambda m: _student(np.asarray(m, float), abs(a.mean - b.mean) / a.std, params["alpha"])
+        return {"kind": kind, **power(a, b, **params, closed=closed)}, closed is not None
     return {"kind": kind, **KINDS[kind](a, b, **params)}, exact

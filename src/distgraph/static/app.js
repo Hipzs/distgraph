@@ -373,19 +373,34 @@ function scopeChart(list, view, big) {
 }
 const tint = t => t.fade < 1 ? `color-mix(in srgb, ${t.color} ${Math.round(t.fade * 100)}%, var(--surface))` : t.color;
 /** Lois complexes : leurs nuages de points superposés dans le plan, avec leur moyenne. Même échelle sur les deux axes. */
-function scopePlane(list, big) {
+function scopePlane(list, big, { map, mark, line } = {}) {
   const W = big ? 348 : 336, H = 300, m = { l: 46, r: 10, t: 10, b: 24 }, ok = curves(list, "complex"), shown = Math.min(big ? 600 : 300, Math.ceil((big ? 2400 : 1200) / ok.length));
   const pts = ok.map(t => t.r.plot.x.slice(0, shown).map((x, i) => [x, t.r.plot.y[i]])), all = pts.flat();
-  const rings = list.filter(t => t.radius !== null), far = 1.04 * Math.max(0, ...rings.map(t => t.radius)), rim = rings.length ? [-far, far] : [];
-  const { k, X, Y } = plane({ x: [...all.map(p => p[0]), ...rim], y: [...all.map(p => p[1]), ...rim] }, W, H, m);
+  const rings = list.filter(t => t.radius !== null), far = 1.04 * Math.max(0, ...rings.map(t => t.radius)), rim = rings.length ? [-far, far] : []; if (map) rim.push(map.x, map.x + map.side); const rimY = map ? [map.y, map.y + map.side] : rim;
+  const { k, X, Y } = plane({ x: [...all.map(p => p[0]), ...rim], y: [...all.map(p => p[1]), ...rimY] }, W, H, m);
   const s = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart scope", role: "img", "aria-label": "Nuages de points superposés dans le plan complexe : " + ok.map(t => t.name).join(", ") });
   const inv = (v, o) => (v - o) / k;
   for (const t of ticks(inv(m.l, X(0)), inv(W - m.r, X(0)), 5)) s.append(svg("line", { x1: X(t), x2: X(t), y1: m.t, y2: H - m.b, class: t ? "gridline" : "axis" }), svg("text", { x: X(t), y: H - 7, "text-anchor": "middle" }, fmt(t)));
   for (const t of ticks(-inv(H - m.b, Y(0)), -inv(m.t, Y(0)), 5)) s.append(svg("line", { x1: m.l, x2: W - m.r, y1: Y(t), y2: Y(t), class: t ? "gridline" : "axis" }), svg("text", { x: m.l - 6, y: Y(t) + 4, "text-anchor": "end" }, fmt(t) + (t ? " i" : "")));
+  // Fond : A ou B, le plus probable à cet endroit, d'autant plus marqué que c'est net. Les cases voisines de même teinte sont réunies.
+  if (map) {
+    const step = map.side / map.n, tone = p => p === null ? 0 : Math.round((p - .5) * 10);
+    for (let j = 0; j < map.n; j++) for (let i = 0, to; i < map.n; i = to) {
+      const t = tone(map.p[j * map.n + i]);
+      for (to = i + 1; to < map.n && tone(map.p[j * map.n + to]) === t;) to++;
+      if (t) s.append(svg("rect", { x: X(map.x + i * step), y: Y(map.y + (j + 1) * step), width: (to - i) * step * k + .3, height: step * k + .3, style: `fill: var(--c${t > 0 ? 1 : 2}); opacity: ${.05 * Math.abs(t)}` }));
+    }
+  }
+  if (line) {          // tous les z dont la projection dans cette direction vaut line.at
+    const c = Math.cos(line.angle), d = Math.sin(line.angle), L = 2 * (W + H) / k, id = "cut" + Math.random().toString(36).slice(2);
+    s.append(svg("clipPath", { id }), svg("line", { x1: X(line.at * c - L * d), y1: Y(line.at * d + L * c), x2: X(line.at * c + L * d), y2: Y(line.at * d - L * c), class: "cut", style: "--series: var(--ink-2)", "clip-path": `url(#${id})` }));
+    s.querySelector("clipPath").append(svg("rect", { x: m.l, y: m.t, width: W - m.l - m.r, height: H - m.t - m.b }));
+  }
   // Un point de chaque nuage à tour de rôle : aucun ne recouvre les autres.
   const dots = [];
   for (let i = 0; i < shown; i++) pts.forEach((cloud, j) => { if (cloud[i]) { const [x, y] = cloud[i], e = svg("circle", { cx: X(x), cy: Y(y), r: 2.2, class: "dot", style: `--series: ${tint(ok[j])}` }); dots.push({ x, y, e, t: ok[j] }); s.append(e); } });
   for (const t of ok) s.append(svg("circle", { cx: X(t.r.mean[0]), cy: Y(t.r.mean[1]), r: 5, class: "bead", style: `--series: ${tint(t)}` }));
+  if (mark) s.append(svg("circle", { cx: X(mark[0]), cy: Y(mark[1]), r: 6, class: "mark" }));
   // Une valeur réelle est un module : le cercle de tous les points à cette distance de zéro.
   rings.forEach((t, i) => {
     const a = Math.PI * (.25 + .5 * (i % 4)), R = t.radius * k;
@@ -640,7 +655,9 @@ function renderNode(n) {
       box.querySelector(".law").after(el("label", { className: "law" }, el("b", {}, "dim"), input));
       continue;
     }
-    box.append(el("label", { className: "param" + (p.kind === "text" || p.name === "agg" || n.type === "apply" || n.type === "scope" ? " wide" : "") }, el("span", {}, p.label), input));
+    const row = el("label", { className: "param" + (p.kind === "text" || p.name === "agg" || n.type === "apply" || n.type === "scope" ? " wide" : "") }, el("span", {}, p.label), input);
+    if (n.type === "likelihood" && p.name === "im" || n.type === "qq" && p.name === "part") row.dataset.plane = "";      // seulement entre complexes, voir showResult
+    box.append(row);
   }
   const ring = svg("svg", { class: "ring", "aria-hidden": "true" });
   ring.append(svg("rect"));
@@ -656,6 +673,7 @@ function showResult(n) {
   const card = box.closest(".node"), known = r && !r.error;
   card.classList.toggle("by-formula", !!known && r.exact); card.classList.toggle("by-draws", !!known && !r.exact);
   showPorts(n);
+  for (const row of card.querySelectorAll("[data-plane]")) row.hidden = !graph.edges.some(e => e.to === n.id && source(e)?.complex);
   if (n.type === "scope") return showScope(n, box);
   if (!r) return box.replaceChildren();
   if (r.error) return box.replaceChildren(el("div", { className: "error" }, r.error));
@@ -1061,11 +1079,11 @@ const prob = p => p > 0 && p < 1e-3 || p > 0.9999 && p < 1 ? (p < .5 ? fmt(p, 3)
 const MEASURES = { ks: "Kolmogorov", tv: "Variation totale", w1: "Wasserstein", kl: "Kullback-Leibler" };
 const VERSUS = {
   distance: { label: d => MEASURES[d.measure] }, roc: { label: () => "Aire" }, qq: { label: () => "Corrélation" },
-  likelihood: { label: d => `P(A | x = ${fmt(d.at)})` }, power: { label: () => "Puissance" },
+  likelihood: { label: d => d.complex ? "P(A | z)" : `P(A | x = ${fmt(d.at)})` }, power: { label: () => "Puissance" },
 };
 const versusValue = r => ["likelihood", "power"].includes(r.versus.kind) ? pct(r.versus.value) : fmt(r.versus.value);
 /** Les deux entrées, comme des tracés de Scope : A en bleu, B en orange. */
-const sides = n => [0, 1].map(port => { const e = graph.edges.find(e => e.to === n.id && e.port === port), r = e && source(e); return r && !r.error && r.plot?.cdf ? { name: `${"AB"[port]} : ${node(e.from).name}`, color: `var(--c${port + 1})`, r, why: "", cut: null, radius: null, edge: {} } : null; });
+const sides = n => [0, 1].map(port => { const e = graph.edges.find(e => e.to === n.id && e.port === port), r = e && source(e); return r && !r.error && (r.plot?.cdf || r.complex) ? { name: `${"AB"[port]} : ${node(e.from).name}`, color: `var(--c${port + 1})`, r, why: "", cut: null, radius: null, edge: {} } : null; });
 /** Une courbe (ou des points) y(x) sur des axes simples, avec un point remarquable et une bulle. */
 function curveChart({ x, y, points, diagonal, mark, level, at, unit, log, xlab, ylab, ticksX, say, label, bands: zones = [] }, small) {
   const [W, H, L, R, T, B] = small ? [194, 52, 3, 3, 4, 2] : [348, 240, 50, 12, 12, 38], u = v => log ? Math.log(v) : v;
@@ -1112,6 +1130,10 @@ function zonesOf(d) {
   return out;
 }
 function versusChart(n, d, small) {
+  const inPlane = extra => { const list = sides(n); if (list.some(t => !t?.r.complex)) return null; const s = scopePlane(list, !small, extra); if (small) s.classList.add("mini"); return s; };
+  if (d.complex && d.kind === "distance") return inPlane(d.measure === "ks" ? { line: d } : {});
+  if (d.complex && d.kind === "likelihood") return inPlane({ map: d.map, mark: [d.at, d.at_im] });
+  if (d.complex && d.kind === "roc" && !small) return curveChart({ x: d.x, y: d.y, unit: "1", diagonal: true, mark: [d.best.x, d.best.y], label: "Courbe ROC", xlab: "A pris pour B (en hauteur : B reconnu)", say: i => ["B reconnu : " + pct(d.y[i]), "A pris pour B : " + pct(d.x[i])] }, false);
   if (d.kind === "distance") {
     const list = sides(n);
     if (list.some(t => !t)) return null;
@@ -1136,11 +1158,41 @@ const SENSE = {
   w1: "De combien il faut déplacer les valeurs, en moyenne, pour passer de A à B. Dans l'unité de A et B.",
   kl: "L'information perdue en prenant B à la place de A, en nats. Échanger A et B change le résultat.",
 };
+const PLANE = {
+  ks: "Coupe le plan en deux par une droite : c'est le plus grand écart possible entre la part de A et la part de B d'un côté. 0 : lois identiques.",
+  w1: "De combien il faut déplacer les valeurs, en moyenne, dans la direction du plan où A et B diffèrent le plus.",
+};
+const PARTS = { abs: "modules", real: "parties réelles", imag: "parties imaginaires" };
+/** Ce qui change quand A et B sont complexes : la règle de décision est une région du plan, plus un seuil. */
+function inspectPlane(n, r, stat, stats, say, chart, keys) {
+  const d = r.versus, out = [];
+  if (d.kind === "distance") {
+    const turn = d.angle * 180 / Math.PI;
+    out.push(stats(stat(MEASURES[d.measure], fmt(d.value)), d.angle === undefined ? stat("Calcul", r.exact ? "exact" : "simulé") : stat("Direction", fmt(Math.abs(turn) < 1e-9 ? 0 : turn, 3) + "°")), say(PLANE[d.measure] ?? SENSE[d.measure]));
+    if (d.measure === "ks") out.push(say(`D'un côté de la droite : ${pct(d.fa)} de A et ${pct(d.fb)} de B.`));
+    if (chart) out.push(el("h2", {}, "A et B dans le plan"), chart, keys);
+    if (!r.exact && d.floor > 0) out.push(say(`Le hasard de la simulation compte pour environ ${fmt(d.floor, 2)}.`));
+  } else if (d.kind === "roc") {
+    const list = sides(n), b = d.best;
+    out.push(stats(stat("Aire", fmt(d.value)), stat("B reconnu", pct(b.right)), stat("Erreurs", pct(d.error))),
+      say(`Meilleure règle : choisir, en chaque point du plan, la plus probable des deux. Elle reconnaît B dans ${pct(b.right)} des cas, et prend A pour B dans ${pct(b.wrong)} des cas. « Erreurs » suppose A et B aussi fréquents.`),
+      ...(list.every(t => t?.r.complex) ? [el("h2", {}, "Où choisir A, où choisir B"), scopePlane(list, true, { map: d.map }), keys] : []),
+      el("h2", {}, "Courbe ROC"), chart, say("Aucune règle ne passe au-dessus de cette courbe. La diagonale : A et B impossibles à distinguer."));
+  } else {
+    out.push(stats(stat("P(A | z)", pct(d.value)), stat("Rapport A / B", d.ratio === null ? "∞" : fmt(d.ratio)), stat("Erreur minimale", pct(d.error))),
+      say(d.value === .5 ? "Cette valeur ne permet pas de trancher." : `z = ${mean({ complex: true, mean: [d.at, d.at_im] })} vient plutôt de ${d.value > .5 ? "A" : "B"}.`),
+      say("Erreur minimale : la part de valeurs mal attribuées, même avec la meilleure règle."),
+      ...(chart ? [el("h2", {}, "Où A l'emporte, où B l'emporte"), chart, keys, say("Le fond prend la couleur de la loi la plus probable. Le rond noir est la valeur observée z.")] : []));
+  }
+  return [...out, say(r.exact ? "Calcul exact." : "Simulé.")];
+}
 function inspectVersus(n, r) {
   const d = r.versus, stat = (l, v) => el("div", {}, el("span", {}, l), el("b", {}, v)), stats = (...s) => el("div", { className: "stats" + (s.length === 2 ? " two" : "") }, ...s), say = t => el("p", {}, t);
   const key = (color, text) => { const i = el("i"); i.style.background = color; return el("div", { className: "key" }, i, el("span", {}, text)); };
   const chart = versusChart(n, d, false), out = [], both = [0, 1].map(p => { const e = graph.edges.find(e => e.to === n.id && e.port === p); return e ? node(e.from).name : "AB"[p]; });
   const keys = el("div", { className: "keys" }, key("var(--c1)", "A : " + both[0]), key("var(--c2)", "B : " + both[1]));
+  if (d.complex && ["distance", "roc", "likelihood"].includes(d.kind)) return inspectPlane(n, r, stat, stats, say, chart, keys);
+  if (d.complex) out.push(say(d.kind === "qq" ? `Entrées complexes : on compare les ${PARTS[d.part]}.` : d.test === "means" ? "Entrées complexes : test de Hotelling, l'équivalent de Student pour des moyennes dans le plan." : "Entrées complexes : le test porte sur les modules."));
   if (d.kind === "distance") {
     out.push(stats(stat(MEASURES[d.measure], fmt(d.value)), ...(d.measure === "ks" ? [stat("Atteint en x =", fmt(d.at))] : [stat("Calcul", r.exact ? "exact" : "simulé")])), say(SENSE[d.measure]));
     if (d.measure === "ks") out.push(say(`Là, P(A ≤ x) = ${prob(d.fa)} et P(B ≤ x) = ${prob(d.fb)}.`));
