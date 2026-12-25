@@ -65,6 +65,8 @@ Demande : multiplie la durée par 3
 {"actions":[{"action":"ajouter","bloc":{"type":"multiplier et ajouter","params":{"facteur":3},"entrees":["Durée"]}}]}
 Demande : un bruit complexe puis son module
 {"actions":[{"action":"ajouter","bloc":{"type":"fonction","params":{"fonction":"module"},"entrees":[{"type":"gaussienne complexe"}]}}]}
+Demande : mets la taille sous une racine
+{"actions":[{"action":"ajouter","bloc":{"type":"fonction","params":{"fonction":"racine"},"entrees":["Taille"]}}]}
 Demande : mets l'écart-type de la taille à 3
 {"actions":[{"action":"regler","bloc":"Taille","params":{"écart-type":3}}]}
 Demande : branche la taille sur le bilan et appelle la durée Temps
