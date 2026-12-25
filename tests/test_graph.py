@@ -36,7 +36,7 @@ def test_every_block_works_with_defaults():
         summary = g.summaries()["x"]
         json.dumps(summary, allow_nan=False)
         assert bool(summary["formula"]) == law.exact, b.type
-        assert bool(summary["expectation"]) == law.exact, b.type
+        assert bool(summary["expectation"]) == (law.exact and "versus" not in summary), b.type      # une comparaison de lois est un nombre
         assert b.help, b.type
         scope = {}
         exec(g.to_python(), scope)

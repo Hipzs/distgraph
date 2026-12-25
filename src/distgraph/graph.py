@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 from scipy import stats
 
-from . import engine
+from . import engine, versus
 from .blocks import BLOCKS
 from .composite import Flat, is_custom, without_panels
 from .formulas import describe, describe_component, expectation, given_probability
@@ -22,7 +22,7 @@ from .variables import check_name, variable
 
 API = {n: getattr(engine, n) for n in (
     "complex_normal", "complex_normal_vector", "constant", "constant_modulus", "discrete", "exponential", "from_scipy", "gamma", "kth_largest", "kth_smallest", "maximum", "minimum",
-    "detect", "given", "mixture", "normal", "normal_vector", "product", "threshold", "total", "uniform", "where")}
+    "detect", "given", "law_distance", "likely_first", "mixture", "normal", "normal_vector", "product", "quantile_match", "roc_area", "test_power", "threshold", "total", "uniform", "where")}
 MAX_DIM = 256          # au-delà, passer par Python
 INLINE_DIM = 8
 LATE = "Une entrée est en erreur."
@@ -234,6 +234,8 @@ class Graph:
                     out[i]["given"] = given_probability(self._built[i], self.solver) if c.exact else float(np.mean(c.samples != 0))
                 if self.nodes[i]["type"] == "detect":
                     out[i]["detection"] = self._detection(i, law)
+                if self._built[i].op == "versus" and self.nodes[i]["type"] in versus.KINDS:
+                    out[i]["versus"] = self._built[i].detail[1]
                 if self.nodes[i]["type"] == "compare" and (cut := self._cut(i)) is not None:
                     out[i]["cut"] = cut
                 if not law.exact and self._built[i].dim:

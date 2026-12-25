@@ -363,7 +363,7 @@ function scopeChart(list, view, big) {
     if (snaps.length) { const near = snaps.reduce((m, v) => Math.abs(v - x) < Math.abs(m - x) ? v : m); if (bars.every(Boolean) || Math.abs(X(near) - px) < 6) x = near; }
     cross.setAttribute("x1", X(x)); cross.setAttribute("x2", X(x)); cross.setAttribute("visibility", "visible");
     tip.replaceChildren((view === "cdf" ? "P(X ≤ x), x = " : "x = ") + fmt(x), ...near(x, (e.clientY - box.y) * H / box.height).map(i => el("div", { className: "key" }, swatch(ok[i]), el("span", {}, ok[i].part ?? ok[i].name), el("b", {}, isP ? pct(at(i, x)) : fmt(at(i, x), 3)))),
-      ...cuts.map(t => el("div", { className: "key" }, swatch(t), el("span", {}, t.name + ", seuil"), el("b", {}, fmt(t.cut)))));
+      ...cuts.map(t => el("div", { className: "key" }, swatch(t), el("span", {}, t.note ?? t.name + ", seuil"), el("b", {}, fmt(t.cut)))));
     tip.hidden = false;
     tip.style.left = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8) + "px"; tip.style.top = Math.min(e.clientY + 14, innerHeight - tip.offsetHeight - 8) + "px";
   });
@@ -647,16 +647,21 @@ function renderNode(n) {
   if (n.type !== "sliders") box.append(el("div", { className: "result" }), ring);
   return box;
 }
+/** Étiquette d'un résultat : calculé par des formules, ou estimé par des tirages au hasard. */
+const way = r => el("span", { className: "way " + (r.exact ? "by-formula" : "by-draws"), title: r.exact ? "Calculé à partir des formules, sans tirage au hasard" : "Estimé par des tirages au hasard : le résultat est approché" }, r.exact ? "Analytique" : "Monte Carlo");
 function showResult(n) {
   const box = layer.querySelector(`[data-id="${n.id}"] .result`), r = results[keyOf(n.id)];
   if (!box) return;
   box.classList.remove("stale");
+  const card = box.closest(".node"), known = r && !r.error;
+  card.classList.toggle("by-formula", !!known && r.exact); card.classList.toggle("by-draws", !!known && !r.exact);
   showPorts(n);
   if (n.type === "scope") return showScope(n, box);
   if (!r) return box.replaceChildren();
   if (r.error) return box.replaceChildren(el("div", { className: "error" }, r.error));
+  if (r.versus) return box.replaceChildren(versusChart(n, r.versus, true) ?? "", el("div", { className: "mean" }, el("span", {}, VERSUS[r.versus.kind].label(r.versus) + " ", el("b", {}, versusValue(r))), way(r)));
   box.replaceChildren(r.detection ? rocChart(r.detection, true) : sparkline(r.plot),
-    el("div", { className: "mean" }, r.vector ? el("span", {}, "dim = ", el("b", {}, r.dim)) : r.detection ? el("span", { title: "Probabilité de détection" }, "Pd ", el("b", {}, prob(r.detection.pd))) : el("span", { title: "Espérance" }, "𝔼 = ", el("b", {}, mean(r))), el("span", {}, r.exact ? "exact" : "simulé")));
+    el("div", { className: "mean" }, r.vector ? el("span", {}, "dim = ", el("b", {}, r.dim)) : r.detection ? el("span", { title: "Probabilité de détection" }, "Pd ", el("b", {}, prob(r.detection.pd))) : el("span", { title: "Espérance" }, "𝔼 = ", el("b", {}, mean(r))), way(r)));
   const main = r.literal?.lines[0] ?? r.formula[0] ?? r.marginal?.[0];
   if (main) {
     const f = el("span", {}, math(main, false), r.formula.length && !r.iid ? "" : " (chaque élément)"), line = el("div", { className: "formula", title: "Formule exacte ; détail dans le panneau de droite" }, f);
@@ -1052,6 +1057,119 @@ function chart(p) {
 }
 
 const prob = p => p > 0 && p < 1e-3 || p > 0.9999 && p < 1 ? (p < .5 ? fmt(p, 3) : "> 0,9999") : fmt(p);
+// --- comparer deux lois (versus.py) ---------------------------------------------------
+const MEASURES = { ks: "Kolmogorov", tv: "Variation totale", w1: "Wasserstein", kl: "Kullback-Leibler" };
+const VERSUS = {
+  distance: { label: d => MEASURES[d.measure] }, roc: { label: () => "Aire" }, qq: { label: () => "Corrélation" },
+  likelihood: { label: d => `P(A | x = ${fmt(d.at)})` }, power: { label: () => "Puissance" },
+};
+const versusValue = r => ["likelihood", "power"].includes(r.versus.kind) ? pct(r.versus.value) : fmt(r.versus.value);
+/** Les deux entrées, comme des tracés de Scope : A en bleu, B en orange. */
+const sides = n => [0, 1].map(port => { const e = graph.edges.find(e => e.to === n.id && e.port === port), r = e && source(e); return r && !r.error && r.plot?.cdf ? { name: `${"AB"[port]} : ${node(e.from).name}`, color: `var(--c${port + 1})`, r, why: "", cut: null, radius: null, edge: {} } : null; });
+/** Une courbe (ou des points) y(x) sur des axes simples, avec un point remarquable et une bulle. */
+function curveChart({ x, y, points, diagonal, mark, level, at, unit, log, xlab, ylab, ticksX, say, label, bands: zones = [] }, small) {
+  const [W, H, L, R, T, B] = small ? [194, 52, 3, 3, 4, 2] : [348, 240, 50, 12, 12, 38], u = v => log ? Math.log(v) : v;
+  let [a, b] = [Math.min(...x, ...(mark ? [mark[0]] : [])), Math.max(...x, ...(mark ? [mark[0]] : []))], [c, d] = unit ? [0, 1] : [Math.min(...y), Math.max(...y)];
+  if (diagonal && !unit) [a, b, c, d] = [Math.min(a, c), Math.max(b, d), Math.min(a, c), Math.max(b, d)];
+  if (a === b) { a -= 1; b += 1; }
+  if (c === d) { c -= 1; d += 1; }
+  const X = v => L + (u(v) - u(a)) / (u(b) - u(a)) * (W - L - R), Y = v => H - B - (v - c) / (d - c) * (H - T - B);
+  const s = svg("svg", { viewBox: `0 0 ${W} ${H}`, ...(small ? { "aria-hidden": "true" } : { class: "chart scope", role: "img", "aria-label": label }) });
+  for (const [p, q, color] of zones) s.append(svg("rect", { x: X(p), y: T, width: Math.max(X(q) - X(p), 1), height: H - T - B, style: `fill: ${color}; opacity: .13` }));
+  if (!small) {
+    for (const t of ticks(c, d, 4)) if (t <= d + 1e-12) s.append(svg("line", { x1: L, x2: W - R, y1: Y(t), y2: Y(t), class: "gridline" }), svg("text", { x: L - 6, y: Y(t) + 4, "text-anchor": "end" }, unit === "%" ? pct(t) : fmt(t, 3)));
+    const marks = log ? [2, 5, 10, 20, 50, 100, 200, 500, 1e3, 2e3, 5e3, 1e4, 1e5, 1e6, 1e7].filter(t => t >= a && t <= b) : ticks(a, b, 5);
+    for (const t of marks) if (t <= b + 1e-12) s.append(svg("text", { x: X(t), y: H - 22, "text-anchor": "middle" }, fmt(t)));
+    s.append(svg("text", { x: (L + W - R) / 2, y: H - 5, "text-anchor": "middle" }, xlab));
+  }
+  s.append(svg("line", { x1: L, x2: W - R, y1: H - B, y2: H - B, class: "axis" }));
+  if (diagonal) s.append(svg("line", { x1: X(a), y1: Y(unit ? 0 : a), x2: X(b), y2: Y(unit ? 1 : b), class: "guide" }));
+  if (level !== undefined) s.append(svg("line", { x1: L, x2: W - R, y1: Y(level), y2: Y(level), class: "guide" }));
+  if (at !== undefined) s.append(svg("line", { x1: X(at), x2: X(at), y1: T, y2: H - B, class: "guide" }));
+  if (points) s.append(...x.map((v, i) => svg("circle", { cx: X(v), cy: Y(y[i]), r: small ? 1.3 : 2.2, class: "dot" })));
+  else s.append(svg("path", { class: "line", d: path(x.map((v, i) => [X(v), Y(y[i])])) }));
+  if (mark) s.append(svg("circle", { cx: X(mark[0]), cy: Y(mark[1]), r: small ? 3 : 5, class: "mid" }));
+  if (small) return s;
+  const cross = svg("circle", { r: 4, class: "bead", visibility: "hidden" }); s.append(cross);
+  s.addEventListener("pointermove", e => {
+    if (e.buttons) return;
+    const box = s.getBoundingClientRect(), px = (e.clientX - box.x) * W / box.width, py = (e.clientY - box.y) * H / box.height;
+    let i = 0, best = Infinity;       // sur une montée verticale, la hauteur départage
+    x.forEach((v, j) => { const far = Math.abs(X(v) - px) + .2 * Math.abs(Y(y[j]) - py); if (far < best) { best = far; i = j; } });
+    cross.setAttribute("cx", X(x[i])); cross.setAttribute("cy", Y(y[i])); cross.setAttribute("visibility", "visible");
+    tipAt(e, ...say(i));
+  });
+  s.addEventListener("pointerleave", () => { $("#tip").hidden = true; cross.setAttribute("visibility", "hidden"); });
+  return s;
+}
+/** Zones de x où A, puis B, est le plus probable. */
+function zonesOf(d) {
+  const out = [], n = d.x.length;
+  for (let i = 0; i < n; i++) {
+    const c = d.y[i] > .5 ? "var(--c1)" : d.y[i] < .5 ? "var(--c2)" : "transparent", from = i ? (d.x[i - 1] + d.x[i]) / 2 : d.x[0], to = i < n - 1 ? (d.x[i] + d.x[i + 1]) / 2 : d.x[n - 1];
+    if (out.at(-1)?.[2] === c) out.at(-1)[1] = to; else out.push([from, to, c]);
+  }
+  return out;
+}
+function versusChart(n, d, small) {
+  if (d.kind === "distance") {
+    const list = sides(n);
+    if (list.some(t => !t)) return null;
+    const view = ["ks", "w1"].includes(d.measure) ? "cdf" : "y";
+    if (d.measure === "ks") list.push({ name: "Plus grand écart", note: "Plus grand écart en", color: "var(--ink-2)", r: {}, why: "", cut: d.at, radius: null });
+    const s = scopeChart(list, view, !small);
+    if (small) s.classList.add("mini");
+    return s;
+  }
+  if (d.kind === "roc") return curveChart({ x: d.x, y: d.y, unit: "1", diagonal: true, mark: [d.best.x, d.best.y], label: "Courbe ROC", xlab: "P(A > s), fausse alarme",
+    say: i => ["P(B > s) = " + prob(d.y[i]), "pour P(A > s) = " + prob(d.x[i])] }, small);
+  if (d.kind === "qq") return curveChart({ x: d.x, y: d.y, points: true, diagonal: true, label: "Quantiles de B selon ceux de A", xlab: "Quantiles de A (en hauteur : ceux de B)",
+    say: i => [`Quantile à ${pct(d.p[i])}`, `A : ${fmt(d.x[i])}`, el("br"), `B : ${fmt(d.y[i])}`] }, small);
+  if (d.kind === "likelihood") return curveChart({ x: d.x, y: d.y, unit: "%", points: d.bars, level: .5, mark: [d.at, d.value], bands: zonesOf(d), label: "Probabilité que x vienne de A", xlab: "Valeur observée x",
+    say: i => ["P(A | x) = " + pct(d.y[i]), "x = " + fmt(d.x[i])] }, small);
+  return curveChart({ x: d.x, y: d.y, unit: "%", log: true, level: d.goal, mark: [d.n, d.value], label: "Puissance selon le nombre de mesures", xlab: "Mesures de chaque (échelle logarithmique)",
+    say: i => ["Puissance " + pct(d.y[i]), `avec ${fmt(d.x[i])} mesures de chaque`] }, small);
+}
+const SENSE = {
+  ks: "Le plus grand écart entre les deux cumuls. 0 : lois identiques. 1 : aucune valeur en commun.",
+  tv: "La part des deux lois qui ne se recouvre pas. 0 : lois identiques. 1 : aucune valeur en commun.",
+  w1: "De combien il faut déplacer les valeurs, en moyenne, pour passer de A à B. Dans l'unité de A et B.",
+  kl: "L'information perdue en prenant B à la place de A, en nats. Échanger A et B change le résultat.",
+};
+function inspectVersus(n, r) {
+  const d = r.versus, stat = (l, v) => el("div", {}, el("span", {}, l), el("b", {}, v)), stats = (...s) => el("div", { className: "stats" + (s.length === 2 ? " two" : "") }, ...s), say = t => el("p", {}, t);
+  const key = (color, text) => { const i = el("i"); i.style.background = color; return el("div", { className: "key" }, i, el("span", {}, text)); };
+  const chart = versusChart(n, d, false), out = [], both = [0, 1].map(p => { const e = graph.edges.find(e => e.to === n.id && e.port === p); return e ? node(e.from).name : "AB"[p]; });
+  const keys = el("div", { className: "keys" }, key("var(--c1)", "A : " + both[0]), key("var(--c2)", "B : " + both[1]));
+  if (d.kind === "distance") {
+    out.push(stats(stat(MEASURES[d.measure], fmt(d.value)), ...(d.measure === "ks" ? [stat("Atteint en x =", fmt(d.at))] : [stat("Calcul", r.exact ? "exact" : "simulé")])), say(SENSE[d.measure]));
+    if (d.measure === "ks") out.push(say(`Là, P(A ≤ x) = ${prob(d.fa)} et P(B ≤ x) = ${prob(d.fb)}.`));
+    if (chart) out.push(el("h2", {}, ["ks", "w1"].includes(d.measure) ? "Cumuls de A et de B" : "Distributions de A et de B"), chart, keys);
+    if (!r.exact && d.floor > 0) out.push(say(d.value < 2 * d.floor ? `Écart trop petit pour cette simulation : deux lois identiques donneraient déjà environ ${fmt(d.floor, 2)}.` : `Le hasard de la simulation compte pour environ ${fmt(d.floor, 2)}.`));
+  } else if (d.kind === "roc") {
+    const b = d.best;
+    out.push(stats(stat("Aire", fmt(d.value)), stat("Meilleur seuil", fmt(b.s)), stat("Erreurs", pct(d.error))),
+      say(`Un tirage de B dépasse un tirage de A dans ${pct(d.value)} des cas (une égalité compte pour moitié).` + (d.value < .5 ? " En dessous de 0,5, c'est A qui donne les plus grandes valeurs." : "")),
+      say(`Meilleure règle : c'est B si la valeur ${b.above ? "dépasse" : "ne dépasse pas"} ${fmt(b.s)}. Elle reconnaît B dans ${pct(b.right)} des cas, et se trompe sur A dans ${pct(b.wrong)} des cas. « Erreurs » suppose A et B aussi fréquents.`),
+      el("h2", {}, "Courbe ROC"), chart, say("Chaque point est un seuil s. La diagonale : A et B impossibles à distinguer."));
+  } else if (d.kind === "qq") {
+    out.push(stats(stat("Corrélation", fmt(d.value)), stat("Pente", fmt(d.slope)), stat("Décalage", fmt(d.shift))),
+      say("Corrélation de 1 : les deux lois ont la même forme, et B se comporte comme pente × A + décalage. Lois identiques : pente 1, décalage 0."),
+      el("h2", {}, "Quantiles de B selon ceux de A"), chart, say("Sur la diagonale, A et B ont le même quantile. Des points qui s'en écartent aux deux bouts : ce sont les queues qui diffèrent."));
+  } else if (d.kind === "likelihood") {
+    out.push(stats(stat("P(A | x)", pct(d.value)), stat("Rapport A / B", d.ratio === null ? "∞" : fmt(d.ratio)), stat("Erreur minimale", pct(d.error))),
+      say(d.value === .5 ? "Cette valeur ne permet pas de trancher." : `x = ${fmt(d.at)} vient plutôt de ${d.value > .5 ? "A" : "B"} : ${both[+(d.value < .5)]}.`),
+      say("Rapport : combien de fois x est plus probable avec A qu'avec B. Erreur minimale : la part de valeurs mal attribuées, même avec la meilleure règle."),
+      el("h2", {}, "Probabilité de A selon x"), chart, keys, say("Le fond montre laquelle des deux l'emporte."));
+  } else {
+    out.push(stats(stat("Puissance", pct(d.value)), stat("Mesures", fmt(d.n)), stat(`Pour ${pct(d.goal)}`, d.need === null ? "—" : (r.exact ? "" : "≈ ") + fmt(d.need))),
+      say(`Avec ${fmt(d.n)} mesures de A et autant de B, le test voit une différence ${pct(d.value)} du temps. Si A et B étaient identiques, il se tromperait au plus ${pct(d.alpha)} du temps environ.`),
+      say(d.need === null ? `Puissance de ${pct(d.goal)} jamais atteinte, même avec ${r.exact ? "10 millions" : "2 000"} de mesures de chaque : ce test ne voit pas de différence assez nette.`.replace("2 000 de", "2 000") : `Il faut ${r.exact ? "" : "environ "}${fmt(d.need)} mesures de chaque pour atteindre ${pct(d.goal)}.`));
+    if (d.test === "means") out.push(say("Ce test ne regarde que les moyennes. Pour des lois de même moyenne mais de forme différente, prends « cumuls »."));
+    out.push(el("h2", {}, "Puissance selon le nombre de mesures"), chart);
+  }
+  return [...out, say(r.exact ? "Calcul exact." : d.runs ? `Simulé : ${fmt(d.runs)} répétitions du test, erreur type ${pct(d.stderr)}.` : "Simulé.")];
+}
 // Pd en fonction de Pfa, axe horizontal logarithmique.
 function rocChart(d, small = false) {
   const [W, H, L, R, T, B] = small ? [194, 52, 2, 2, 3, 1] : [348, 220, 46, 12, 10, 36];
@@ -1127,8 +1245,8 @@ function developing(n, r) {
   return out;
 }
 function solving(n, r) {
-  const names = graph.variables.map(v => v.name), label = r.detection ? "Pd" : "𝔼", q = quest;
-  if (!names.length) return [el("h2", {}, "Trouver une variable"), el("p", {}, `Ajoute une variable, par exemple un SNR, et je cherche la valeur qui donne ${r.detection ? "la Pd voulue" : "l'𝔼 voulue"}.`)];
+  const names = graph.variables.map(v => v.name), label = r.detection ? "Pd" : r.versus ? VERSUS[r.versus.kind].label(r.versus) : "𝔼", q = quest;
+  if (!names.length) return [el("h2", {}, "Trouver une variable"), el("p", {}, `Ajoute une variable, par exemple un SNR, et je cherche la valeur qui donne ${r.detection ? "la Pd voulue" : r.versus ? "le résultat voulu" : "l'𝔼 voulue"}.`)];
   if (q.node !== n.id) Object.assign(q, { node: n.id, target: r.detection || n.type === "compare" ? "0,9" : "", result: null, error: "" });
   if (!names.includes(q.variable)) q.variable = names.find(v => /snr|rsb/i.test(v)) ?? names[0];
   if (q.at !== snapshot) { q.result = null; q.error = ""; }
@@ -1180,7 +1298,7 @@ function inspect() {
   const twin = el("button", { title: "Ctrl+C puis Ctrl+V" }, "Dupliquer"), drop = el("button", { title: "Suppr" }, "Supprimer");
   twin.onclick = () => { copy(); paste(); if (small.matches) { sheet(""); zoomTo(selected); } };
   drop.onclick = () => { remove(n.id); sheet(""); };
-  const parts = [el("h1", {}, n.name), el("div", { className: "actions" }, twin, drop), el("p", {}, (b.law ? "Source : " + b.label.toLowerCase() : b.label) + ". " + b.help),
+  const parts = [el("h1", {}, n.name, ...(r && !r.error && !b.panel ? [" ", way(r)] : [])), el("div", { className: "actions" }, twin, drop), el("p", {}, (b.law ? "Source : " + b.label.toLowerCase() : b.label) + ". " + b.help),
     el("table", { className: "io" }, io(flows.length > 1 ? "Entrées" : "Entrée", flows), b.outputs?.length > 1 ? io("Sorties", b.outputs) : io("Sortie", [b.output + (typeOf(r) ? " : " + typeName(r) : "")]))];
   if (b.panel) return box.replaceChildren(parts[0], parts[1], el("p", {}, b.help), ...(n.type === "scope" ? inspectScope(n) : []));
   if (b.custom) parts.splice(2, 0, el("div", { className: "actions" }, button("Voir et modifier l'intérieur", () => enter(n.type)), keeper(n.type)));
@@ -1200,7 +1318,7 @@ function inspect() {
     formulas.unshift(el("h2", {}, "Formule avec tes variables"),
       el("div", { className: "formulas" }, ...r.literal.lines.map(f => math(f)), ...(r.literal.expectation ? [math(r.literal.expectation)] : [])));
   }
-  if (r && !r.error && !r.vector && !r.complex) formulas.push(...developing(n, r));
+  if (r && !r.error && !r.vector && !r.complex && !r.versus) formulas.push(...developing(n, r));
   if (r?.error) parts.push(el("div", { className: "error" }, r.error));
   else if (r?.vector) {
     const of = r.complex ? "Module de chaque élément" : "Chaque élément";
@@ -1210,6 +1328,8 @@ function inspect() {
     parts.push(el("p", {}, "Branche « Résumer le vecteur » pour un maximum ou un k-ième élément, ou « Élément i » pour une seule valeur."), ...sampling(n),
       el("details", { open: !!open }, el("summary", {}, "Table des éléments"), el("div", { className: "scroll" },
         table(["i", "𝔼", "Écart-type", "5 %", "50 %", "95 %"], r.std.map((s, i) => [i + 1, r.complex ? mean({ complex: true, mean: [r.mean.re[i], r.mean.im[i]] }) : fmt(r.mean.re[i]), fmt(s), ...["lo", "mid", "hi"].map(k => fmt(r.plot[k][i], 3))])))));
+  } else if (r?.versus) {
+    parts.push(...inspectVersus(n, r), ...formulas, ...solving(n, r));
   } else if (r?.detection) {
     const d = r.detection, stat = (l, v) => el("div", {}, el("span", {}, l), el("b", {}, v));
     parts.push(el("div", { className: "stats" }, stat("Détection Pd", prob(d.pd)), stat("Fausse alarme", prob(d.pfa)), stat("Seuil", fmt(d.threshold))), ...solving(n, r));

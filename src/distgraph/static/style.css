@@ -219,3 +219,12 @@ table.io th, table.io td { text-align: left; vertical-align: top; } table.io th 
 .keys input { width: 15px; height: 15px; margin: 0; flex: none; accent-color: var(--ink); } .keys label { cursor: pointer; } .key.off { opacity: .55; }
 .parts { flex-basis: 100%; display: flex; align-items: center; flex-wrap: wrap; gap: 2px 10px; padding-left: 21px; color: var(--ink-2); } .parts label { display: flex; align-items: center; gap: 4px; }
 @media (pointer: coarse) { .keys label { padding: 6px 0; } .keys input { width: 20px; height: 20px; } }
+.guide { stroke: var(--ink-2); stroke-width: 1; stroke-dasharray: 4 3; opacity: .7; } .chart.scope.mini text { font-size: 12px; }
+/* Analytique ou Monte Carlo : une étiquette, et un bandeau en haut du bloc qui se voit de loin (plein, ou en tirets). */
+.by-formula { --way: var(--c6); } .by-draws { --way: var(--c7); }
+.way, #legend .way { display: inline-flex; align-items: center; gap: 4px; padding: 0 7px; border-radius: 9px; border: 1px solid var(--way); color: var(--way); font-size: 11px; font-weight: 600; line-height: 16px; white-space: nowrap; vertical-align: middle; }
+.way.by-draws, #legend .way.by-draws { background: var(--way); color: var(--surface); }
+.node.by-formula::before, .node.by-draws::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 4px; border-radius: 6px 6px 0 0; background: var(--way); pointer-events: none; }
+.node.by-draws::before { background: repeating-linear-gradient(90deg, var(--way) 0 10px, transparent 10px 15px); }
+.result .mean { align-items: center; gap: 6px; }
+#legend { right: 12px; flex-wrap: wrap; row-gap: 4px; } #legend span { white-space: nowrap; }

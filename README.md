@@ -183,6 +183,21 @@ nombre d'éléments…), et la cible est l'espérance du bloc, donc Pd pour un t
 actuelle et rend la solution la plus proche ; la formule s'affiche quand l'équation a une forme close.
 Pour un SNR en dB, crée `snr` et écris l'amplitude `sigma*10^(snr/20)`.
 
+## Comparer deux lois
+
+Cinq blocs prennent deux entrées A et B, et ne regardent que leurs lois. Chacun sort un nombre, réutilisable ailleurs.
+
+| Bloc | En Python | Ce qu'il donne |
+|---|---|---|
+| Écart entre lois | `law_distance(a, b, "ks")` | Kolmogorov (`ks`), variation totale (`tv`), Wasserstein (`w1`) ou Kullback-Leibler (`kl`, en nats) |
+| Séparabilité (ROC) | `roc_area(a, b)` | aire sous la courbe ROC, meilleur seuil |
+| Quantiles contre quantiles | `quantile_match(a, b)` | corrélation des quantiles, pente, décalage |
+| Rapport de vraisemblance | `likely_first(a, b, x)` | probabilité que x vienne de A |
+| Test sur échantillons | `test_power(a, b, n)` | puissance du test, nombre de mesures nécessaire |
+
+Le calcul est exact quand les deux lois le sont. `method="simulation"` (réglage « Calcul ») force les tirages, pour vérifier.
+Le test sur échantillons n'a de forme exacte qu'avec Student entre deux normales de même écart-type ; sinon il est simulé.
+
 ## Test de détection à fausse alarme fixée
 
 ```python

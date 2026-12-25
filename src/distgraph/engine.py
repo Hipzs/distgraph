@@ -17,7 +17,7 @@ import numpy as np
 from scipy import stats
 from scipy.special import bdtr
 
-from . import rules
+from . import rules, versus
 from .formulas import describe, expectation
 from .laws import (Circle, ComplexLaw, ComplexNormal, ComplexSamples, Continuous, Discrete, IidVector, Law, NoisyCircle, Samples, VectorNormal,
                    VectorSamples)
@@ -69,11 +69,12 @@ class RV:
     un vecteur est le même tirage pour toutes les composantes.
     """
 
-    __slots__ = ("op", "inputs", "params", "is_complex", "dim", "literal", "size", "_law")
+    __slots__ = ("op", "inputs", "params", "is_complex", "dim", "literal", "size", "_law", "detail")
     __array_ufunc__ = None      # laisse numpy céder la main à nos opérateurs
 
     def __init__(self, op, inputs=(), **params):
         self.op, self.params, self._law = op, params, None
+        self.detail = None      # (tirages, détail) d'une comparaison de lois, voir versus.py
         self.size = None        # nombre de composantes d'origine, pour les formules littérales
         self.literal = None     # (nom, arguments d'origine), pour les formules littérales
         self.inputs = tuple(as_rv(i) for i in inputs)
@@ -248,6 +249,8 @@ def _dimension(op, inputs, params):
         raise ValueError("Le seuil porte sur un nombre : résume d'abord le vecteur, ou prends un élément.")
     if op == "detect" and any(i.dim for i in inputs):
         raise ValueError("Le test compare deux nombres : résume d'abord chaque vecteur.")
+    if op == "versus" and any(i.dim for i in inputs):
+        raise ValueError("La comparaison porte sur deux nombres : prends un élément de chaque vecteur, ou résume-les.")
     dims = {i.dim for i in inputs} - {None}
     if len(dims) > 1:
         raise ValueError(f"Vecteurs de tailles différentes : {' et '.join(map(str, sorted(dims)))}.")
@@ -285,7 +288,7 @@ def _complexity(op, inputs, params):
         if inputs[1].is_complex:
             raise ValueError("La condition doit valoir 0 ou 1 : utilise « Comparer ».")
         return first
-    ordered = (op in ("kth", "gt", "ge", "detect", "threshold") and any(i.is_complex for i in inputs)
+    ordered = (op in ("kth", "gt", "ge", "detect", "threshold", "versus") and any(i.is_complex for i in inputs)
                or op in ("repeat", "reduce") and first and params["agg"] not in ("sum", "mean"))
     if ordered or op == "where" and first:
         raise ValueError("Les nombres complexes ne sont pas ordonnés : prends d'abord le module "
@@ -476,6 +479,57 @@ def threshold(x, p, side="above"):
     return _tag(RV("threshold", (as_rv(x),), p=float(p), side=side), ("threshold", (p,)))
 
 
+def _versus(kind, a, b, method, **params):
+    if method not in ("auto", "simulation"):
+        raise ValueError('Méthode : choisis "auto" ou "simulation".')
+    return RV("versus", (a, b), kind=kind, method=method, options=params)
+
+
+def law_distance(a, b, measure="ks", method="auto"):
+    """Écart entre les lois de a et de b : "ks" (Kolmogorov), "tv" (variation totale), "w1" (Wasserstein), "kl" (Kullback-Leibler, en nats).
+
+    C'est un nombre : il ne dépend que des deux lois, pas de la façon dont a et b sont liés.
+    method="simulation" refait le calcul par tirages, même quand il existe un calcul exact.
+    """
+    if measure not in versus.MEASURES:
+        raise ValueError(f"Mesure inconnue : {measure}. Choix : {', '.join(versus.MEASURES)}")
+    return _versus("distance", a, b, method, measure=measure)
+
+
+def roc_area(a, b, method="auto"):
+    """Aire sous la courbe ROC : probabilité qu'un tirage de b dépasse un tirage indépendant de a (0,5 : indiscernables)."""
+    return _versus("roc", a, b, method)
+
+
+def quantile_match(a, b, method="auto"):
+    """Corrélation entre les quantiles de a et de b : 1 si les lois ont la même forme, à une échelle et un décalage près."""
+    return _versus("qq", a, b, method)
+
+
+def likely_first(a, b, x, prior=0.5, method="auto"):
+    """Probabilité que la valeur x vienne de a plutôt que de b, sachant que a a la probabilité `prior` au départ."""
+    if not 0 < prior < 1:
+        raise ValueError("La probabilité de A doit être entre 0 et 1.")
+    return _versus("likelihood", a, b, method, x=float(x), prior=float(prior))
+
+
+def test_power(a, b, n=30, alpha=0.05, test="means", goal=0.9, method="auto"):
+    """Probabilité qu'un test voie que a et b diffèrent, avec n mesures de chaque.
+
+    test : "means" (Student), "ranks" (Mann-Whitney) ou "cdfs" (Kolmogorov) ; alpha : risque de fausse alerte.
+    """
+    if test not in versus.TESTS:
+        raise ValueError(f"Test inconnu : {test}. Choix : {', '.join(versus.TESTS)}")
+    if not 2 <= n <= versus.MAX_N:
+        raise ValueError(f"Il faut entre 2 et {versus.MAX_N} mesures de chaque.")
+    if not (1e-6 <= alpha < 1 and 0 < goal < 1):
+        raise ValueError("Les probabilités doivent être entre 0 et 1.")
+    return _versus("power", a, b, method, n=int(n), alpha=float(alpha), goal=float(goal), test=test)
+
+
+test_power.__test__ = False         # ce n'est pas un test de pytest
+
+
 def _level(p, side):
     return 1 - p if side == "above" else p
 
@@ -549,7 +603,7 @@ def _reaches(node, stop):
         if n in seen or n in stop:
             continue
         seen.add(n)
-        if n.op == "threshold":         # un nombre, même si sa valeur vient d'une loi
+        if n.op in ("threshold", "versus"):         # un nombre, même si sa valeur vient d'une loi
             continue
         if n.op in ("source", "repeat", "given"):
             if not (n.op == "source" and isinstance(n.params["law"], Discrete)
@@ -623,6 +677,15 @@ class ExactSolver:
             return self._given(*node.inputs)
         if node.op == "threshold":
             return Discrete.point(self.law(node.inputs[0]).quantile(_level(**node.params)))
+        if node.op == "versus":
+            kind, method, options = (node.params[k] for k in ("kind", "method", "options"))
+            if method == "simulation":
+                raise NotExact
+            detail, exact = versus.compute(kind, *(self.law(i) for i in node.inputs), options)
+            node.detail = np.inf, detail
+            if not exact:           # lois exactes, test simulé : _draw reprend ce résultat
+                raise NotExact
+            return Discrete.point(detail["value"])
         if node.op == "detect":         # le seuil ne dépend que de la loi de h0
             h0, h1 = node.inputs
             seuil = self.law(h0).quantile(1 - node.params["pfa"])
@@ -662,7 +725,7 @@ class ExactSolver:
         if not x.dim:
             return False
         sources, seen = _reaches(x, ())
-        if any(n.op in ("component", "reduce", "detect") for n in seen):
+        if any(n.op in ("component", "reduce", "detect", "versus") for n in seen):
             return False
         for s in sources:
             if not s.dim:
@@ -807,7 +870,7 @@ class ExactSolver:
 
     def _linear_form(self, node):
         op = node.op
-        if op in ("source", "repeat", "given", "threshold"):
+        if op in ("source", "repeat", "given", "threshold", "versus"):
             try:
                 law = self.law(node)
             except (NotExact, ValueError):
@@ -1408,6 +1471,8 @@ class Sampler:
             return self._given(node)
         if node.op == "threshold":
             return np.full(self.n, self._threshold(node))
+        if node.op == "versus":
+            return np.full(self.n, self._versus(node))
         xs = [self.sample(i) for i in node.inputs]
         if node.op == "component":
             return xs[0][:, node.params["i"]]
@@ -1438,6 +1503,21 @@ class Sampler:
                 raise ValueError(f"Probabilité trop faible pour une simulation : au moins {20 / self.n:.0e} "
                                  "ici, sauf si la loi de X est exacte.") from None
             return Samples(Sampler(self.n, self.rng).sample(x)).quantile(_level(p, side))
+
+    def _versus(self, node):
+        """Chaque loi est exacte si possible, sinon simulée ; le résultat est gardé, il coûte cher."""
+        n = max(self.n, 20_000)
+        if node.detail is None or node.detail[0] < n:
+            solver, sampler, laws = ExactSolver(), Sampler(n, self.rng), []
+            for x in node.inputs:
+                try:
+                    if node.params["method"] == "simulation":
+                        raise NotExact
+                    laws.append(solver.law(x))
+                except NotExact:
+                    laws.append(Samples(sampler.sample(x)))
+            node.detail = n, versus.compute(node.params["kind"], *laws, node.params["options"])[0]
+        return node.detail[1]["value"]
 
     def _detect(self, node, x0, x1):
         pfa = node.params["pfa"]
@@ -1495,7 +1575,7 @@ def _stored(nodes):
         n = todo.pop()
         if n not in seen:
             seen.add(n)
-            if n.op not in ("repeat", "given", "threshold"):
+            if n.op not in ("repeat", "given", "threshold", "versus"):
                 todo.extend(n.inputs)
     return sum((n.dim or 1) * (1 + n.is_complex) for n in seen)
 

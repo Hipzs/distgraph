@@ -223,6 +223,8 @@ def describe(node, solver):
             + _where(h0, "0") + _where(h1, "1")
     if node.op == "threshold":
         return _threshold(node, law, solver)
+    if node.op == "versus":
+        return _versus(node, solver)
     if node.op == "given":
         return _given(node, law, solver)
     if solver.iid(node):        # la loi d'une composante suffit
@@ -251,6 +253,35 @@ def describe(node, solver):
         return [r"P(Y=y) = \sum_s P(S=s) \, P(Y=y \mid S=s)", r"S = \text{tirage partagé entre les entrées}"]
     laws = [solver.law(i) for i in node.inputs]
     return _operation(node, laws, law)
+
+
+def _versus(node, solver):
+    """Définition de la comparaison, puis forme close entre deux normales."""
+    kind, options, d = node.params["kind"], node.params["options"], node.detail[1]
+    a, b = map(solver.law, node.inputs)
+    value, both = num(d["value"]), getattr(a, "normal", None) and getattr(b, "normal", None)
+    where = _where(a, "A") + _where(b, "B")
+    if kind == "distance":
+        m = options["measure"]
+        if m == "ks":
+            return [rf"D = \sup_x \left|F_A(x)-F_B(x)\right| \approx {value}"] + where
+        if m == "tv":
+            return [rf"V = \frac{{1}}{{2}} \int \left|f_A(x)-f_B(x)\right| dx \approx {value}"] + where
+        if m == "w1":
+            return [rf"W_1 = \int \left|F_A(x)-F_B(x)\right| dx \approx {value}"] + where
+        closed = [r"K = \ln\frac{\sigma_B}{\sigma_A} + \frac{\sigma_A^2+(\mu_A-\mu_B)^2}{2\sigma_B^2} - \frac{1}{2}"] if both else []
+        return [rf"K = \int f_A(x) \, \ln\frac{{f_A(x)}}{{f_B(x)}} \, dx \approx {value}"] + closed + where
+    if kind == "roc":
+        closed = [r"P(B>A) = \Phi\left(\frac{\mu_B-\mu_A}{\sqrt{\sigma_A^2+\sigma_B^2}}\right)"] if both else []
+        return [rf"P(B>A) + \frac{{1}}{{2}} P(B=A) \approx {value}"] + closed + where
+    if kind == "qq":
+        return [rf"r = \text{{corr}}\left(F_A^{{-1}}(p),\, F_B^{{-1}}(p)\right) \approx {value}"] + where
+    if kind == "likelihood":
+        p = num(options["prior"])
+        return [rf"P(A \mid x) = \frac{{p \, f_A(x)}}{{p \, f_A(x)+(1-p) \, f_B(x)}} \approx {value}", rf"p = {p},\; x = {num(options['x'])}"] + where
+    n, alpha = d["n"], num(d["alpha"])
+    return [rf"P(|T|>c) \approx {value}", rf"T \sim t'_{{{2 * n - 2}}}(\delta),\; \delta = \frac{{\mu_A-\mu_B}}{{\sigma}} \sqrt{{\frac{{{n}}}{{2}}}}",
+            rf"c = t_{{{2 * n - 2}}}^{{-1}}\left(1-\frac{{{alpha}}}{{2}}\right)"] + where
 
 
 def _threshold(node, law, solver):
@@ -493,6 +524,8 @@ def _equals(value, shown=""):
 def expectation(node, solver):
     """Espérance d'un résultat exact, en une ligne LaTeX : formule puis valeur."""
     law = solver.law(node)
+    if node.op == "versus":         # un nombre : son espérance n'apprend rien
+        return ""
     if node.op == "detect":
         return "E[Y] = P_D" + _equals(law.mean)
     if solver.iid(node):

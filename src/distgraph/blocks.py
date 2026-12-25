@@ -54,6 +54,13 @@ class Param:
         return parse(raw, variables)
 
 
+METHOD = Param("method", "Calcul", "auto", "choice", choices=[("auto", "auto"), ("simulation", "simulation")])
+
+
+def _method(p):
+    return ", method='simulation'" if p["method"] == "simulation" else ""
+
+
 @dataclass
 class Block:
     type: str
@@ -150,6 +157,7 @@ def _scipy(expr):
 SOURCES, VECTORS, COMBINE, TRANSFORM, LOGIC = ("Sources", "Vecteurs", "Combiner", "Transformer",
                                                "Conditions")
 DECISION = "Décision"
+VERSUS = "Comparer des lois"
 EDGE = "Entrées et sorties"         # seulement à l'intérieur d'un bloc composé (voir composite.py)
 REAL, ANY, VEC = "réel", "réel ou complexe", "vecteur"
 
@@ -278,6 +286,28 @@ BLOCKS = {b.type: b for b in [
           [Param("pfa", "Fausse alarme Pfa", 0.001, min=1e-9, max=0.999)],
           inputs=[("H0 : bruit seul", REAL), ("H1 : avec signal", REAL)], output="0 ou 1",
           help="Règle le seuil sur H0 pour tenir la fausse alarme, puis donne la probabilité de détection."),
+
+    Block("distance", "Écart entre lois", VERSUS, lambda i, p: f"law_distance({i[0]}, {i[1]}, {p['measure']!r}{_method(p)})",
+          [Param("measure", "Mesure", "ks", "choice", choices=[("ks", "Kolmogorov"), ("tv", "variation totale"), ("w1", "Wasserstein"), ("kl", "Kullback-Leibler")]), METHOD],
+          inputs=[("A", REAL), ("B", REAL)], output="écart",
+          help="À quel point les lois de A et de B diffèrent : 0 si elles sont identiques."),
+    Block("roc", "Séparabilité (ROC)", VERSUS, lambda i, p: f"roc_area({i[0]}, {i[1]}{_method(p)})", [METHOD],
+          inputs=[("A", REAL), ("B", REAL)], output="aire",
+          help="Peut-on distinguer B de A avec un seuil ? Aire de 0,5 : non. 1 ou 0 : toujours."),
+    Block("qq", "Quantiles contre quantiles", VERSUS, lambda i, p: f"quantile_match({i[0]}, {i[1]}{_method(p)})", [METHOD],
+          inputs=[("A", REAL), ("B", REAL)], output="corrélation",
+          help="Où les lois diffèrent : au centre, dans les queues, par l'échelle. Lois identiques : les points suivent la diagonale."),
+    Block("likelihood", "Rapport de vraisemblance", VERSUS, lambda i, p: f"likely_first({i[0]}, {i[1]}, {p['x']!r}, {p['prior']!r}{_method(p)})",
+          [Param("x", "Valeur observée x", 1), Param("prior", "P(A) au départ", 0.5, min=1e-9, max=1 - 1e-9), METHOD],
+          inputs=[("A", REAL), ("B", REAL)], output="P(A | x)",
+          help="Une valeur x est observée : vient-elle plutôt de A ou de B ?"),
+    Block("power", "Test sur échantillons", VERSUS,
+          lambda i, p: f"test_power({i[0]}, {i[1]}, {p['n']!r}, {p['alpha']!r}, {p['test']!r}, {p['goal']!r}{_method(p)})",
+          [Param("test", "Test", "means", "choice", choices=[("means", "moyennes (Student)"), ("ranks", "rangs (Mann-Whitney)"), ("cdfs", "cumuls (Kolmogorov)")]),
+           Param("n", "Mesures de chaque", 30, "int", 2, 2000), Param("alpha", "Fausse alerte", 0.05, min=1e-6, max=0.5),
+           Param("goal", "Puissance voulue", 0.9, min=0.01, max=0.999), METHOD],
+          inputs=[("A", REAL), ("B", REAL)], output="puissance",
+          help="Avec n mesures de A et n de B, quelle chance de voir qu'elles diffèrent ?"),
 
     Block("input", "Entrée", EDGE, lambda i, p: TRIALS[p["trial"]][1],
           [Param("trial", "Loi d'essai", "normal", "choice", choices=[(k, label) for k, (label, _) in TRIALS.items()])], output="X",
