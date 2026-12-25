@@ -194,7 +194,7 @@ class Graph:
         shown = set(self.nodes)
         if self.ports:          # le contenu d'un bloc composé n'est pas affiché : on ne calcule que ses sorties
             shown = {self.real(i) for i in [*self.top, *self.ports]}
-            shown |= {s for i in shown if self.nodes[i]["type"] in ("given", "detect") for ss in self.wires[i].values() for s in ss}
+            shown |= {s for i in shown if self.nodes[i]["type"] in ("given", "detect", "compare") for ss in self.wires[i].values() for s in ss}
         ok = {i: v for i, v in self._built.items() if i in shown and not isinstance(v, ValueError)}
         self.solver = engine.ExactSolver()
         laws = dict(zip(ok, engine.evaluate(ok.values(), solver=self.solver, **options)))
@@ -228,6 +228,8 @@ class Graph:
                     out[i]["given"] = given_probability(self._built[i], self.solver) if c.exact else float(np.mean(c.samples != 0))
                 if self.nodes[i]["type"] == "detect":
                     out[i]["detection"] = self._detection(i, law)
+                if self.nodes[i]["type"] == "compare" and (cut := self._cut(i)) is not None:
+                    out[i]["cut"] = cut
                 if not law.exact and self._built[i].dim:
                     out[i]["marginal"] = describe_component(self._built[i], self.solver)
                     if out[i]["marginal"]:
@@ -235,6 +237,20 @@ class Graph:
         for p, i in self.ports.items():
             out[p] = {"error": str(self.laws[p])} if isinstance(self.laws[p], ValueError) else out[i]
         return {i: r for i, r in out.items() if i in self.top or i in self.ports}
+
+    def _cut(self, node_id):
+        """La valeur fixe à laquelle un bloc « Comparer » compare A, ou None : le Scope y trace un seuil."""
+        node, wired = self.nodes[node_id], self.wires[node_id].get(1)
+        params = {p.name: p.read(node.get("params", {}).get(p.name, p.default), self.variables) for p in BLOCKS["compare"].params}
+        if params["op"] == "==":
+            return None
+        if not wired:
+            return float(params["value"])
+        law = self.laws.get(wired[0])
+        if law is None or isinstance(law, ValueError):
+            return None
+        s = law.summary()
+        return float(s["mean"]) if s.get("std") == 0 and isinstance(s["mean"], float) else None
 
     def _detection(self, node_id, law):
         """Seuil, probabilités et courbe COR (Pd en fonction de Pfa)."""

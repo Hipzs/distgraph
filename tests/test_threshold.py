@@ -102,3 +102,19 @@ def test_block(side):
     scope = {}
     exec(g.to_python(), scope)
     assert scope["c"].mean() == pytest.approx(r["c"]["mean"])
+
+
+def test_compare_tells_its_fixed_value():
+    """Le Scope trace un seuil là où un bloc « Comparer » coupe."""
+    from distgraph.graph import Graph
+
+    def n(i, kind, **params):
+        return {"id": i, "type": kind, "name": i, "params": params}
+
+    data = {"variables": [{"name": "lim", "value": 3}],
+            "nodes": [n("x", "normal"), n("y", "normal"), n("t", "threshold", p=.01), n("k", "compare", value="2*lim"), n("wired", "compare"), n("random", "compare"), n("equal", "compare", op="==", value=1)],
+            "edges": [{"from": "x", "to": i, "port": 0} for i in ("t", "k", "wired", "random", "equal")]
+            + [{"from": "t", "to": "wired", "port": 1}, {"from": "y", "to": "random", "port": 1}]}
+    r = Graph(data).summaries()
+    assert r["k"]["cut"] == 6 and abs(r["wired"]["cut"] - 2.326) < 1e-3
+    assert "cut" not in r["random"] and "cut" not in r["equal"]
