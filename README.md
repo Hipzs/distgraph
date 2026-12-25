@@ -291,11 +291,12 @@ formules, la recherche de variable et le script Python marchent aussi à travers
 - **Scope** : un bloc qui superpose jusqu'à 8 distributions, réelles, complexes ou vecteurs, ou les cumuls des réelles. Branche-lui les sorties à comparer ;
   chaque fil garde sa couleur. Lois discrètes et continues ensemble : les probabilités sont divisées par l'écart
   entre deux valeurs, pour partager l'échelle des densités.
-  Les lois complexes se superposent en nuages de points, dans un second graphique. Les **vecteurs**
-  ont le leur : médiane et intervalle de 5 à 95 % de chaque élément (du module s'ils sont complexes). Un **seuil** est une barre
+  Les lois complexes se superposent en nuages de points, dans un second graphique. D'un **vecteur**,
+  chaque élément a son tracé (au plus 12 ; les éléments de même loi n'en font qu'un). Un **seuil** est une barre
   verticale : branche un bloc « Seuil », une constante, un « Test de détection », ou un « Comparer » à valeur fixe.
   Dans le plan complexe, c'est un **module** : un cercle autour de zéro. Une constante donne directement le module ; le
-  seuil d'un test sur |z|² est converti. Sur le graphique des vecteurs, où la valeur se lit en hauteur, il devient une ligne horizontale.
+  seuil d'un test sur |z|² est converti. Les cases de la légende choisissent ce qui s'affiche,
+  élément par élément pour un vecteur.
 - Ces deux blocs montrent sans calculer : ils n'apparaissent ni dans le script Python ni dans les tirages.
 - **Partager** : tout le projet est dans le lien, rien n'est envoyé à un serveur. Celui qui l'ouvre voit une copie, et
   son propre projet reste intact tant qu'il ne choisit pas de le remplacer.

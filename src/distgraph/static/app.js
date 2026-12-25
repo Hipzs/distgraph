@@ -246,7 +246,7 @@ function slider(field, label, limits, get, set) {
 // Ils vivent dans le projet comme les autres blocs, mais le calcul les ignore (PANELS dans composite.py).
 const PANELS = {
   sliders: { label: "Curseurs", inputs: [], help: "Un curseur pour chaque variable choisie : tout suit pendant que tu le bouges." },
-  scope: { label: "Scope", inputs: [{ name: "distributions, seuils", accepts: "réel ou complexe" }], variadic: true, help: "Superpose jusqu'à 8 distributions : réelles, complexes ou vecteurs. Un seuil, un test ou une comparaison devient une barre verticale ; avec des valeurs complexes, un cercle de ce module.",
+  scope: { label: "Scope", inputs: [{ name: "distributions, seuils", accepts: "réel ou complexe" }], variadic: true, help: "Superpose jusqu'à 8 distributions : réelles, complexes ou vecteurs. Un seuil, un test ou une comparaison devient une barre verticale ; avec des valeurs complexes, un cercle de ce module. Coche ce que tu veux voir.",
     params: [{ name: "view", label: "Affichage", default: "y", kind: "choice", min: null, max: null, choices: [["y", "distributions"], ["cdf", "cumuls"]] }] },
 };
 for (const [type, p] of Object.entries(PANELS)) Object.assign(p, { type, group: "Affichage", panel: true, output: "", outputs: [], fallback: {}, variadic: !!p.variadic, law: null, params: p.params ?? [] });
@@ -289,13 +289,35 @@ function traces(n) {
   return graph.edges.filter(e => e.to === n.id).slice(0, MOST).map((e, i) => {
     const r = source(e), from = node(e.from);
     const cut = !r || r.error ? null : r.detection ? r.detection.threshold : r.cut ?? (r.std === 0 && typeof r.mean === "number" ? r.mean : null);
-    const why = cut !== null ? "" : !r ? "en attente" : r.error ? "en erreur" : r.vector || r.complex ? "" : !r.plot?.cdf ? "pas de courbe" : "";
-    return { name: from.name + (e.out ? ` ${blocks[from.type].outputs[e.out]}` : ""), color: `var(--c${((e.slot ?? i) % MOST) + 1})`, r, why, cut, radius: cut === null ? null : modulus(from, cut) };
+    const why = cut !== null ? "" : !r ? "en attente" : r.error ? "en erreur" : r.vector ? (r.elements ? "" : "en attente") : r.complex ? "" : !r.plot?.cdf ? "pas de courbe" : "";
+    return { name: from.name + (e.out ? ` ${blocks[from.type].outputs[e.out]}` : ""), color: `var(--c${((e.slot ?? i) % MOST) + 1})`, r, why, cut, edge: e, off: !!e.off, radius: cut === null ? null : modulus(from, cut) };
   });
 }
-const kindOf = t => t.why ? "" : t.cut !== null ? "cut" : t.r.vector ? "vector" : t.r.complex ? "complex" : "real";
+const kindOf = t => t.why || t.off ? "" : t.cut !== null ? "cut" : t.r.complex ? "complex" : "real";
+const span1 = of => of.length === 1 ? `élément ${of[0]}` : of.at(-1) - of[0] === of.length - 1 ? `éléments ${of[0]} à ${of.at(-1)}` : `éléments ${of.slice(0, 4).join(", ")}${of.length > 4 ? "…" : ""}`;
+/** Le choix de ce qui est affiché vit sur le fil : `off` le masque en entier, `hide` liste les éléments masqués d'un vecteur. */
+const masked = (edge, r) => Array.isArray(edge.hide) && r.of.every(i => edge.hide.includes(i));
+function choices(n, big, t) {
+  const box = (key, on, label, set) => {
+    const i = el("input", { type: "checkbox", checked: on, "aria-label": "Afficher " + label });
+    i.dataset.key = `${n.id}:show${big ? "+" : ""}:${t.edge.from}:${t.edge.out ?? 0}:${key}`;
+    i.onchange = () => { set(i.checked); changed({ compute: false }); };
+    return i;
+  };
+  const all = box("", !t.off, t.name, on => { if (on) delete t.edge.off; else t.edge.off = true; });
+  if (t.off || t.why || t.cut !== null || !(t.r.elements?.length > 1)) return [all, null];
+  const parts = t.r.elements.map(r => el("label", {}, box(r.of[0], !masked(t.edge, r), `${t.name}, ${span1(r.of)}`, on => {
+    const hide = (t.edge.hide ?? []).filter(i => !r.of.includes(i));
+    if (!on) hide.push(...r.of);
+    if (hide.length) t.edge.hide = hide; else delete t.edge.hide;
+  }), span1(r.of).replace(/^éléments? /, "")));
+  return [all, el("div", { className: "parts" }, "Éléments", ...parts)];
+}
+/** Les courbes à tracer : une par loi, et pour un vecteur une par élément (les éléments de même loi ensemble), du plus clair au plus foncé. */
+const curves = (list, kind) => list.filter(t => kindOf(t) === kind).flatMap(t => !t.r.vector ? [{ ...t, fade: 1 }]
+  : t.r.elements.map((r, i, all) => ({ ...t, r, vector: t, part: `${t.name}, ${span1(r.of)}`, fade: all.length > 1 ? .4 + .6 * i / (all.length - 1) : 1 })).filter(c => !masked(t.edge, c.r)));
 function scopeChart(list, view, big) {
-  const W = big ? 348 : 336, H = big ? 260 : 190, L = 44, R = 10, T = 10, B = 22, cuts = list.filter(t => t.cut !== null), ok = list.filter(t => kindOf(t) === "real"), ps = ok.map(t => t.r.plot);
+  const W = big ? 348 : 336, H = big ? 260 : 190, L = 44, R = 10, T = 10, B = 22, cuts = list.filter(t => t.cut !== null), ok = curves(list, "real"), ps = ok.map(t => t.r.plot);
   const s = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart scope", role: "img", "aria-label": "Distributions superposées : " + [...ok.map(t => t.name), ...cuts.map(caption)].join(", ") });
   // Une probabilité et une densité n'ont pas la même unité. Ensemble, on ramène les probabilités à une densité : P divisée par l'écart entre valeurs.
   const bars = ps.map(p => p.kind === "bars"), mixed = view === "y" && bars.some(Boolean) && !bars.every(Boolean);
@@ -307,11 +329,11 @@ function scopeChart(list, view, big) {
   if (ps.length) for (const t of ticks(0, top, 4)) s.append(svg("line", { x1: L, x2: W - R, y1: Y(t), y2: Y(t), class: "gridline" }), svg("text", { x: L - 6, y: Y(t) + 4, "text-anchor": "end" }, isP ? pct(t) : fmt(t, 3)));
   for (const t of ticks(a, b, 5)) s.append(svg("text", { x: X(t), y: H - 6, "text-anchor": "middle" }, fmt(t)));
   ps.forEach((p, i) => {
-    const pts = p.x.map((x, k) => [X(x), Y(ys[i][k])]), g = svg("g", { style: `--series: ${ok[i].color}` });
+    const pts = p.x.map((x, k) => [X(x), Y(ys[i][k])]), g = svg("g", { style: `--series: ${ok[i].color}; opacity: ${ok[i].fade}` });
     // Le cumul d'une loi discrète monte par marches.
     const line = view === "cdf" && bars[i] ? [[X(a), Y(0)], ...pts.flatMap(([x, y], k) => [[x, k ? pts[k - 1][1] : Y(0)], [x, y]]), [X(b), Y(1)]] : pts;
     g.append(svg("path", { class: "line", d: path(line) }));
-    if (bars[i] && view === "y" && p.x.length <= 60) g.append(...pts.map(([x, y]) => svg("circle", { cx: x, cy: y, r: 3.5, class: "bead" })));
+    if (bars[i] && view === "y" && p.x.length <= 60 && ok.length <= 12) g.append(...pts.map(([x, y]) => svg("circle", { cx: x, cy: y, r: 3.5, class: "bead" })));
     for (const [x, q] of view === "y" ? p.atoms ?? [] : []) g.append(svg("line", { x1: X(x), x2: X(x), y1: Y(0), y2: Y(Math.min(top, mixed || !isP ? top : q)), class: "atom" }));
     s.append(g);
   });
@@ -330,6 +352,8 @@ function scopeChart(list, view, big) {
     if (!k || k === p.x.length) return view === "cdf" ? +(k > 0) : 0;
     return y[k - 1] + (y[k] - y[k - 1]) * (x - p.x[k - 1]) / (p.x[k] - p.x[k - 1]);
   };
+  // D'un vecteur, la bulle ne donne que l'élément dont la courbe est la plus proche.
+  const near = (x, y) => { const best = new Map(); ok.forEach((t, i) => { const k = t.vector ?? t, far = Math.abs(Y(at(i, x)) - y); if (!best.has(k) || far < best.get(k)[1]) best.set(k, [i, far]); }); return [...best.values()].map(([i]) => i); };
   const tip = $("#tip");
   s.addEventListener("pointermove", e => {
     if (e.buttons) return;
@@ -338,7 +362,7 @@ function scopeChart(list, view, big) {
     const snaps = ps.flatMap((p, i) => bars[i] ? p.x : []);       // s'accroche aux valeurs des lois discrètes
     if (snaps.length) { const near = snaps.reduce((m, v) => Math.abs(v - x) < Math.abs(m - x) ? v : m); if (bars.every(Boolean) || Math.abs(X(near) - px) < 6) x = near; }
     cross.setAttribute("x1", X(x)); cross.setAttribute("x2", X(x)); cross.setAttribute("visibility", "visible");
-    tip.replaceChildren((view === "cdf" ? "P(X ≤ x), x = " : "x = ") + fmt(x), ...ok.map((t, i) => el("div", { className: "key" }, swatch(t), el("span", {}, t.name), el("b", {}, isP ? pct(at(i, x)) : fmt(at(i, x), 3)))),
+    tip.replaceChildren((view === "cdf" ? "P(X ≤ x), x = " : "x = ") + fmt(x), ...near(x, (e.clientY - box.y) * H / box.height).map(i => el("div", { className: "key" }, swatch(ok[i]), el("span", {}, ok[i].part ?? ok[i].name), el("b", {}, isP ? pct(at(i, x)) : fmt(at(i, x), 3)))),
       ...cuts.map(t => el("div", { className: "key" }, swatch(t), el("span", {}, t.name + ", seuil"), el("b", {}, fmt(t.cut)))));
     tip.hidden = false;
     tip.style.left = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8) + "px"; tip.style.top = Math.min(e.clientY + 14, innerHeight - tip.offsetHeight - 8) + "px";
@@ -347,9 +371,10 @@ function scopeChart(list, view, big) {
   s.mixed = mixed;
   return s;
 }
+const tint = t => t.fade < 1 ? `color-mix(in srgb, ${t.color} ${Math.round(t.fade * 100)}%, var(--surface))` : t.color;
 /** Lois complexes : leurs nuages de points superposés dans le plan, avec leur moyenne. Même échelle sur les deux axes. */
 function scopePlane(list, big) {
-  const W = big ? 348 : 336, H = 300, m = { l: 46, r: 10, t: 10, b: 24 }, ok = list.filter(t => kindOf(t) === "complex"), shown = big ? 600 : 300;
+  const W = big ? 348 : 336, H = 300, m = { l: 46, r: 10, t: 10, b: 24 }, ok = curves(list, "complex"), shown = Math.min(big ? 600 : 300, Math.ceil((big ? 2400 : 1200) / ok.length));
   const pts = ok.map(t => t.r.plot.x.slice(0, shown).map((x, i) => [x, t.r.plot.y[i]])), all = pts.flat();
   const rings = list.filter(t => t.radius !== null), far = 1.04 * Math.max(0, ...rings.map(t => t.radius)), rim = rings.length ? [-far, far] : [];
   const { k, X, Y } = plane({ x: [...all.map(p => p[0]), ...rim], y: [...all.map(p => p[1]), ...rim] }, W, H, m);
@@ -359,8 +384,8 @@ function scopePlane(list, big) {
   for (const t of ticks(-inv(H - m.b, Y(0)), -inv(m.t, Y(0)), 5)) s.append(svg("line", { x1: m.l, x2: W - m.r, y1: Y(t), y2: Y(t), class: t ? "gridline" : "axis" }), svg("text", { x: m.l - 6, y: Y(t) + 4, "text-anchor": "end" }, fmt(t) + (t ? " i" : "")));
   // Un point de chaque nuage à tour de rôle : aucun ne recouvre les autres.
   const dots = [];
-  for (let i = 0; i < shown; i++) pts.forEach((cloud, j) => { if (cloud[i]) { const [x, y] = cloud[i], e = svg("circle", { cx: X(x), cy: Y(y), r: 2.2, class: "dot", style: `--series: ${ok[j].color}` }); dots.push({ x, y, e, t: ok[j] }); s.append(e); } });
-  for (const t of ok) s.append(svg("circle", { cx: X(t.r.mean[0]), cy: Y(t.r.mean[1]), r: 5, class: "bead", style: `--series: ${t.color}` }));
+  for (let i = 0; i < shown; i++) pts.forEach((cloud, j) => { if (cloud[i]) { const [x, y] = cloud[i], e = svg("circle", { cx: X(x), cy: Y(y), r: 2.2, class: "dot", style: `--series: ${tint(ok[j])}` }); dots.push({ x, y, e, t: ok[j] }); s.append(e); } });
+  for (const t of ok) s.append(svg("circle", { cx: X(t.r.mean[0]), cy: Y(t.r.mean[1]), r: 5, class: "bead", style: `--series: ${tint(t)}` }));
   // Une valeur réelle est un module : le cercle de tous les points à cette distance de zéro.
   rings.forEach((t, i) => {
     const a = Math.PI * (.25 + .5 * (i % 4)), R = t.radius * k;
@@ -371,54 +396,25 @@ function scopePlane(list, big) {
     if (e.buttons) return;
     const r = s.getBoundingClientRect(), x = (e.clientX - r.x) * W / r.width, y = (e.clientY - r.y) * H / r.height, away = d => Math.hypot(X(d.x) - x, Y(d.y) - y);
     hot?.e.classList.remove("hot"); hot = dots.reduce((a, b) => away(b) < away(a) ? b : a); hot.e.classList.add("hot");
-    tip.replaceChildren(el("div", { className: "key" }, swatch(hot.t), el("span", {}, hot.t.name)), el("b", {}, mean({ complex: true, mean: [hot.x, hot.y] })), "module " + fmt(Math.hypot(hot.x, hot.y)));
+    tip.replaceChildren(el("div", { className: "key" }, swatch(hot.t), el("span", {}, hot.t.part ?? hot.t.name)), el("b", {}, mean({ complex: true, mean: [hot.x, hot.y] })), "module " + fmt(Math.hypot(hot.x, hot.y)));
     tip.hidden = false;
     tip.style.left = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8) + "px"; tip.style.top = Math.min(e.clientY + 14, innerHeight - tip.offsetHeight - 8) + "px";
   });
   s.addEventListener("pointerleave", () => { tip.hidden = true; hot?.e.classList.remove("hot"); hot = null; });
   return s;
 }
-/** Vecteurs : pour chaque élément, la médiane et l'intervalle de 5 à 95 % (du module, si complexe). Un seuil y est une valeur, donc une ligne horizontale. */
-function scopeBands(list, big) {
-  const W = big ? 348 : 336, H = big ? 240 : 200, L = 46, R = 10, T = 10, B = 22, ok = list.filter(t => kindOf(t) === "vector"), cuts = list.filter(t => t.cut !== null);
-  const s = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart scope", role: "img", "aria-label": "Médiane et intervalle 5 à 95 % de chaque élément : " + ok.map(t => t.name).join(", ") });
-  const dim = Math.max(...ok.map(t => t.r.dim)), ends = [...ok.map(t => extent(t.r.plot)), ...cuts.map(t => [t.cut, t.cut])];
-  const lo = Math.min(...ends.map(e => e[0])), hi = Math.max(...ends.map(e => e[1])), step = (W - L - R) / dim, X = i => L + (i + .5) * step, Y = y => H - B - (y - lo) / (hi - lo || 1) * (H - T - B);
-  for (const t of ticks(lo, hi > lo ? hi : lo + 1, 4)) if (t <= hi) s.append(svg("line", { x1: L, x2: W - R, y1: Y(t), y2: Y(t), class: "gridline" }), svg("text", { x: L - 6, y: Y(t) + 4, "text-anchor": "end" }, fmt(t, 3)));
-  for (const t of ticks(1, Math.max(2, dim), 6)) if (Number.isInteger(t) && t >= 1 && t <= dim) s.append(svg("text", { x: X(t - 1), y: H - 6, "text-anchor": "middle" }, t));
-  // Assez de place : les vecteurs côte à côte dans chaque élément. Sinon, des bandes superposées.
-  const wide = Math.min(14, step * .8 / ok.length), apart = wide >= 4;
-  ok.forEach((t, j) => {
-    const p = t.r.plot, g = svg("g", { style: `--series: ${t.color}` }), off = (j - (ok.length - 1) / 2) * wide;
-    if (apart) p.mid.forEach((y, i) => g.append(svg("line", { x1: X(i) + off, x2: X(i) + off, y1: Y(p.lo[i]), y2: Y(p.hi[i]), class: "range", "stroke-width": Math.min(10, wide - 1.5) }), svg("circle", { cx: X(i) + off, cy: Y(y), r: Math.min(3.5, wide / 2), class: "bead" })));
-    else g.append(svg("path", { class: "area", style: "opacity:.2", d: path([...p.hi.map((y, i) => [X(i), Y(y)]), ...p.lo.map((y, i) => [X(i), Y(y)]).reverse()]) + "Z" }), svg("path", { class: "line", d: path(p.mid.map((y, i) => [X(i), Y(y)])) }));
-    s.append(g);
-  });
-  for (const t of cuts) s.append(svg("line", { x1: L, x2: W - R, y1: Y(t.cut), y2: Y(t.cut), class: "cut", style: `--series: ${t.color}` }), svg("text", { x: W - R - 4, y: Y(t.cut) + (Y(t.cut) < T + 16 ? 13 : -5), class: "cut-value", "text-anchor": "end" }, fmt(t.cut)));
-  const cross = svg("line", { y1: T, y2: H - B, class: "cross", visibility: "hidden" });
-  s.append(cross);
-  s.addEventListener("pointermove", e => {
-    if (e.buttons) return;
-    const b = s.getBoundingClientRect(), i = Math.max(0, Math.min(dim - 1, Math.floor(((e.clientX - b.x) * W / b.width - L) / step))), tip = $("#tip");
-    cross.setAttribute("x1", X(i)); cross.setAttribute("x2", X(i)); cross.setAttribute("visibility", apart ? "hidden" : "visible");
-    tip.replaceChildren(`Élément ${i + 1} : médiane, et 5 à 95 %`, ...ok.filter(t => i < t.r.dim).map(t => el("div", { className: "key" }, swatch(t), el("span", {}, t.name), el("b", {}, fmt(t.r.plot.mid[i])), `${fmt(t.r.plot.lo[i])} à ${fmt(t.r.plot.hi[i])}`)),
-      ...cuts.map(t => el("div", { className: "key" }, swatch(t), el("span", {}, t.name + ", seuil"), el("b", {}, fmt(t.cut)))));
-    tip.hidden = false;
-    tip.style.left = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8) + "px"; tip.style.top = Math.min(e.clientY + 14, innerHeight - tip.offsetHeight - 8) + "px";
-  });
-  s.addEventListener("pointerleave", () => { $("#tip").hidden = true; cross.setAttribute("visibility", "hidden"); });
-  return s;
-}
-const caption = t => t.name + (kindOf(t) === "vector" && t.r.complex ? " (module)" : "") + (t.why ? ` (${t.why})` : t.cut !== null ? `${/seuil/i.test(t.name) ? " :" : " : seuil"} ${fmt(t.cut)}` : "");
-/** Un graphique pour les lois réelles et les seuils, un pour les complexes, un pour les vecteurs : leurs axes n'ont rien en commun. */
+const caption = t => t.name + (!t.why && t.cut === null && t.r.vector ? size(t.r) : "") + (t.why ? ` (${t.why})` : t.cut !== null ? `${/seuil/i.test(t.name) ? " :" : " : seuil"} ${fmt(t.cut)}` : "");
+const size = r => { const n = r.elements.reduce((s, e) => s + e.of.length, 0); return n < r.dim ? ` (${r.elements.length} éléments sur ${r.dim})` : r.elements.length === 1 ? ` (${r.dim} éléments de même loi)` : ` (${r.dim} éléments)`; };
+/** Un graphique pour les lois réelles et les seuils, un pour les complexes : leurs axes n'ont rien en commun. */
 function scopeCharts(n, big) {
-  const list = traces(n), has = kind => list.some(t => kindOf(t) === kind), complex = has("complex"), vector = has("vector");
-  const real = has("real") || !vector && list.some(t => t.cut !== null && !(complex && t.radius !== null));      // des vecteurs et des seuils seuls : les seuils sont dans le graphique des vecteurs
+  const every = traces(n), list = every.filter(t => !t.off), has = kind => curves(list, kind).length > 0, complex = has("complex"), several = list.some(t => !t.why && t.r?.elements?.length > 1);
+  const real = has("real") || list.some(t => t.cut !== null && !(complex && t.radius !== null));
   const s = real && scopeChart(list, n.params.view, big);
-  return [...(s ? [s] : []), ...(complex ? [scopePlane(list, big)] : []), ...(vector ? [scopeBands(list, big)] : []),
-    el("div", { className: "keys" }, ...list.map(t => el("div", { className: "key" + (t.cut !== null ? " bar" : "") }, swatch(t), el("span", {}, complex && t.radius !== null ? (real ? caption(t) + `, module ${fmt(t.radius)}` : `${t.name} : module ${fmt(t.radius)}`) : caption(t))))),
+  return [...(s ? [s] : []), ...(complex ? [scopePlane(list, big)] : []),
+    ...(!s && !complex && list.every(t => !t.why) ? [el("p", {}, "Tout est masqué : coche ce que tu veux voir.")] : []),
+    el("div", { className: "keys" }, ...every.flatMap(t => { const [box, parts] = choices(n, big, t); return [el("label", { className: "key" + (t.cut !== null ? " bar" : "") + (t.off ? " off" : "") }, box, swatch(t), el("span", {}, complex && t.radius !== null ? (real ? caption(t) + `, module ${fmt(t.radius)}` : `${t.name} : module ${fmt(t.radius)}`) : caption(t))), ...(parts ? [parts] : [])]; })),
     ...(s ? noteOf(s) : []), ...(complex ? [el("p", {}, "Plan complexe : un point par tirage, le gros point est la moyenne. "
-      + (list.some(t => t.radius !== null) ? "Le cercle réunit toutes les valeurs de ce module." : "Branche une constante pour tracer le cercle des valeurs de ce module."))] : []), ...(vector ? [el("p", {}, "Vecteurs : médiane et intervalle de 5 à 95 % de chaque élément.")] : [])];
+      + (list.some(t => t.radius !== null) ? "Le cercle réunit toutes les valeurs de ce module." : "Branche une constante pour tracer le cercle des valeurs de ce module."))] : []), ...(several ? [el("p", {}, "Vecteur : une couleur, un tracé par élément, du plus clair (le premier) au plus foncé (le dernier).")] : [])];
 }
 const swatch = t => { const i = el("i"); i.style.background = t.color; return i; };
 const noteOf = s => s.mixed ? [el("p", {}, "Lois discrètes et continues ensemble : les probabilités sont divisées par l'écart entre deux valeurs, pour partager la même échelle.")] : [];
@@ -426,10 +422,11 @@ function showScope(n, box) {
   box.replaceChildren(...(traces(n).length ? scopeCharts(n, false) : [el("p", {}, "Branche ici les sorties des blocs à comparer.")]));
 }
 function inspectScope(n) {
-  const ok = traces(n).filter(t => !t.why);
-  if (!ok.length) return [el("p", {}, "Branche les sorties des blocs à comparer.")];
-  const rows = ok.map(({ name, r, cut }) => cut !== null ? [name, fmt(cut), "seuil", ""] : r.vector ? [name, "vecteur", `dim ${r.dim}`, ""] : r.complex ? [name, mean(r), fmt(r.std), "–"] : [name, fmt(r.mean), fmt(r.std), fmt(r.quantiles[2][1])]);
-  return [...scopeCharts(n, true), el("div", { className: "scroll" }, table(["", "𝔼", "Écart-type", "Médiane"], rows))];
+  const all = traces(n), ok = all.filter(t => !t.why && !t.off);
+  if (!all.length) return [el("p", {}, "Branche les sorties des blocs à comparer.")];
+  const rows = ok.flatMap(t => t.cut === null && t.r.vector ? t.r.elements.filter(e => !masked(t.edge, e)).map(e => [`${t.name}, ${span1(e.of)}`, t.r.complex ? mean({ complex: true, mean: e.mean }) : fmt(e.mean), fmt(e.std), t.r.complex ? "–" : fmt(e.median)]) : [row(t)]);
+  function row({ name, r, cut }) { return cut !== null ? [name, fmt(cut), "seuil", ""] : r.complex ? [name, mean(r), fmt(r.std), "–"] : [name, fmt(r.mean), fmt(r.std), fmt(r.quantiles[2][1])]; }
+  return [...scopeCharts(n, true), ...(rows.length ? [el("div", { className: "scroll" }, table(["", "𝔼", "Écart-type", "Médiane"], rows))] : [])];
 }
 
 // --- variables ---------------------------------------------------------------
@@ -791,7 +788,7 @@ canvas.addEventListener("pointerdown", e => {
   if (port) return wire(e, box.dataset.id, port);
   if (box) {
     if (selected !== box.dataset.id) select(box.dataset.id);
-    if (e.target.closest("input, select, button")) return;
+    if (e.target.closest("input, select, button, .keys label")) return;
     let still = true;
     e.preventDefault(); document.activeElement?.blur();
     const n = node(box.dataset.id), start = [e.clientX, e.clientY, n.x, n.y];

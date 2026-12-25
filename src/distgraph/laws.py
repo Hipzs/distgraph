@@ -306,6 +306,29 @@ class VectorLaw(Law):
 
     cdf = sf_ge = quantile = _scalar_only
 
+    def element(self, i):
+        """La loi d'un seul élément, sans refaire de calcul."""
+        raise NotImplementedError
+
+    def elements(self, most=12, same=False):
+        """La loi de chaque élément, pour le Scope : les éléments de même loi ensemble, au plus `most` lois."""
+        mean, std = np.asarray(self.mean), np.asarray(self.std)
+        groups = {}
+        for i in range(len(mean)):
+            groups.setdefault(() if same else self._alike(i, mean, std), []).append(i)
+        groups = list(groups.values())
+        if len(groups) > most:
+            groups = [groups[round(k * (len(groups) - 1) / (most - 1))] for k in range(most)]
+        out = []
+        for g in groups:
+            s = self.element(g[0]).summary()
+            out.append({"of": [i + 1 for i in g], "mean": s["mean"], "std": s["std"], "plot": s["plot"],
+                        "median": None if self.is_complex else s["quantiles"][2][1]})
+        return out
+
+    def _alike(self, i, mean, std):
+        return complex(mean[i]), float(std[i])
+
     def summary(self):
         lo, mid, hi = self.bands()
         mean = np.asarray(self.mean)
@@ -338,6 +361,12 @@ class VectorNormal(VectorLaw):
 
     def corr(self):
         return _corr(self.cov, self.is_complex)
+
+    def element(self, i):
+        mu, var = self.mean[i], max(float(self.cov[i, i].real), 0.0)
+        if self.is_complex:
+            return ComplexNormal(complex(mu), var)
+        return Continuous.make_normal(float(mu), var ** .5) if var else Discrete.point(float(mu))
 
     def bands(self):
         """Quantiles 5, 50 et 95 % de chaque composante (de son module si complexe)."""
@@ -375,6 +404,13 @@ class VectorSamples(VectorLaw):
     @property
     def std(self):
         return self.samples.std(0)
+
+    def element(self, i):
+        x = self.samples[:, i]
+        return ComplexSamples(x) if self.is_complex else Samples(x)
+
+    def _alike(self, i, mean, std):
+        return i            # simulés : jamais tout à fait pareils
 
     def corr(self):
         x = self.samples[:self.ROWS]
@@ -446,6 +482,12 @@ class IidVector(VectorLaw):
         self.component, self.dim = component, dim
         self.is_complex = getattr(component, "is_complex", False)
         self.mean, self.std = np.full(dim, component.mean), np.full(dim, component.std)
+
+    def element(self, i):
+        return self.component
+
+    def _alike(self, i, mean, std):
+        return ()
 
     def corr(self):
         return np.eye(self.dim).tolist()

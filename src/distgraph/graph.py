@@ -17,6 +17,7 @@ from .blocks import BLOCKS
 from .composite import Flat, is_custom, without_panels
 from .formulas import describe, describe_component, expectation, given_probability
 from .matrices import as_matrix
+from .laws import VectorLaw
 from .variables import check_name, variable
 
 API = {n: getattr(engine, n) for n in (
@@ -33,6 +34,8 @@ class Graph:
 
     def __init__(self, data):
         self.data = data
+        scopes = {n["id"] for n in data.get("nodes", []) if n.get("type") == "scope"}
+        self.scoped = {f"{e['from']}:{e['out']}" if e.get("out") else e["from"] for e in data.get("edges", []) if e["to"] in scopes}
         nodes, edges = without_panels(data.get("nodes", []), data.get("edges", []))
         self.top = {n["id"]: n for n in nodes}      # tels que dessinés, blocs composés compris
         flat = Flat(data) if any(map(is_custom, self.top.values())) else None
@@ -209,6 +212,7 @@ class Graph:
         self.laws = self.evaluate(**options)
         if self.variables:
             literal = LiteralSolver(self.solver)
+        scoped = {self.real(i) for i in self.scoped}
         for i in [i for i in self.laws if i in self.nodes]:
             law = self.laws[i]
             if isinstance(law, ValueError):
@@ -216,6 +220,8 @@ class Graph:
             else:
                 out[i] = law.summary()
                 out[i]["iid"] = self.solver.iid(self._built[i])
+                if i in scoped and isinstance(law, VectorLaw):
+                    out[i]["elements"] = law.elements(same=out[i]["iid"])
                 out[i]["formula"] = describe(self._built[i], self.solver) if law.exact else []
                 out[i]["expectation"] = expectation(self._built[i], self.solver) if law.exact else ""
                 form = None if law.exact else self.solver.learnable(self._built[i])

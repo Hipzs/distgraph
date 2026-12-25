@@ -216,3 +216,6 @@ table.io th, table.io td { text-align: left; vertical-align: top; } table.io th 
 .solve input { width: 72px; }
 .found { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 12px 0; }
 .found b { font-size: 18px; }
+.keys input { width: 15px; height: 15px; margin: 0; flex: none; accent-color: var(--ink); } .keys label { cursor: pointer; } .key.off { opacity: .55; }
+.parts { flex-basis: 100%; display: flex; align-items: center; flex-wrap: wrap; gap: 2px 10px; padding-left: 21px; color: var(--ink-2); } .parts label { display: flex; align-items: center; gap: 4px; }
+@media (pointer: coarse) { .keys label { padding: 6px 0; } .keys input { width: 20px; height: 20px; } }
