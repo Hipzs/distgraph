@@ -294,7 +294,8 @@ formules, la recherche de variable et le script Python marchent aussi à travers
   Les lois complexes se superposent en nuages de points, dans un second graphique. Les **vecteurs**
   ont le leur : médiane et intervalle de 5 à 95 % de chaque élément (du module s'ils sont complexes). Un **seuil** est une barre
   verticale : branche un bloc « Seuil », une constante, un « Test de détection », ou un « Comparer » à valeur fixe.
-  Sur le graphique des vecteurs, où la valeur se lit en hauteur, il devient une ligne horizontale.
+  Dans le plan complexe, c'est un **module** : un cercle autour de zéro. Une constante donne directement le module ; le
+  seuil d'un test sur |z|² est converti. Sur le graphique des vecteurs, où la valeur se lit en hauteur, il devient une ligne horizontale.
 - Ces deux blocs montrent sans calculer : ils n'apparaissent ni dans le script Python ni dans les tirages.
 - **Partager** : tout le projet est dans le lien, rien n'est envoyé à un serveur. Celui qui l'ouvre voit une copie, et
   son propre projet reste intact tant qu'il ne choisit pas de le remplacer.
