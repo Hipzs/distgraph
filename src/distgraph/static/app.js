@@ -1,4 +1,6 @@
 import { math } from "./math.js";
+import { apply, projectText } from "./assistant.js";
+import * as llm from "./llm.js";
 
 const $ = s => document.querySelector(s);
 const canvas = $("#canvas"), layer = $("#nodes"), wires = $("#wire-layer");
@@ -420,7 +422,8 @@ function fit() {
   if (!boxes.length) { view = { x: 0, y: 0, k: 1 }; return applyView(); }
   const [x0, y0] = [0, 1].map(i => Math.min(...boxes.map(b => b[i])));
   const [x1, y1] = [2, 3].map(i => Math.max(...boxes.map(b => b[i])));
-  const { width: w, height: h } = canvas.getBoundingClientRect();
+  const { width: w, height, top } = canvas.getBoundingClientRect(), chat = $("#chat");
+  const h = chat.hidden ? height : Math.max(160, chat.getBoundingClientRect().top - top);      // au-dessus de l'assistant
   const k = Math.max(0.2, Math.min(1, (w - 60) / (x1 - x0), (h - 60) / (y1 - y0)));
   view = { k, x: (w - (x1 + x0) * k) / 2, y: (h - (y1 + y0) * k) / 2 };
   applyView();
@@ -941,6 +944,97 @@ function inspect() {
   if (focused) $("#ask")?.focus();
 }
 
+// --- assistant ------------------------------------------------------------------
+const talk = [];        // les derniers échanges, pour que « mets plutôt 3 » ait un sens
+function assistant() {
+  const chat = $("#chat"), log = $("#chat-log"), input = $("#chat-text"), mic = $("#chat-mic"), form = chat.querySelector("form");
+  const Speech = window.SpeechRecognition ?? window.webkitSpeechRecognition;
+  let busy = false, ear = null, opened = false;
+  const say = (who, text) => { const p = el("p", { className: who }, text); log.append(p); log.scrollTop = log.scrollHeight; return p; };
+  const show = open => {
+    chat.hidden = !open;
+    $("#talk").setAttribute("aria-expanded", open); $("#show-chat").setAttribute("aria-pressed", open);
+    if (open) { sheet(""); if (!opened) { opened = true; prepare(); } } else { ear?.abort(); window.speechSynthesis?.cancel(); }
+  };
+  for (const b of ["#talk", "#show-chat"]) $(b).onclick = () => show(chat.hidden);
+  $("#chat-close").onclick = () => show(false);
+
+  // Premier usage : le modèle est gros, on ne le télécharge que si la personne le demande.
+  async function prepare() {
+    const why = await llm.obstacle();
+    if (why) return say("ai", why);
+    const ready = await llm.downloaded().catch(() => null);
+    if (ready) return load(ready);
+    say("ai", "Je fonctionne directement dans cette page, gratuitement et sans serveur. Il faut d'abord me télécharger, une seule fois. Mieux vaut être en Wi-Fi.");
+    offer(small.matches ? llm.MODELS.slice(0, 1) : llm.MODELS);
+  }
+  function offer(models) {
+    const box = el("div", { className: "choices" });
+    for (const m of models) {
+      const b = el("button", {}, `${m.name} : ${m.size} à télécharger, ${m.memory} de mémoire`);
+      b.onclick = () => { box.remove(); load(m); };
+      box.append(b);
+    }
+    log.append(box); log.scrollTop = log.scrollHeight;
+  }
+  async function load(m) {
+    const line = say("ai", "Préparation de l'IA…"), bar = el("progress", { max: 1, value: 0 });
+    line.append(bar);
+    try {
+      await llm.start(m, share => { bar.value = share; line.firstChild.textContent = `Préparation de l'IA : ${Math.round(100 * share)} %`; });
+      line.textContent = "Prête. Dis-moi ce que tu veux ajouter, par exemple : « la somme de deux dés, et regarde si elle dépasse 8 ». « Annuler » défait ma dernière action.";
+      form.hidden = false; if (!small.matches) input.focus();
+    } catch (e) {
+      console.error(e);
+      line.className = "ai error"; line.textContent = "L'IA n'a pas pu démarrer : connexion coupée, ou pas assez de mémoire sur cet appareil.";
+      offer(small.matches ? [m] : llm.MODELS);
+    }
+  }
+  async function ask(text, spoken) {
+    if (busy || !(text = text.trim())) return;
+    busy = true; form.classList.add("busy"); input.value = "";
+    say("me", text);
+    const wait = say("ai", "Je réfléchis…");
+    try {
+      const start = snapshot, project = () => projectText(graph, blocks, results, selected), run = a => a.actions?.length ? apply(a.actions, graph, blocks) : null;
+      let answer = await llm.ask(text, project(), blocks, graph.nodes, talk.slice(-4)), done;
+      try { done = run(answer); } catch (e) {      // une seule nouvelle chance, en expliquant l'erreur
+        answer = await llm.ask(`${text}\n(Ta réponse précédente était impossible : ${e.message})`, project(), blocks, graph.nodes, talk.slice(-4));
+        try { done = run(answer); } catch (e) { throw new Error(`Je n'ai pas réussi, et rien n'a changé. ${e.message}`); }
+      }
+      if (snapshot !== start) throw new Error("Le projet a changé pendant ma réponse : redis-moi ta demande.");
+      if (done) {
+        const more = done.graph.nodes.some(n => !node(n.id));
+        graph = done.graph;
+        if (done.last || !node(selected)) selected = done.last;
+        changed(); if (more) fit();
+      }
+      const reply = done?.text ?? answer.reponse ?? "Je n'ai pas compris.";
+      wait.textContent = reply;
+      talk.push({ role: "user", text: `Demande : ${text}` }, { role: "assistant", text: JSON.stringify(answer) });
+      if (spoken && $("#chat-aloud").checked && window.speechSynthesis) {
+        const voice = new SpeechSynthesisUtterance(reply); voice.lang = "fr-FR"; speechSynthesis.cancel(); speechSynthesis.speak(voice);
+      }
+    } catch (e) { wait.textContent = e.message; wait.className = "ai error"; if (!spoken) input.value = text; }
+    busy = false; form.classList.remove("busy"); log.scrollTop = log.scrollHeight;
+  }
+  form.onsubmit = e => { e.preventDefault(); ask(input.value, false); };
+
+  if (!Speech) { mic.hidden = true; return; }
+  const trouble = { "not-allowed": "Le micro est refusé : autorise-le dans les réglages du navigateur.", "audio-capture": "Aucun micro trouvé.", "no-speech": "Je n'ai rien entendu.", network: "La dictée du navigateur ne répond pas : écris ta demande." };
+  mic.onclick = () => {
+    if (ear) return ear.stop();
+    window.speechSynthesis?.cancel();
+    const e = ear = new Speech();
+    let heard = "";
+    Object.assign(e, { lang: "fr-FR", interimResults: true });
+    e.onresult = ev => { heard = [...ev.results].map(r => r[0].transcript).join(" "); input.value = heard; };
+    e.onerror = ev => { if (ev.error !== "aborted") say("ai error", trouble[ev.error] ?? "La dictée n'est pas disponible ici : écris ta demande."); heard = ""; };
+    e.onend = () => { ear = null; mic.textContent = "Parler"; mic.setAttribute("aria-pressed", false); if (heard && !chat.hidden) ask(heard, true); };
+    try { e.start(); mic.textContent = "J'écoute…"; mic.setAttribute("aria-pressed", true); } catch { ear = null; }
+  };
+}
+
 // --- matrice de covariance ------------------------------------------------------
 function editMatrix(n) {
   const box = $("#matrix"), grid = box.querySelector(".grid"), size = box.querySelector("#matrix-size input"), err = box.querySelector(".error");
@@ -1041,4 +1135,5 @@ if (web) {
   };
   web.onProgress(text => status(text));
 }
+assistant();
 render(); fit(); await compute(); if (web) status(""); fit();

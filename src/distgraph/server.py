@@ -14,7 +14,7 @@ from . import api, rules
 from .graph import Graph
 
 STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
-          "/math.js": ("math.js", "text/javascript"),
+          **{f"/{n}": (n, "text/javascript") for n in ("math.js", "assistant.js", "llm.js", "llm.worker.js")},
           "/style.css": ("style.css", "text/css")}
 MAX_BODY = 40_000_000
 

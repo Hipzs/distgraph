@@ -252,6 +252,20 @@ et la règle dure le temps de la visite.
 
 Au plus 4 paramètres par règle. Sans forme simple (produit d'exponentielles, par exemple), le bloc reste simulé.
 
+## Assistant : créer des blocs en parlant
+
+Le bouton **Assistant** ouvre une conversation, à la voix ou au clavier : « lance 4 dés, garde les 3 meilleurs, et
+regarde si ça dépasse 12 ». Un petit modèle d'IA (Qwen3.5, par WebLLM) crée, règle et relie les blocs ;
+« Annuler » défait toute son action.
+
+- Le modèle tourne **dans la page**, sur la carte graphique : pas de serveur, pas de clé, rien à payer. Deux
+  tailles au choix, téléchargées une fois sur demande puis gardées par le navigateur : 2B (1,1 Go) ou 4B (2,4 Go).
+- Il faut un navigateur avec WebGPU (Chrome ou Edge récents) et assez de mémoire graphique :
+  environ 2,5 Go pour le 2B, 4 à 5 Go pour le 4B.
+- Il ne calcule rien : il propose des actions, limitées au catalogue par une grammaire, vérifiées par `assistant.js`,
+  puis appliquées toutes ensemble ou pas du tout. Il peut mal comprendre : le résumé dit ce qui a été fait.
+- La dictée est celle du navigateur ; Chrome envoie en général l'audio à Google. Sans dictée, on écrit.
+
 ## Organisation
 
 - `engine.py` : variables aléatoires, calcul exact, simulation
@@ -262,6 +276,7 @@ Au plus 4 paramètres par règle. Sans forme simple (produit d'exponentielles, p
 - `derivation.py` : calcul développé (sympy) ; `rules.py`, `regles.json` : règles apprises, régénérées par `tools/learn_rules.py`
 - `graph.py` : fichier de projet, export Python
 - `api.py` : réponses à l'interface, communes au serveur local et au site web
+- `static/assistant.js` : consignes du modèle, contrôle de ses actions ; `static/llm.js`, `static/llm.worker.js` : modèle dans le navigateur
 - `server.py`, `static/` : serveur local et interface, sans étape de compilation
 
 Tests : `pytest`

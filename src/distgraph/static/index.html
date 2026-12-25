@@ -10,6 +10,7 @@
   <span id="status" role="status"></span>
   <span class="grow"></span>
   <span id="web" hidden><label class="file">Ouvrir<input type="file" id="open-file" accept=".json"></label><button id="save-file">Télécharger</button></span>
+  <button id="talk" aria-expanded="false">Assistant</button>
   <button id="example" title="Remplace le projet affiché ; « Annuler » le rend">Exemple : détection</button>
   <button id="undo" title="Ctrl+Z">Annuler</button>
   <button id="redo" title="Ctrl+Maj+Z">Rétablir</button>
@@ -24,9 +25,15 @@
     <p id="legend"><span class="t-real"><i></i>réel</span><span class="t-complex"><i></i>complexe</span><span><i class="thick"></i>fil épais : vecteur</span></p>
     <p id="empty" hidden>Clique sur un bloc à gauche pour commencer, puis tire un fil d'une sortie vers une entrée.</p>
   </div>
+  <section id="chat" aria-label="Assistant" hidden>
+    <header><b>Assistant</b><label><input type="checkbox" id="chat-aloud" checked> Lire les réponses à voix haute</label><button id="chat-close" aria-label="Fermer l'assistant">×</button></header>
+    <div id="chat-log" role="log"></div>
+    <form hidden><button type="button" id="chat-mic">Parler</button><input id="chat-text" autocomplete="off" maxlength="800" aria-label="Ta demande" placeholder="Ajoute une loi normale…"><button>Envoyer</button></form>
+    <small>L'IA tourne sur ton appareil. La dictée est celle du navigateur : Chrome envoie en général l'audio à Google. L'IA peut se tromper : vérifie les blocs.</small>
+  </section>
   <aside id="inspector" aria-label="Détail du bloc"></aside>
 </main>
-<div id="bar"><button id="show-palette" aria-pressed="false">+ Bloc</button><button id="show-detail" aria-pressed="false">Résultat</button></div>
+<div id="bar"><button id="show-chat" aria-pressed="false">Assistant</button><button id="show-palette" aria-pressed="false">+ Bloc</button><button id="show-detail" aria-pressed="false">Résultat</button></div>
 <dialog id="code">
   <h2>Le même calcul en Python</h2>
   <pre></pre>
