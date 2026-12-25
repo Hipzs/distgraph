@@ -77,6 +77,18 @@ def solve(body):
     return run(Graph(body["graph"]), body["node"], body["variable"], body["target"])
 
 
+def learn(body):
+    """Cherche la règle d'une forme que le moteur ne connaît pas encore."""
+    from .rules import learn as run
+    return {"learned": run(str(body["key"]), body["values"]) is not None}
+
+
+def derive(body):
+    """Calcul développé d'un bloc, étape par étape."""
+    from .derivation import derive as run
+    return run(Graph(body["graph"]).variable(body["node"]))
+
+
 def project(file, graph=None):
     return {"file": file, "graph": graph or EXAMPLE, "blocks": catalog(), "detection": DETECTION}
 
@@ -87,7 +99,7 @@ def handle_json(path, text):
     try:
         if path == "/api/sample":
             return json.dumps({"ok": sample(body)})
-        out = {"/api/matrix": read_matrix, "/api/solve": solve}.get(path, lambda b: evaluate(b, "projet.json"))(body)
+        out = {"/api/matrix": read_matrix, "/api/solve": solve, "/api/learn": learn, "/api/derive": derive}.get(path, lambda b: evaluate(b, "projet.json"))(body)
         return json.dumps({"ok": out}, allow_nan=False)
     except (ValueError, KeyError, TypeError) as e:
         return json.dumps({"error": str(e) or "Requête invalide."})

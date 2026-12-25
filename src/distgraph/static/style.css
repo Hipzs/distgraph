@@ -57,6 +57,15 @@ main { flex: 1; display: flex; min-height: 0; }
 .node { position: absolute; width: 248px; background: var(--surface); border: 1px solid var(--axis);
   border-radius: 8px; cursor: default; }
 .node.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+/* Calcul en cours : des pointillés orange tournent autour du bloc. */
+.ring { display: none; position: absolute; inset: -5px; width: calc(100% + 10px); height: calc(100% + 10px); overflow: visible; pointer-events: none; }
+.ring rect { width: 100%; height: 100%; rx: 12px; fill: none; stroke: var(--real); stroke-width: 2.5; stroke-dasharray: 10 8; }
+.node.busy .ring { display: block; animation: appear .15s .1s both; }
+.node.busy .ring rect { animation: turn .7s linear infinite; }
+@keyframes turn { to { stroke-dashoffset: -18; } }
+@keyframes appear { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .node.busy .ring rect { animation: none; } }
+.steps h3 { font-size: 13px; font-weight: 600; margin: 14px 0 2px; } .steps p { margin: 2px 0 4px; color: var(--ink-2); }
 .node .head { display: flex; align-items: center; gap: 4px; padding: 6px 8px 2px; cursor: move; }
 .node .name { flex: 1; border-color: transparent; background: none; font-weight: 600; padding: 1px 4px; }
 .node .name:hover { border-color: var(--grid); }

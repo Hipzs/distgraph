@@ -8,6 +8,7 @@ let graph, blocks, matrices = {}, results = {}, python = "", selected = null, mo
 let view = { x: 0, y: 0, k: 1 }, asked = {}, draws = { n: 1000, seed: "" };
 let past = [], future = [], snapshot = "";
 let evalTimer, saveTimer, evalRun = 0;
+let computing = true, learning = false, tried = new Set(), steps = {};       // calcul en cours, règles déjà cherchées, développement affiché
 
 // --- petits outils ---------------------------------------------------------
 function el(tag, props = {}, ...kids) {
@@ -107,7 +108,33 @@ function travel(from, to) {
   if (!node(selected)) selected = null;
   after(true, true);
 }
+// Un bloc est « en calcul » tant que son résultat n'est pas définitif.
+const pending = n => computing || learning && !!results[n.id]?.learn && !tried.has(ruleOf(results[n.id]));
+const ruleOf = r => r.learn.key + " " + r.learn.values.join(" ");
+function showBusy() {
+  for (const n of graph.nodes) {
+    const box = layer.querySelector(`[data-id="${n.id}"]`), busy = pending(n);
+    box?.classList.toggle("busy", busy); box?.setAttribute("aria-busy", busy);
+  }
+}
+// SymPy cherche la formule des blocs que le moteur ne sait que simuler ; une fois trouvée, elle est gardée.
+async function learn(id) {
+  if (learning) return;
+  const wanted = () => graph.nodes.map(n => results[n.id]).find((r, i) => r?.learn && !tried.has(ruleOf(r)) && (!id || graph.nodes[i].id === id));
+  learning = true;
+  try {
+    for (let r; !computing && (r = wanted());) {
+      showBusy(); inspect();
+      const { learned } = await post("/api/learn", r.learn);
+      tried.add(ruleOf(r));
+      if (learned) { computing = true; await compute(); }
+    }
+  } catch (e) { graph.nodes.forEach(n => results[n.id]?.learn && tried.add(ruleOf(results[n.id]))); if (web) status(e.message, true); }
+  learning = false;
+  showBusy(); inspect();
+}
 function schedule() {
+  computing = true; showBusy();
   document.querySelectorAll(".result, #inspector").forEach(e => e.classList.add("stale"));
   clearTimeout(evalTimer); evalTimer = setTimeout(compute, 150);
 }
@@ -123,10 +150,12 @@ async function compute() {
       const r = await post("/api/evaluate", { graph: payload(), query, draft });
       if (run !== evalRun) return;
       ({ results, python } = r);
-      graph.nodes.forEach(showResult); drawWires(); inspect();
+      if (!draft) computing = false;
+      graph.nodes.forEach(showResult); showBusy(); drawWires(); inspect();
     }
+    if (!web) learn();        // en ligne, SymPy est long à charger : un bouton le propose
   } catch (e) {
-    if (run === evalRun) status(e.message, true);
+    if (run === evalRun) { computing = false; showBusy(); status(e.message, true); }
   }
 }
 
@@ -265,7 +294,7 @@ function select(id) {
 function render() {
   const active = document.activeElement?.dataset?.key;
   layer.replaceChildren(...graph.nodes.map(renderNode));
-  graph.nodes.forEach(showResult);
+  graph.nodes.forEach(showResult); showBusy();
   renderVariables(); drawWires(); inspect();
   if (active) document.querySelector(`[data-key="${CSS.escape(active)}"]`)?.focus();
 }
@@ -322,7 +351,9 @@ function renderNode(n) {
     }
     box.append(el("label", { className: "param" + (p.kind === "text" || p.name === "agg" || n.type === "apply" ? " wide" : "") }, el("span", {}, p.label), input));
   }
-  box.append(el("div", { className: "result" }));
+  const ring = svg("svg", { class: "ring", "aria-hidden": "true" });
+  ring.append(svg("rect"));
+  box.append(el("div", { className: "result" }), ring);
   return box;
 }
 function showResult(n) {
@@ -767,6 +798,33 @@ function solutionChart(q, label) {
 }
 let quest = {};
 // « Quelle valeur de snr donne Pd = 0,9 ? »
+// Le calcul développé par SymPy, étape par étape.
+function developing(n, r) {
+  const at = JSON.stringify([graph.nodes.map(m => [m.id, m.type, m.params]), graph.edges, graph.variables]);      // déplacer un bloc n'efface rien
+  if (steps.node !== n.id || steps.at !== at) steps = { node: n.id, at };
+  const q = steps, out = [];
+  if (r.learn && !tried.has(ruleOf(r))) {
+    const find = el("button", { disabled: learning }, learning ? "Recherche de la formule…" : "Chercher la formule exacte");
+    find.onclick = () => learn(n.id);
+    out.push(el("p", {}, "Le moteur ne connaît pas encore ce calcul. SymPy peut chercher sa formule : elle sera vérifiée, puis réutilisée."), find);
+  }
+  out.push(el("h2", {}, "Développement"));
+  if (q.result) {
+    out.push(el("div", { className: "steps" }, ...q.result.steps.flatMap(s => [el("h3", {}, s.title), ...(s.text ? [el("p", {}, s.text)] : []),
+      ...(s.lines.length ? [el("div", { className: "formulas" }, ...s.lines.map(f => math(f)))] : [])]), el("p", {}, q.result.check)));
+    return out;
+  }
+  const go = el("button", { disabled: !!q.busy }, q.busy ? "SymPy développe le calcul…" : "Développer le calcul");
+  go.onclick = async () => {
+    q.busy = true; q.error = ""; inspect();
+    try { q.result = await post("/api/derive", { graph: payload(), node: n.id }); } catch (e) { q.error = e.message; }
+    q.busy = false;
+    if (steps === q) inspect();
+  };
+  out.push(go);
+  if (q.error) out.push(el("p", {}, q.error));
+  return out;
+}
 function solving(n, r) {
   const names = graph.variables.map(v => v.name), label = r.detection ? "Pd" : "𝔼", q = quest;
   if (!names.length) return [el("h2", {}, "Trouver une variable"), el("p", {}, `Ajoute une variable, par exemple un SNR, et je cherche la valeur qui donne ${r.detection ? "la Pd voulue" : "l'𝔼 voulue"}.`)];
@@ -834,6 +892,7 @@ function inspect() {
     formulas.unshift(el("h2", {}, "Formule avec tes variables"),
       el("div", { className: "formulas" }, ...r.literal.lines.map(f => math(f)), ...(r.literal.expectation ? [math(r.literal.expectation)] : [])));
   }
+  if (r && !r.error && !r.vector && !r.complex) formulas.push(...developing(n, r));
   if (r?.error) parts.push(el("div", { className: "error" }, r.error));
   else if (r?.vector) {
     const of = r.complex ? "Module de chaque élément" : "Chaque élément";
@@ -975,7 +1034,7 @@ if (web) {
       const g = JSON.parse(await file.text());
       if (!Array.isArray(g.nodes) || g.nodes.some(n => !blocks[n.type])) throw new Error();
       Object.assign(matrices, g.matrices);
-      graph = normalize(g); results = {}; quest = {}; selected = null; changed(); fit();
+      graph = normalize(g); results = {}; computing = true; quest = {}; selected = null; changed(); fit();
     } catch { status("Ce fichier n'est pas un projet distgraph.", true); }
   };
   web.onProgress(text => status(text));

@@ -17,6 +17,7 @@ import numpy as np
 from scipy import stats
 from scipy.special import bdtr
 
+from . import rules
 from .formulas import describe, expectation
 from .laws import (Circle, ComplexLaw, ComplexNormal, ComplexSamples, Continuous, Discrete, IidVector, Law, NoisyCircle, Samples, VectorNormal,
                    VectorSamples)
@@ -38,6 +39,23 @@ class NotExact(Exception):
 def _tag(rv, literal, size=None):
     rv.literal, rv.size = literal, size
     return rv
+
+
+class Learnable(NotExact):
+    """Pas encore de règle, mais SymPy peut la chercher : `form` = (clé, valeurs), voir rules.py."""
+
+    def __init__(self, form):
+        super().__init__()
+        self.form = form
+
+
+def _by_rule(f, a, b):
+    if not isinstance(a, Continuous) or not isinstance(b, Continuous):
+        raise NotExact
+    try:
+        return f(a, b)
+    except rules.Unknown as e:
+        raise Learnable(e.form) if e.form else NotExact from None
 
 
 class OutOfRange(IndexError, ValueError):
@@ -185,6 +203,11 @@ class RV:
         from .literal import LiteralSolver, describe_literal
         out = describe_literal(self, LiteralSolver(ExactSolver()))
         return out and out["lines"] + [out["expectation"]] * bool(out["expectation"])
+
+    def derivation(self):
+        """Calcul développé par SymPy : [{"title", "text", "lines"}]. Lève ValueError sans forme simple."""
+        from .derivation import derive
+        return derive(self)["steps"]
 
     def mean_formula(self):
         """Espérance en LaTeX (formule et valeur), ou None si le résultat est simulé."""
@@ -587,6 +610,10 @@ class ExactSolver:
                 raise
         return self.memo[key]
 
+    def learnable(self, node):
+        """Forme (clé, valeurs) dont la règle manque pour ce nœud simulé, ou None."""
+        return getattr(self.failed.get((node, frozenset())), "form", None)
+
     def _solve(self, node, env):
         if node.op == "source":
             return node.params["law"]
@@ -979,8 +1006,11 @@ def _affine(l, a, b):
     F = (lambda x: l.F((x - b) / a)) if a > 0 else (lambda x: 1 - l.F((x - b) / a))
     lo, hi = sorted((a * l.lo + b, a * l.hi + b))
     known = l._mean is not None
-    return Continuous(F, lo, hi, mean=a * l._mean + b if known else None,
-                      std=abs(a) * l._std if known else None, cost=l.cost)
+    out = Continuous(F, lo, hi, mean=a * l._mean + b if known else None,
+                     std=abs(a) * l._std if known else None, cost=l.cost)
+    terms = rules.terms_of(l)
+    out.terms = terms and rules.scaled(terms, a, b)
+    return out
 
 
 def _energy(l):
@@ -1024,7 +1054,7 @@ def _add(a, b):
         return _noncentral(e[0] + g[0], e[1] + g[1], e[2])
     if a.gamma and b.gamma and np.isclose(a.gamma[1], b.gamma[1], rtol=1e-12):
         return Continuous.make_gamma(a.gamma[0] + b.gamma[0], a.gamma[1])
-    raise NotExact
+    return _by_rule(rules.total, a, b)
 
 
 def _mul(a, b):
@@ -1043,7 +1073,7 @@ def _mul(a, b):
         if isinstance(b, ComplexNormal) and b.mean == 0:
             # Une gaussienne circulaire centrée ne change pas de loi par rotation.
             return ComplexNormal(0, a.radius ** 2 * b.var)
-    raise NotExact
+    return _by_rule(rules.product, a, b)
 
 
 def _fold(f, laws):
@@ -1069,7 +1099,7 @@ def _compare(op, a, b):
     elif a.normal and b.normal:
         p = 1 - float(_add(a, _affine(b, -1, 0)).cdf(0))
     else:
-        raise NotExact
+        p = float(1 - _add(a, _affine(b, -1, 0)).cdf(0))
     return Discrete([1, 0], [p, 1 - p])
 
 
@@ -1282,6 +1312,8 @@ def _repeat(l, n, agg, k):
             elif isinstance(l, Continuous) and _energy(l):
                 k, energy, v = _energy(l)
                 out = _noncentral(n * k, n * energy, v)
+            elif isinstance(l, Continuous) and n <= len(rules.LETTERS):
+                out = reduce(_add, [l] * n)
             else:
                 raise NotExact
             return _affine(out, 1 / n, 0) if agg == "mean" else out

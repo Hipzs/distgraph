@@ -19,7 +19,7 @@ distgraph = "distgraph.server:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-distgraph = ["static/*"]
+distgraph = ["static/*", "regles.json"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

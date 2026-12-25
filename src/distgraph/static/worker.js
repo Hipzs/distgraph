@@ -26,8 +26,8 @@ onmessage = async ({ data: { id, path, body } }) => {
   let py, handle;
   try { ({ py, handle } = await ready); }
   catch { return postMessage({ id, error: "Python n'a pas pu démarrer : vérifie ta connexion, puis recharge la page." }); }
-  // Le calcul formel ne sert qu'aux projets avec variables : il est chargé à ce moment-là.
-  if ((path === "/api/evaluate" || path === "/api/solve") && JSON.parse(body).graph.variables?.length) {
+  // Le calcul formel ne sert qu'aux variables, aux développements et aux règles nouvelles : il est chargé à ce moment-là.
+  if (path === "/api/learn" || path === "/api/derive" || (path === "/api/evaluate" || path === "/api/solve") && JSON.parse(body).graph.variables?.length) {
     try { await (symbolic ??= load(py)); }
     catch { symbolic = null; return postMessage({ id, error: "Le calcul des formules n'a pas pu être chargé : vérifie ta connexion." }); }
   }

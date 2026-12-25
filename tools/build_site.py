@@ -31,7 +31,7 @@ def build(root):
     (root / "index.html").write_text(page, "utf-8")
     (out / "project.json").write_text(json.dumps(project("distgraph"), ensure_ascii=False), "utf-8")
     with zipfile.ZipFile(out / "distgraph.zip", "w", zipfile.ZIP_DEFLATED) as z:
-        for f in sorted(SRC.glob("*.py")):
+        for f in [*sorted(SRC.glob("*.py")), SRC / "regles.json"]:
             if f.name not in ("server.py", "__main__.py"):
                 z.write(f, f"distgraph/{f.name}")
 

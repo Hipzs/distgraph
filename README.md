@@ -220,11 +220,27 @@ Chaque résultat indique sa méthode (`.exact` en Python).
 | Gaussienne complexe : sommes, module, module carré, parties ; phase si centrée | exact |
 | Module constant + bruit gaussien complexe centré : module, module carré, sommes de modules carrés | exact |
 | Sommes de gamma ou d'exponentielles de même échelle, donc de \|z\|² centrés | exact |
+| Sommes et différences d'uniformes, d'exponentielles et de gamma de forme 1 à 3, comparaison de deux d'entre elles ; produits d'uniformes positives | exact, par une règle apprise (voir plus bas), sinon simulé |
 | Autres sommes ou produits de continues, tirage continu partagé hors combinaison de gaussiennes, `max(X, 0)` avec X continue | simulé, 200 000 tirages (moins pour les grands vecteurs) |
 | Calcul discret trop gros | simulé |
 
 « Exact » veut dire sans simulation, à la précision numérique près. Un moment qui n'existe pas
 ou n'est pas fiable (queue très lourde) s'affiche « — » ; en simulation, ce cas n'est pas détecté.
+
+## SymPy : calcul développé et règles apprises
+
+Le bouton **Développer le calcul** d'un bloc (`.derivation()` en Python) montre les étapes : lois de
+départ, convolution, changement de variable, intégrales, densité, espérance et variance. Le résultat
+est comparé à celui du moteur ; en cas de désaccord, rien n'est affiché.
+
+Quand un bloc additionne ou multiplie des lois que le moteur ne sait que simuler, SymPy cherche la
+répartition **avec des lettres à la place des nombres**. La formule est comparée à une simulation,
+puis gardée avec ses conditions de validité (l'ordre des paramètres). Le moteur la réutilise ensuite
+sans SymPy, seulement pour des entrées indépendantes. `regles.json` contient les formes courantes ;
+les nouvelles vont dans `~/.distgraph/regles.json`. Sur le site web, un bouton lance la recherche et
+la règle dure le temps de la visite.
+
+Au plus 4 paramètres par règle. Sans forme simple (produit d'exponentielles, par exemple), le bloc reste simulé.
 
 ## Organisation
 
@@ -233,6 +249,7 @@ ou n'est pas fiable (queue très lourde) s'affiche « — » ; en simulation, ce
 - `blocks.py` : catalogue des blocs ; une entrée ajoutée ici apparaît dans l'interface et l'export (une source va aussi dans `LAWS`)
 - `variables.py`, `literal.py` : variables et formules littérales (sympy)
 - `formulas.py` : formules analytiques ; `matrices.py` : lecture et contrôle des covariances
+- `derivation.py` : calcul développé (sympy) ; `rules.py`, `regles.json` : règles apprises, régénérées par `tools/learn_rules.py`
 - `graph.py` : fichier de projet, export Python
 - `api.py` : réponses à l'interface, communes au serveur local et au site web
 - `server.py`, `static/` : serveur local et interface, sans étape de compilation

@@ -191,6 +191,9 @@ class Graph:
                 out[i]["iid"] = self.solver.iid(self._built[i])
                 out[i]["formula"] = describe(self._built[i], self.solver) if law.exact else []
                 out[i]["expectation"] = expectation(self._built[i], self.solver) if law.exact else ""
+                form = None if law.exact else self.solver.learnable(self._built[i])
+                if form:
+                    out[i]["learn"] = {"key": form[0], "values": form[1]}
                 if literal and law.exact:
                     out[i]["literal"] = describe_literal(self._built[i], literal)
                 if self.nodes[i]["type"] == "given":

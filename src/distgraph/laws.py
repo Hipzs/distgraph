@@ -111,6 +111,7 @@ class Continuous(Law):
         self.normal, self.gamma = normal, gamma   # (mu, sigma) ; (forme, échelle)
         self.family = family      # (nom, paramètres) des autres lois classiques
         self._grid = None
+        self.terms = self.factors = self.rule = None      # voir rules.py
 
     @classmethod
     def make_normal(cls, mu, sigma):

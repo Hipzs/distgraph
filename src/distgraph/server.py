@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from pathlib import Path
 
-from . import api
+from . import api, rules
 from .graph import Graph
 
 STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
@@ -73,6 +73,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, api.read_matrix(body))
             elif self.path == "/api/solve":
                 self._send(200, api.solve(body))
+            elif self.path == "/api/learn":
+                self._send(200, api.learn(body))
+            elif self.path == "/api/derive":
+                self._send(200, api.derive(body))
             elif self.path == "/api/sample":
                 csv = api.sample(body)
                 self._send(200, csv.encode(), "text/csv")
@@ -120,6 +124,7 @@ def main():
         server = make_server(path, args.port)
     except OSError as e:
         ap.error(f"port {args.port} indisponible ({e.strerror}) ; essaie --port 8766")
+    rules.load(Path.home() / ".distgraph" / "regles.json")
     url = f"http://127.0.0.1:{server.server_port}/"
     print(f"{path} ouvert sur {url}  (Ctrl+C pour arrêter)")
     if not args.no_browser:
