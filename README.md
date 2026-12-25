@@ -264,7 +264,11 @@ regarde si ça dépasse 12 ». Un petit modèle d'IA (Qwen3.5, par WebLLM) crée
   environ 2,5 Go pour le 2B, 4 à 5 Go pour le 4B.
 - Il ne calcule rien : il propose des actions, limitées au catalogue par une grammaire, vérifiées par `assistant.js`,
   puis appliquées toutes ensemble ou pas du tout. Il peut mal comprendre : le résumé dit ce qui a été fait.
-- La dictée est celle du navigateur ; Chrome envoie en général l'audio à Google. Sans dictée, on écrit.
+- La **dictée** tourne aussi dans la page (`static/voice.js`) : ni le son ni le texte ne sont envoyés. Le bouton
+  « Parler » télécharge une fois un modèle de français de 71 Mo, puis s'arrête seul à la fin de la phrase.
+  Modèle : [Kroko ASR](https://huggingface.co/Banafo/Kroko-ASR) de Banafo, licence CC-BY-SA, converti par sherpa-onnx.
+- La lecture à voix haute, éteinte au départ, n'utilise que les voix installées sur l'appareil.
+- La touche micro du *clavier* d'un téléphone est une autre dictée, celle du clavier : utilise le bouton « Parler ».
 
 ## Blocs composés : fabriquer ses propres blocs
 

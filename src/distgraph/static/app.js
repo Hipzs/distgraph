@@ -2,6 +2,7 @@ import { math } from "./math.js";
 import { apply, projectText } from "./assistant.js";
 import * as C from "./composite.js";
 import * as llm from "./llm.js";
+import * as voice from "./voice.js";
 
 const $ = s => document.querySelector(s);
 const canvas = $("#canvas"), layer = $("#nodes"), wires = $("#wire-layer");
@@ -1045,7 +1046,9 @@ function inspect() {
 const talk = [];        // les derniers échanges, pour que « mets plutôt 3 » ait un sens
 function assistant() {
   const chat = $("#chat"), log = $("#chat-log"), input = $("#chat-text"), mic = $("#chat-mic"), form = chat.querySelector("form");
-  const Speech = window.SpeechRecognition ?? window.webkitSpeechRecognition;
+  // Lecture à voix haute : seulement avec une voix installée sur l'appareil. Certaines voix de Chrome envoient le texte à Google.
+  const speaker = () => window.speechSynthesis?.getVoices().find(v => v.localService && /^fr/i.test(v.lang));
+  speaker();                    // la liste se remplit après un premier appel
   let busy = false, ear = null, opened = false;
   const say = (who, text) => { const p = el("p", { className: who }, text); log.append(p); log.scrollTop = log.scrollHeight; return p; };
   const show = open => {
@@ -1110,26 +1113,35 @@ function assistant() {
       const reply = done?.text ?? answer.reponse ?? "Je n'ai pas compris.";
       wait.textContent = reply;
       talk.push({ role: "user", text: `Demande : ${text}` }, { role: "assistant", text: JSON.stringify(answer) });
-      if (spoken && $("#chat-aloud").checked && window.speechSynthesis) {
-        const voice = new SpeechSynthesisUtterance(reply); voice.lang = "fr-FR"; speechSynthesis.cancel(); speechSynthesis.speak(voice);
-      }
+      const own = spoken && $("#chat-aloud").checked && speaker();
+      if (own) { const u = new SpeechSynthesisUtterance(reply); u.voice = own; u.lang = own.lang; speechSynthesis.cancel(); speechSynthesis.speak(u); }
     } catch (e) { wait.textContent = e.message; wait.className = "ai error"; if (!spoken) input.value = text; if (llm.stopped()) { form.hidden = true; offer(small.matches ? llm.MODELS.slice(0, 1) : llm.MODELS); } }
     busy = false; form.classList.remove("busy"); log.scrollTop = log.scrollHeight;
   }
   form.onsubmit = e => { e.preventDefault(); ask(input.value, false); };
 
-  if (!Speech) { mic.hidden = true; return; }
-  const trouble = { "not-allowed": "Le micro est refusé : autorise-le dans les réglages du navigateur.", "audio-capture": "Aucun micro trouvé.", "no-speech": "Je n'ai rien entendu.", network: "La dictée du navigateur ne répond pas : écris ta demande." };
-  mic.onclick = () => {
+  if (!navigator.mediaDevices?.getUserMedia || !window.AudioWorkletNode) { mic.hidden = true; return; }
+  const trouble = { NotAllowedError: "Le micro est refusé : autorise-le dans les réglages du navigateur.", NotFoundError: "Aucun micro trouvé." };
+  mic.onclick = async () => {
     if (ear) return ear.stop();
     window.speechSynthesis?.cancel();
-    const e = ear = new Speech();
-    let heard = "";
-    Object.assign(e, { lang: "fr-FR", interimResults: true });
-    e.onresult = ev => { heard = [...ev.results].map(r => r[0].transcript).join(" "); input.value = heard; };
-    e.onerror = ev => { if (ev.error !== "aborted") say("ai error", trouble[ev.error] ?? "La dictée n'est pas disponible ici : écris ta demande."); heard = ""; };
-    e.onend = () => { ear = null; mic.textContent = "Parler"; mic.setAttribute("aria-pressed", false); if (heard && !chat.hidden) ask(heard, true); };
-    try { e.start(); mic.textContent = "J'écoute…"; mic.setAttribute("aria-pressed", true); } catch { ear = null; }
+    let line = null;
+    const label = text => { mic.textContent = text; };
+    const me = ear = voice.listen({
+      progress: x => { if (x < 1 || line) { line ??= say("ai", ""); line.textContent = `Préparation de la dictée, une seule fois (${voice.SIZE}) : ${Math.round(100 * x)} %`; } },
+      start: () => { line?.remove(); label("J'écoute…"); mic.setAttribute("aria-pressed", true); },
+      text: t => { input.value = t; },
+    });
+    label("Un instant…");
+    let heard = "", failed = false;
+    try { heard = await me.done; } catch (e) {
+      console.error(e); failed = true; line?.remove();
+      say("ai error", trouble[e.name] ?? "La dictée n'a pas pu démarrer : connexion coupée, ou pas assez de mémoire. Tu peux écrire ta demande.");
+    }
+    if (ear === me) ear = null;
+    label("Parler"); mic.setAttribute("aria-pressed", false);
+    if (chat.hidden) return void (input.value = "");
+    if (heard) ask(heard, true); else if (!failed) { input.value = ""; say("ai error", "Je n'ai rien entendu."); }
   };
 }
 

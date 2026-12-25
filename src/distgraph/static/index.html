@@ -28,10 +28,10 @@
     <p id="empty" hidden>Clique sur un bloc à gauche pour commencer, puis tire un fil d'une sortie vers une entrée.</p>
   </div>
   <section id="chat" aria-label="Assistant" hidden>
-    <header><b>Assistant</b><label><input type="checkbox" id="chat-aloud" checked> Lire les réponses à voix haute</label><button id="chat-close" aria-label="Fermer l'assistant">×</button></header>
+    <header><b>Assistant</b><label><input type="checkbox" id="chat-aloud"> Lire les réponses à voix haute</label><button id="chat-close" aria-label="Fermer l'assistant">×</button></header>
     <div id="chat-log" role="log"></div>
-    <form hidden><button type="button" id="chat-mic">Parler</button><input id="chat-text" autocomplete="off" maxlength="800" aria-label="Ta demande" placeholder="Ajoute une loi normale…"><button>Envoyer</button></form>
-    <small>L'IA tourne sur ton appareil. La dictée est celle du navigateur : Chrome envoie en général l'audio à Google. L'IA peut se tromper : vérifie les blocs.</small>
+    <form hidden><button type="button" id="chat-mic">Parler</button><input id="chat-text" autocomplete="off" spellcheck="false" maxlength="800" aria-label="Ta demande" placeholder="Ajoute une loi normale…"><button>Envoyer</button></form>
+    <small>L'IA et la dictée tournent sur ton appareil : ta voix et tes demandes ne sont envoyées à personne. L'IA peut se tromper : vérifie les blocs.</small>
   </section>
   <aside id="inspector" aria-label="Détail du bloc"></aside>
 </main>
