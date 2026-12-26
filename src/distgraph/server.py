@@ -14,7 +14,7 @@ from . import api, rules
 from .graph import Graph
 
 STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
-          **{f"/{n}": (n, "text/javascript") for n in ("math.js", "assistant.js", "composite.js", "photo.js", "learn.js", "report.js", "llm.js", "voice.js", "voice.worker.js", "fbank.js", "llm.worker.js")},
+          **{f"/{n}": (n, "text/javascript") for n in ("math.js", "assistant.js", "composite.js", "photo.js", "learn.js", "report.js", "study.js", "llm.js", "voice.js", "voice.worker.js", "fbank.js", "llm.worker.js")},
           "/style.css": ("style.css", "text/css")}
 MAX_BODY = 40_000_000
 
@@ -69,18 +69,8 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(size))
             if self.path == "/api/evaluate":
                 self._send(200, api.evaluate(body, str(self.path_file)))
-            elif self.path == "/api/matrix":
-                self._send(200, api.read_matrix(body))
-            elif self.path == "/api/solve":
-                self._send(200, api.solve(body))
-            elif self.path == "/api/sweep":
-                self._send(200, api.sweep(body))
-            elif self.path == "/api/learn":
-                self._send(200, api.learn(body))
-            elif self.path == "/api/derive":
-                self._send(200, api.derive(body))
-            elif self.path == "/api/fit":
-                self._send(200, api.fit(body))
+            elif self.path in api.ROUTES:
+                self._send(200, api.ROUTES[self.path](body))
             elif self.path == "/api/sample":
                 csv = api.sample(body)
                 self._send(200, csv.encode(), "text/csv")

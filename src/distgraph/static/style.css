@@ -213,7 +213,7 @@ table.io th, table.io td { text-align: left; vertical-align: top; } table.io th 
 }
 .solve { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .solve label { display: flex; gap: 6px; align-items: center; }
-.solve input { width: 72px; }
+.solve input { width: 72px; } .solve + .solve { margin-top: 8px; } .solve select { max-width: 190px; } .solve input[spellcheck] { width: 200px; }
 .found { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 12px 0; }
 .found b { font-size: 18px; }
 .keys input { width: 15px; height: 15px; margin: 0; flex: none; accent-color: var(--ink); } .keys label { cursor: pointer; } .key.off { opacity: .55; }
@@ -253,3 +253,12 @@ table.io th, table.io td { text-align: left; vertical-align: top; } table.io th 
 .mean b { white-space: nowrap; }
 .far .node .pad, .far .node textarea { pointer-events: none; }
 @media (max-width: 760px), (max-height: 500px) and (pointer: coarse) { #palette details { grid-column: 1 / -1; } #palette .fold { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; } #palette details > summary { min-height: 36px; padding-top: 8px; margin: 0; } }
+
+/* Étudier : barres, intervalles, scénarios, carte */
+#study { width: min(760px, 96vw); } #study .body > * { margin-bottom: 10px; } #study h3 { margin: 16px 0 6px; font-size: 14px; } #study h3 label { display: flex; gap: 6px; align-items: center; }
+.ranges { display: grid; grid-template-columns: minmax(70px, max-content) 1fr max-content; gap: 6px 10px; align-items: center; margin: 10px 0; overflow-wrap: anywhere; }
+.ranges > i { position: relative; height: 12px; background: var(--mid); border-radius: 3px; } .ranges i > * { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 3px; text-decoration: none; background: var(--real); }
+.ranges i > s { opacity: .3; } .ranges i > b { width: 4px; margin-left: -2px; background: var(--ink); } .ranges > span:last-child { white-space: nowrap; }
+.grid-of input { width: 92px; } .grid-of th, .grid-of td { padding: 3px 6px; }
+.vague { display: grid; gap: 6px; margin: 8px 0; } .vague label { display: flex; gap: 6px; align-items: center; } .vague input:not([type=checkbox]) { width: 72px; }
+.map .border { stroke: var(--ink); stroke-width: 1.8; } .map .here { fill: none; stroke: var(--ink); stroke-width: 2; }

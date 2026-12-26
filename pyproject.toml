@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "distgraph"
-version = "0.6.0"
+version = "0.7.0"
 description = "Combiner des distributions de probabilité, en blocs ou en Python"
 requires-python = ">=3.10"
 dependencies = ["numpy>=1.26", "scipy>=1.11", "sympy>=1.12"]

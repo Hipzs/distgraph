@@ -19,20 +19,22 @@ class _Late(Exception):
 def _candidates(v0, whole):
     """Valeurs à essayer de part et d'autre de v0 : d'abord du même signe, puis au-delà."""
     step = 1 if whole else max(abs(v0) / 4, 0.25) if v0 else 0.25
-    steps = [step * 2 ** (k if whole else k / 1.5) for k in range(18)]
+    # De tout petits pas d'abord : une cote de 20 mm se règle au centième, et un résultat peut redescendre juste après.
+    small = [] if whole else [step / 2 ** k for k in range(11, 0, -1)]
+    steps = small + [step * 2 ** (k if whole else k / 1.5) for k in range(18)]
     up = [v0 + s for s in steps if s < 1e6 * max(1, abs(v0))]
     down = [v0 - s for s in steps if s < 1e6 * max(1, abs(v0))]
     if v0 > 0:
-        near = [v0 / 2 ** k for k in range(1, 21)]
+        near = [v0 - s for s in small if s < v0 / 4] + [v0 / 2 ** k for k in range(1, 21)]
         if whole:
             near = sorted({max(1, round(x)) for x in near} - {v0}, reverse=True)
         return [(up, near), ([], [x for x in down if x < 0])]
     if v0 < 0:
-        return [([v0 / 2 ** k for k in range(1, 21)], down), ([x for x in up if x > 0], [])]
+        return [([v0 + s for s in small if s < -v0 / 4] + [v0 / 2 ** k for k in range(1, 21)], down), ([x for x in up if x > 0], [])]
     return [(up, down)]
 
 
-def search(f, v0, target, budget=BUDGET):
+def search(f, v0, target, budget=BUDGET, label="𝔼"):
     """f(v) -> (espérance, exact). Rend {"value", "mean", "exact", "whole", "points"}."""
     end, seen, exact = time.monotonic() + budget, {}, [True]
 
@@ -50,7 +52,7 @@ def search(f, v0, target, budget=BUDGET):
 
     m0, exact[0] = f(v0)           # une erreur à la valeur actuelle remonte telle quelle
     if not math.isfinite(m0):
-        raise ValueError("𝔼 n'est pas calculable avec la valeur actuelle.")
+        raise ValueError(f"{label} n'est pas calculable avec la valeur actuelle.")
     seen[v0] = float(m0)
     try:
         whole = v0 == int(v0) and at(v0 + 0.5) is None and (at(v0 + 1) is not None or at(v0 - 1) is not None)
@@ -59,8 +61,8 @@ def search(f, v0, target, budget=BUDGET):
             values = [m for m in seen.values() if m is not None]
             lo, hi = min(values), max(values)
             if hi - lo < 1e-12 * max(1, abs(hi)):
-                raise ValueError("Cette variable ne change pas 𝔼 : choisis-en une autre, ou un autre bloc.")
-            raise ValueError(f"Aucune solution trouvée : 𝔼 reste entre {_fr(lo)} et {_fr(hi)} "
+                raise ValueError(f"Cette variable ne change pas {label} : choisis-en une autre, ou un autre bloc.")
+            raise ValueError(f"Aucune solution trouvée : {label} reste entre {_fr(lo)} et {_fr(hi)} "
                              "pour toutes les valeurs essayées.")
         value = _refine(at, *found, target, whole, exact)
     except _Late:
@@ -140,10 +142,23 @@ def _curve(at, v0, value, whole, end):
     return [p for p in points if p[1] is not None]
 
 
-def solve(graph, node_id, name, target, budget=BUDGET):
+def solve_all(graph, node_id, names, target, stat="mean", at=None, budget=BUDGET):
+    """La même question pour chaque réglage, un à la fois : [{"name", "value", "mean"} ou {"name", "error"}]."""
+    out = []
+    for k, name in enumerate(names):
+        try:
+            out.append({"name": name, **solve(graph, node_id, name, target, max(1.0, budget / len(names)), stat, at)})
+        except ValueError as e:
+            out.append({"name": name, "error": str(e)})
+    return out
+
+
+def solve(graph, node_id, name, target, budget=BUDGET, stat="mean", level=None):
+    """`stat` : le chiffre voulu, voir knobs.STATS ; `level` : la probabilité du quantile, ou la valeur du seuil.
+    `name` : une variable, ou un réglage de bloc (« n3/sigma »)."""
     from .engine import evaluate
-    if name not in graph.variables:
-        raise ValueError(f"Variable inconnue : « {name} ».")
+    from .knobs import STATS, read, statistic, turned
+    v0, _ = read(graph, name)
     target = float(target)
     if not math.isfinite(target):
         raise ValueError("Valeur voulue : nombre attendu.")
@@ -152,18 +167,16 @@ def solve(graph, node_id, name, target, budget=BUDGET):
         raise ValueError("La recherche porte sur un nombre réel : prends un module, un élément ou un résumé.")
 
     def at(v):
-        data = {**graph.data, "variables": [{**w, "value": v if w["name"] == name else w["value"]}
-                                            for w in graph.data["variables"]]}
-        return type(graph)(data)
+        return turned(graph, {name: v})
 
     def f(v):
         law, = evaluate([at(v).variable(node_id)], n_samples=DRAWS)
         if isinstance(law, ValueError):
             raise law
-        return law.mean, law.exact
-    out = search(f, graph.variables[name], target, budget)
+        return statistic(law, stat, level), law.exact
+    out = search(f, v0, target, budget, STATS.get(stat, "𝔼"))
     out["formula"] = []
-    if out["exact"] and not out["whole"]:
+    if out["exact"] and not out["whole"] and stat == "mean" and name in graph.variables:
         from .literal import solve_formula
         out["formula"] = solve_formula(at(out["value"]).variable(node_id), name, out["value"], target)
     return out

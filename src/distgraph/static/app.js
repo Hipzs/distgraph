@@ -6,6 +6,7 @@ import * as voice from "./voice.js";
 import * as photo from "./photo.js";
 import * as L from "./learn.js";
 import reports, { pad } from "./report.js";
+import studies from "./study.js";
 
 const $ = s => document.querySelector(s);
 const canvas = $("#canvas"), layer = $("#nodes"), wires = $("#wire-layer");
@@ -259,6 +260,7 @@ const PANELS = {
       { name: "part", label: "Regarder", default: "abs", kind: "choice", min: null, max: null, choices: [["abs", "module"], ["real", "partie réelle"], ["imag", "partie imaginaire"], ["phase", "phase"]] },
       { name: "element", label: "Élément", default: 1, kind: "int", min: 1, max: 256, choices: [] }] },
   curve: { label: "Courbe", inputs: [{ name: "résultats", accepts: "réel" }], variadic: true, help: "Recalcule les blocs branchés pour chaque valeur d'une variable, et trace leur résultat." },
+  map: { label: "Carte en couleurs", inputs: [{ name: "résultat", accepts: "réel" }], help: "Colore un résultat selon deux variables : tu vois d'un coup d'œil la zone qui marche." },
 };
 for (const [type, p] of Object.entries(PANELS)) Object.assign(p, { type, group: "Affichage", panel: true, output: "", outputs: [], fallback: {}, variadic: !!p.variadic, law: null, params: p.params ?? [] });
 const isPanel = n => !!blocks[n.type].panel;
@@ -573,8 +575,9 @@ const isChance = e => blocks[node(e.from).type].percent || ["logic", "tolerance"
 const isNumber = e => isChance(e) || source(e)?.metric !== undefined || ["threshold", "distance", "qq", "joint"].includes(node(e.from).type);
 const statOf = n => wiredTo(n).every(isNumber) ? "mean" : n.params.stat ?? "mean";
 
-function curveRows(n) {
-  const p = n.params, names = graph.variables.map(v => v.name), row = (label, ...inputs) => el("label", { className: "param wide" }, el("span", {}, label), ...inputs);
+/** Les champs d'un bloc « Courbe » ou « Carte ». */
+function fieldsOf(n) {
+  const p = n.params, row = (label, ...inputs) => el("label", { className: "param wide" }, el("span", {}, label), ...inputs);
   const choose = (key, label, options, value, set) => {
     const s = el("select", {}, ...options.map(([v, l]) => el("option", { value: v }, l)));
     s.value = value; s.dataset.key = `${n.id}:${key}`; s.onchange = () => { set(s.value); changed(); };
@@ -590,10 +593,15 @@ function curveRows(n) {
     };
     return i;
   };
+  const range = (from, to, log) => el("div", { className: "param span" }, el("label", {}, "de ", field(from, p[from], "Début")), el("label", {}, "à ", field(to, p[to], "Fin")),
+    (() => { const s = el("select", { "aria-label": "Échelle" }, el("option", { value: "" }, "linéaire"), el("option", { value: "1" }, "logarithmique")); s.value = p[log] ? "1" : ""; s.dataset.key = `${n.id}:${log}`; s.onchange = () => { p[log] = s.value; changed(); }; return s; })());
+  return { row, choose, field, range };
+}
+function curveRows(n) {
+  const p = n.params, names = graph.variables.map(v => v.name), { row, choose, field, range } = fieldsOf(n);
   const out = [choose("x", "Selon la variable", [...(has(p.x) ? [] : [["", names.length ? "Choisir…" : "Ajoute d'abord une variable"]]), ...names.map(k => [k, k])], has(p.x) ? p.x : "", k => { p.x = k; if (p.by === k) p.by = ""; Object.assign(p, rangeFor(k)); })];
   if (!has(p.x)) return out;
-  out.push(el("div", { className: "param span" }, el("label", {}, "de ", field("from", p.from, "Début")), el("label", {}, "à ", field("to", p.to, "Fin")),
-    (() => { const s = el("select", { "aria-label": "Échelle" }, el("option", { value: "" }, "linéaire"), el("option", { value: "1" }, "logarithmique")); s.value = p.log ? "1" : ""; s.dataset.key = `${n.id}:log`; s.onchange = () => { p.log = s.value; changed(); }; return s; })()));
+  out.push(range("from", "to", "log"));
   if (names.length > 1) out.push(choose("by", "Une courbe par valeur de", [["", "aucune"], ...names.filter(k => k !== p.x).map(k => [k, k])], has(p.by) ? p.by : "", k => {
     p.by = k; if (!k) return;
     const v = valueOf(k), all = dB(k) ? [v - 5, v, v + 5] : v > 0 && v < .1 ? [v * 10, v, v / 10] : whole1(k) ? [Math.max(1, Math.round(v / 2)), v, 2 * v] : v ? [v / 2, v, 2 * v] : [-1, 0, 1];
@@ -602,6 +610,84 @@ function curveRows(n) {
   if (has(p.by)) out.push(row("Valeurs, séparées par ;", field("values", p.values ?? "", "Valeurs de " + p.by)));
   if (wiredTo(n).some(e => !isNumber(e))) out.push(choose("stat", "Tracer", Object.entries(STATS), p.stat ?? "mean", k => { p.stat = k; }));
   return out;
+}
+
+// --- Carte : un résultat selon deux variables ----------------------------------------------
+const CELLS = 20;
+function mapRows(n) {
+  const p = n.params, names = graph.variables.map(v => v.name), { choose, range } = fieldsOf(n), out = [];
+  const axis = (key, label, from, to, log, other) => {
+    out.push(choose(key, label, [...(has(p[key]) ? [] : [["", names.length > 1 ? "Choisir…" : "Il faut deux variables"]]), ...names.filter(k => k !== p[other]).map(k => [k, k])], has(p[key]) ? p[key] : "", k => { p[key] = k; const r = rangeFor(k); p[from] = r.from; p[to] = r.to; p[log] = r.log; }));
+    if (has(p[key])) out.push(range(from, to, log));
+  };
+  axis("x", "De gauche à droite", "from", "to", "log", "y"); axis("y", "De bas en haut", "low", "high", "ylog", "x");
+  if (wiredTo(n).some(e => !isNumber(e))) out.push(choose("stat", "Colorer selon", Object.entries(STATS), p.stat ?? "mean", k => { p.stat = k; }));
+  return out;
+}
+function mapPlan(n) {
+  const p = n.params, wires = wiredTo(n).slice(0, 1);
+  if (!has(p.x) || !has(p.y) || p.x === p.y || !wires.length) return null;
+  const axis = (a, b, log, int) => {
+    if (!(+a < +b)) return "Le début doit être plus petit que la fin.";
+    if (log && +a <= 0) return "Une échelle logarithmique demande un début plus grand que 0.";
+    return [...new Set(Array.from({ length: CELLS + 1 }, (_, i) => { const v = log ? a * (b / a) ** (i / CELLS) : +a + (b - a) * i / CELLS; return int ? Math.round(v) : +v.toPrecision(10); }))];
+  };
+  const xs = axis(p.from, p.to, p.log, whole1(p.x)), ys = axis(p.low, p.high, p.ylog, whole1(p.y));
+  if (typeof xs === "string" || typeof ys === "string") return { problem: typeof xs === "string" ? xs : ys };
+  const free = new Set([p.x, p.y]), print = C.causes({ ...graph, variables: graph.variables.map(v => free.has(v.name) ? { ...v, value: "·" } : v) }, root.custom);
+  return { key: JSON.stringify([p.x, p.y, xs, ys, wires[0].out ?? 0, print[wires[0].from]]), xs, ys, by: p.y, nodes: [outKey(wires[0].from, wires[0].out)], wires };
+}
+/** D'abord un point sur cinq, puis toute la grille ; chaque case prend la valeur du point calculé le plus proche. */
+function mapPoints(plan, s) {
+  for (const step of [5, 1]) {
+    const some = l => l.filter((_, i) => i % step === 0), left = some(plan.ys).flatMap(z => some(plan.xs).filter(x => !s.rows.has(spot(z, x))).map(x => [z, x]));
+    if (left.length) return left;
+  }
+  return [];
+}
+function mapParts(n, big) {
+  const plan = mapPlan(n), p = n.params;
+  if (!plan) return [el("p", {}, wiredTo(n).length ? "Choisis deux variables." : "Branche ici le résultat à colorer.")];
+  if (plan.problem) return [el("div", { className: "error" }, plan.problem)];
+  const s = sweeps[n.id], stat = statOf(n), id = plan.nodes[0], live = s?.key === plan.key ? s : null;
+  const got = live ? [...live.rows].map(([k, row]) => { const cut = k.lastIndexOf("|"); return [+k.slice(0, cut), +k.slice(cut + 1), row[id]]; }) : [], good = got.filter(([, , r]) => r && !r.error && r[stat] !== null);
+  if (!good.length) return [got.length && live.done ? el("div", { className: "error" }, got[0][2].error ?? "Rien à colorer.") : el("p", {}, "Calcul de la carte…")];
+  const { xs, ys } = plan, W = 348, H = 290, L = 50, B = 38, T = 6, w = (W - L - 6) / xs.length, h = (H - B - T) / ys.length;
+  const values = good.map(g => g[2][stat]), share = isChance(plan.wires[0]), lo = Math.min(...values), hi = Math.max(...values), show = v => share ? pct(v) : fmt(v, 3), at = new Map(good.map(([z, x, r]) => [spot(z, x), r[stat]]));
+  const step = live.done || got.length > 40 ? 1 : 5, near = (i, l) => Math.min(l.length - 1, Math.round(i / 5) * 5), cell = (i, j) => at.get(spot(ys[j], xs[i])) ?? at.get(spot(ys[near(j, ys)], xs[near(i, xs)]));
+  const c = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart scope map", role: "img", "aria-label": `${node(plan.wires[0].from).name} selon ${p.x} et ${p.y}` }), X = i => L + i * w, Y = j => H - B - (j + 1) * h;
+  const goal = numeric(p.goal ?? "");
+  ys.forEach((y, j) => xs.forEach((x, i) => {
+    const v = cell(i, j);
+    c.append(svg("rect", { x: X(i).toFixed(2), y: Y(j).toFixed(2), width: (w + .4).toFixed(2), height: (h + .4).toFixed(2), style: v === undefined ? "fill: none" : `fill: color-mix(in oklab, var(--complex) ${Math.round(100 * (v - lo) / (hi - lo || 1))}%, var(--mid))` }));
+  }));
+  if (typeof goal === "number") ys.forEach((y, j) => xs.forEach((x, i) => {      // la ligne où le résultat passe par la valeur voulue
+    const v = cell(i, j), a = cell(i + 1, j), b = cell(i, j + 1);
+    if (i + 1 < xs.length && a !== undefined && (v >= goal) !== (a >= goal)) c.append(svg("line", { x1: X(i + 1), x2: X(i + 1), y1: Y(j), y2: Y(j) + h, class: "border" }));
+    if (j + 1 < ys.length && b !== undefined && (v >= goal) !== (b >= goal)) c.append(svg("line", { x1: X(i), x2: X(i) + w, y1: Y(j), y2: Y(j), class: "border" }));
+  }));
+  const digits = l => Math.min(8, Math.max(3, Math.ceil(Math.log10(Math.max(...l.map(Math.abs)) / (l.at(-1) - l[0]))) + 3));      // assez de chiffres pour distinguer 19,95 de 20,05
+  for (let k = 0; k < 5; k++) { const i = Math.round(k / 4 * (xs.length - 1)); if (k && i === Math.round((k - 1) / 4 * (xs.length - 1))) continue; c.append(svg("text", { x: X(i) + w / 2, y: H - 22, "text-anchor": "middle" }, fmt(xs[i], digits(xs)))); }
+  for (let k = 0; k < 5; k++) { const j = Math.round(k / 4 * (ys.length - 1)); if (k && j === Math.round((k - 1) / 4 * (ys.length - 1))) continue; c.append(svg("text", { x: L - 5, y: Y(j) + h / 2 + 4, "text-anchor": "end" }, fmt(ys[j], digits(ys)))); }
+  c.append(svg("text", { x: (L + W) / 2, y: H - 5, "text-anchor": "middle" }, `${p.x} · en hauteur : ${p.y}`));
+  const place = (l, v, log) => { const u = log ? Math.log : t => t; return (u(v) - u(l[0])) / (u(l.at(-1)) - u(l[0])) * (l.length - 1); }, i0 = place(xs, +valueOf(p.x), p.log), j0 = place(ys, +valueOf(p.y), p.ylog);
+  if (i0 >= 0 && i0 <= xs.length - 1 && j0 >= 0 && j0 <= ys.length - 1) c.append(svg("circle", { cx: X(i0) + w / 2, cy: Y(j0) + h / 2, r: 5, class: "here" }));
+  c.addEventListener("pointermove", e => {
+    const b = c.getBoundingClientRect(), i = Math.floor(((e.clientX - b.x) * W / b.width - L) / w), j = Math.floor((H - B - (e.clientY - b.y) * H / b.height) / h);
+    if (e.buttons || i < 0 || j < 0 || i >= xs.length || j >= ys.length) return void ($("#tip").hidden = true);
+    const v = cell(i, j); if (v !== undefined) tipAt(e, show(v), `${p.x} = ${fmt(xs[i])}`, el("br"), `${p.y} = ${fmt(ys[j])}`);
+  });
+  c.addEventListener("pointerleave", () => { $("#tip").hidden = true; });
+  const bar = el("i"); bar.style.background = "linear-gradient(90deg, var(--mid), var(--complex))";
+  return [c, el("div", { className: "scale" }, show(lo), bar, show(hi)), ...(live.done ? [] : [el("p", {}, "La carte s'affine…")]), ...(good.length < got.length ? [el("p", {}, "Cases vides : résultat impossible ou infini.")] : []), ...(big ? [el("p", {}, "Le rond montre tes valeurs actuelles.")] : [])];
+}
+function inspectMap(n) {
+  const goal = el("input", { value: n.params.goal ?? "", inputMode: "decimal", placeholder: "0,9" });
+  goal.dataset.key = n.id + ":goal";
+  goal.onchange = () => { const v = numeric(goal.value); if (v === "" || typeof v !== "number") delete n.params.goal; else n.params.goal = v; changed({ compute: false }); inspect(); };
+  const s = sweeps[n.id], plan = mapPlan(n);
+  return [...mapParts(n, true), el("h2", {}, "Tracer une frontière"), el("div", { className: "ask" }, el("label", {}, "Résultat voulu ", goal)), el("p", {}, "La ligne sépare les réglages qui l'atteignent des autres."),
+    ...(s?.done && plan?.key === s.key ? [el("div", { className: "actions" }, button("Télécharger la carte (CSV)", () => download([`${n.params.x},${n.params.y},resultat`, ...[...s.rows].map(([k, r]) => { const cut = k.lastIndexOf("|"); return [k.slice(cut + 1), k.slice(0, cut), r[plan.nodes[0]]?.[statOf(n)] ?? ""].join(","); })].join("\n") + "\n", n.name + ".csv", "text/csv")))] : [])];
 }
 
 const COUNT = 40, EXTRA = 24;
@@ -662,14 +748,14 @@ async function sweepAll() {
   try {
     for (let busy = true; busy;) {
       busy = false;
-      for (const n of graph.nodes.filter(n => n.type === "curve")) {
+      for (const n of graph.nodes.filter(n => ["curve", "map"].includes(n.type))) {
         if (computing || flying) return;            // relancé à la fin du calcul principal
-        const plan = sweepPlan(n);
+        const plan = n.type === "map" ? mapPlan(n) : sweepPlan(n);
         if (!plan || plan.problem) continue;
         let s = sweeps[n.id];
         if (s?.key !== plan.key) s = sweeps[n.id] = { key: plan.key, rows: new Map(), old: s?.rows.size ? (s.curves ?? s.old) : s?.old };
         if (s.done) continue;
-        const todo = nextPoints(n, plan, s).slice(0, 60);
+        const todo = (n.type === "map" ? mapPoints(plan, s) : nextPoints(n, plan, s)).slice(0, 60);
         if (!todo.length) { s.done = true; drawCurve(n); continue; }
         busy = true;
         const t = performance.now();
@@ -677,7 +763,7 @@ async function sweepAll() {
         if (sweeps[n.id] !== s) continue;
         s.slow = (performance.now() - t) / rows.length > 700;
         rows.forEach((row, i) => s.rows.set(spot(...todo[i]), row));
-        if (sweepPlan(node(n.id) ?? n)?.key === s.key) drawCurve(n);
+        if ((n.type === "map" ? mapPlan : sweepPlan)(node(n.id) ?? n)?.key === s.key) drawCurve(n);
       }
     }
   } catch (e) { status(e.message, true); }
@@ -814,7 +900,10 @@ function renderVariables() {
       for (const n of graph.nodes) for (const p of blocks[n.type].params)
         if (["int", "float", "formula"].includes(p.kind) && typeof n.params[p.name] === "string" && !(p.kind === "formula" && graph.edges.some(e => e.to === n.id && "ABCD"[e.port] === v.name))) n.params[p.name] = n.params[p.name].replace(old, to);
       for (const n of graph.nodes) if (n.type === "sliders") n.params.vars = chosen(n).map(k => k === v.name ? to : k);
-        else if (n.type === "curve") for (const k of ["x", "by"]) if (n.params[k] === v.name) n.params[k] = to;
+        else if (["curve", "map"].includes(n.type)) for (const k of ["x", "by", "y"]) if (n.params[k] === v.name) n.params[k] = to;
+      for (const s of graph.scenarios ?? []) if (v.name in s.values) { s.values[to] = s.values[v.name]; delete s.values[v.name]; }
+      for (const k of graph.search?.knobs ?? []) if (k.name === v.name) k.name = to;
+      if (graph.search?.goal.text) graph.search.goal.text = graph.search.goal.text.replace(old, to);
       if (inside.length) C.renameSetting(root, inside.at(-1), v.name, to);
       v.name = to; changed();
     };
@@ -914,7 +1003,7 @@ function connect(from, to, port, out = 0) {
     status("Impossible : cela créerait une boucle.", true);
     return setTimeout(() => $("#status").textContent.startsWith("Impossible") && status(""), 4000);
   }
-  if (["scope", "curve"].includes(node(to).type)) {
+  if (["scope", "curve", "map"].includes(node(to).type)) {
     const mine = graph.edges.filter(e => e.to === to);
     if (mine.some(e => e.from === from && (e.out ?? 0) === out)) return;
     if (mine.length >= MOST) return status(`Au plus ${MOST} fils ici : ajoute un autre bloc.`, true);
@@ -950,7 +1039,7 @@ function renderNode(n) {
   name.onchange = () => { n.name = name.value.trim() || b.label; name.value = n.name; changed({ redraw: false }); };
   const close = el("button", { className: "remove", title: "Supprimer (Suppr)", "aria-label": "Supprimer " + n.name }, "×");
   close.onclick = () => remove(n.id);
-  const box = el("div", { className: "node" + (n.id === selected ? " selected" : "") + (["scope", "curve", "profile"].includes(n.type) ? " scope-node" : "") },
+  const box = el("div", { className: "node" + (n.id === selected ? " selected" : "") + (["scope", "curve", "profile", "map"].includes(n.type) ? " scope-node" : "") },
     el("div", { className: "head" }, name, close), el("div", { className: "kind" }, ...(b.law ? [lawPicker(n)] : [el("b", {}, b.label), el("br")]), b.help));
   box.dataset.id = n.id;
   box.style.left = n.x + "px"; box.style.top = n.y + "px";
@@ -968,6 +1057,7 @@ function renderNode(n) {
   if (b.inputs.length || !b.panel) box.append(el("div", { className: "ports" }, ins, outs));
   if (n.type === "sliders") box.append(...sliderRows(n));
   if (n.type === "curve") box.append(...curveRows(n));
+  if (n.type === "map") box.append(...mapRows(n));
   for (const p of b.params) {
     if (p.name === "k" && (n.type === "repeat" || n.type === "reduce") && !/^(kth|sum_)/.test(n.params.agg)) continue;
     if (WHEN[n.type]?.[p.name]?.(n.params) === false) continue;
@@ -1022,6 +1112,8 @@ function renderNode(n) {
 const R = reports({ el, svg, fmt, pct, prob: p => prob(p), table, ticks, path: p => path(p), tipAt, swatch, hideTip: () => { $("#tip").hidden = true; } });
 /** Étiquette d'un résultat : calculé par des formules, ou estimé par des tirages au hasard. */
 const way = r => el("span", { className: "way " + (r.exact ? "by-formula" : "by-draws"), title: r.exact ? "Calculé à partir des formules, sans tirage au hasard" : "Estimé par des tirages au hasard : le résultat est approché" }, r.exact ? "Analytique" : "Monte Carlo");
+const S = studies({ el, svg, button: (...x) => button(...x), table, fmt, pct, numeric, R, post, payload, node, changed, math, download, solutionChart, inspect: () => inspect(), keyOf, graph: () => graph, blocks: () => blocks, results: () => results, snapshot: () => snapshot, whole: () => whole(root),
+  isChance: n => isChance({ from: n.id }), versusLabel: v => VERSUS[v.kind].label(v), unused: (n, p) => WHEN[n.type]?.[p.name]?.(n.params) === false || Object.entries(blocks[n.type].fallback).some(([port, name]) => name === p.name && graph.edges.some(e => e.to === n.id && e.port === +port)) });
 const offTarget = d => Math.abs(d.pfa - d.target) > .05 * d.target;
 function showResult(n) {
   const box = layer.querySelector(`[data-id="${n.id}"] .result`), r = results[keyOf(n.id)];
@@ -1036,6 +1128,7 @@ function showResult(n) {
   if (n.type === "profile") return showProfile(n, box);
   if (n.type === "scope") return showScope(n, box);
   if (n.type === "curve") return showCurve(n, box);
+  if (n.type === "map") return box.replaceChildren(...mapParts(n));
   if (!r) return box.replaceChildren();
   if (r.error) return box.replaceChildren(el("div", { className: "error" }, r.error));
   if (r.versus) return box.replaceChildren(versusChart(n, r.versus, true) ?? "", el("div", { className: "mean" }, el("span", {}, VERSUS[r.versus.kind].label(r.versus) + " ", el("b", {}, versusValue(r))), way(r)));
@@ -1682,8 +1775,6 @@ function solutionChart(q, label) {
   s.addEventListener("pointerleave", () => { $("#tip").hidden = true; cross.setAttribute("visibility", "hidden"); });
   return s;
 }
-let quest = {};
-// « Quelle valeur de snr donne Pd = 0,9 ? »
 // Le calcul développé par SymPy, étape par étape.
 function developing(n, r) {
   const at = JSON.stringify([keyOf(n.id), graph.nodes.map(m => [m.id, m.type, m.params]), graph.edges, graph.variables, root.custom]);      // déplacer un bloc n'efface rien
@@ -1710,40 +1801,6 @@ function developing(n, r) {
   };
   out.push(go);
   if (q.error) out.push(el("p", {}, q.error));
-  return out;
-}
-function solving(n, r) {
-  const names = graph.variables.map(v => v.name), label = r.metric !== undefined ? "résultat" : r.detection ? "Pd" : r.versus ? VERSUS[r.versus.kind].label(r.versus) : "𝔼", q = quest;
-  if (!names.length) return [el("h2", {}, "Trouver une variable"), el("p", {}, `Ajoute une variable, par exemple un SNR, et je cherche la valeur qui donne ${r.detection ? "la Pd voulue" : r.versus ? "le résultat voulu" : "l'𝔼 voulue"}.`)];
-  if (q.node !== n.id) Object.assign(q, { node: n.id, target: r.detection || n.type === "compare" ? "0,9" : "", result: null, error: "" });
-  if (!names.includes(q.variable)) q.variable = names.find(v => /snr|rsb/i.test(v)) ?? names[0];
-  if (q.at !== snapshot) { q.result = null; q.error = ""; }
-  const pick = el("select", { "aria-label": "Variable à trouver" }, ...names.map(v => el("option", { value: v }, v))), target = el("input", { value: q.target, inputMode: "decimal", "aria-label": `${label} voulue` });
-  pick.value = q.variable; pick.dataset.key = "solve:variable"; target.dataset.key = "solve:target";
-  const go = el("button", { disabled: !!q.busy }, q.busy ? "Recherche…" : "Trouver");
-  pick.onchange = () => { q.variable = pick.value; q.result = null; q.error = ""; inspect(); };
-  target.oninput = () => { q.target = target.value; };
-  target.onkeydown = e => { if (e.key === "Enter") go.click(); };
-  go.onclick = async () => {
-    const goal = numeric(target.value), run = quest = { ...quest, target: target.value, goal, at: snapshot, result: null, error: "" };
-    if (typeof goal !== "number") { run.error = "Écris la valeur voulue, par exemple 0,9."; return inspect(); }
-    run.busy = true; inspect();
-    try { run.result = await post("/api/solve", { graph: payload(), node: keyOf(n.id), variable: run.variable, target: goal }); }
-    catch (e) { run.error = e.message; }
-    run.busy = false;
-    if (quest === run) inspect();
-  };
-  const out = [el("h2", {}, "Trouver une variable"), el("div", { className: "solve" }, pick, el("label", {}, `pour ${label} =`, target), go)];
-  if (q.error) out.push(el("div", { className: "error" }, q.error));
-  if (q.result) {
-    const s = q.result, use = el("button", {}, "Utiliser cette valeur");
-    use.onclick = () => { graph.variables.find(v => v.name === q.variable).value = +s.value.toPrecision(10); changed(); };
-    out.push(el("div", { className: "found" }, el("b", {}, `${q.variable} = ${fmt(s.value)}`), use));
-    if (s.formula.length) out.push(el("div", { className: "formulas" }, ...s.formula.map(f => math(f))));
-    if (s.points.length > 2) out.push(solutionChart(q, label));
-    const off = Math.abs(s.mean - q.goal) > 1e-3 * Math.max(Math.abs(q.goal), 1e-9);
-    out.push(el("p", {}, (s.whole ? `Plus proche entier qui atteint la cible : ${label} = ${fmt(s.mean)}. ` : off && s.exact ? `${label} saute par paliers : ${fmt(s.mean)} ici. ` : "") + (s.exact ? "Calcul exact, au plus près de la valeur actuelle." : "Valeur approchée : ce bloc est simulé.")));
-  }
   return out;
 }
 function table(head, rows) {
@@ -1907,7 +1964,7 @@ function detail() {
   drop.onclick = () => { remove(n.id); sheet(""); };
   const parts = [el("h1", {}, n.name, ...(r && !r.error && !b.panel ? [" ", way(r)] : [])), el("div", { className: "actions" }, twin, drop), el("p", {}, (b.law ? "Source : " + b.label.toLowerCase() : b.label) + ". " + b.help),
     el("table", { className: "io" }, io(flows.length > 1 ? "Entrées" : "Entrée", flows), b.outputs?.length > 1 ? io("Sorties", b.outputs) : io("Sortie", [b.output + (typeOf(r) ? " : " + typeName(r) : "")]))];
-  if (b.panel) return box.replaceChildren(parts[0], parts[1], el("p", {}, b.help), ...(n.type === "scope" ? inspectScope(n) : n.type === "curve" ? inspectCurve(n) : n.type === "profile" ? inspectProfile(n) : []));
+  if (b.panel) return box.replaceChildren(parts[0], parts[1], el("p", {}, b.help), ...(n.type === "scope" ? inspectScope(n) : n.type === "curve" ? inspectCurve(n) : n.type === "map" ? inspectMap(n) : n.type === "profile" ? inspectProfile(n) : []));
   if (b.custom) parts.splice(2, 0, el("div", { className: "actions" }, button("Voir et modifier l'intérieur", () => enter(n.type)), keeper(n.type)));
   if (b.law) parts.splice(3, 0, el("p", {}, el("b", {}, "Dans la vie courante. "), L.LAWS[n.type].life, " ", button("Fiche de la loi", () => teach(() => lawSheet(n.type)), { className: "term" })));
   if (b.outputs?.length > 1) parts.push(el("div", { className: "modes" }, ...b.outputs.map((label, k) => {
@@ -1930,7 +1987,7 @@ function detail() {
   if (r?.report && r.metric === undefined) parts.push(...R.full(r.report));
   if (r?.error) parts.push(el("div", { className: "error" }, r.error));
   else if (r?.metric !== undefined) {
-    parts.push(...R.full(r.report), ...solving(n, r), el("p", {}, r.exact ? "Calcul exact." : "Résultat estimé par des tirages au hasard."), el("p", {}, `La sortie du bloc est ce nombre : ${b.output}. Branche-le sur une « Courbe » pour le suivre selon une variable.`));
+    parts.push(...R.full(r.report), ...S.solving(n, r), el("p", {}, r.exact ? "Calcul exact." : "Résultat estimé par des tirages au hasard."), el("p", {}, `La sortie du bloc est ce nombre : ${b.output}. Branche-le sur une « Courbe » pour le suivre selon une variable.`));
   } else if (r?.vector) {
     const of = r.complex ? "Module de chaque élément" : "Chaque élément";
     parts.push(...formulas, el("h2", {}, of + " : 5 à 95 %, et médiane"), bandChart(r),
@@ -1940,10 +1997,10 @@ function detail() {
       el("details", { open: !!open }, el("summary", {}, "Table des éléments"), el("div", { className: "scroll" },
         table(["i", "𝔼", "Écart-type", "5 %", "50 %", "95 %"], r.std.map((s, i) => [i + 1, r.complex ? mean({ complex: true, mean: [r.mean.re[i], r.mean.im[i]] }) : fmt(r.mean.re[i]), fmt(s), ...["lo", "mid", "hi"].map(k => fmt(r.plot[k][i], 3))])))));
   } else if (r?.versus) {
-    parts.push(...inspectVersus(n, r), ...formulas, ...solving(n, r));
+    parts.push(...inspectVersus(n, r), ...formulas, ...S.solving(n, r));
   } else if (r?.detection) {
     const d = r.detection, stat = (l, v) => el("div", {}, el("span", {}, l), el("b", {}, v));
-    parts.push(el("div", { className: "stats" }, stat("Détection Pd", prob(d.pd)), stat("Fausse alarme", prob(d.pfa)), stat("Seuil", fmt(d.threshold))), ...solving(n, r));
+    parts.push(el("div", { className: "stats" }, stat("Détection Pd", prob(d.pd)), stat("Fausse alarme", prob(d.pfa)), stat("Seuil", fmt(d.threshold))), ...S.solving(n, r));
     if (offTarget(d)) parts.push(el("p", {}, `Fausse alarme demandée : ${prob(d.target)}. Le seuil ne peut pas l'atteindre exactement avec ces valeurs.`));
     parts.push(...formulas, el("h2", {}, "Courbe COR : détection selon la fausse alarme"), rocChart(d),
       el("p", {}, d.h0_exact && d.h1_exact ? "Calcul exact." : `Simulé : ${[!d.h0_exact && "seuil (H0)", !d.h1_exact && "détection (H1)"].filter(Boolean).join(" et ")}.`),
@@ -1969,11 +2026,12 @@ function detail() {
     parts.push(el("h2", {}, "Probabilité d'un seuil"), el("label", { className: "ask" }, "Seuil", ask));
     if (r.query && asked[n.id] !== "") parts.push(table(["", "Probabilité"], [["X ≥ " + fmt(r.query.x), pct(r.query.ge)], ["X ≤ " + fmt(r.query.x), pct(r.query.le)]]));
     parts.push(el("h2", {}, "Quantiles"), table(r.quantiles.map(([p]) => Math.round(p * 100) + " %"), [r.quantiles.map(([, v]) => fmt(v))]));
-    if (n.type !== "threshold" && !b.law) parts.splice(parts.indexOf(formulas[0]), 0, ...solving(n, r));
+    if (n.type !== "threshold" && !b.law) parts.splice(parts.indexOf(formulas[0]), 0, ...S.solving(n, r));
     parts.push(...sampling(n), el("details", { open: !!open }, el("summary", {}, "Table des valeurs"),
       el("div", { className: "scroll" }, table(["x", r.plot.kind === "bars" ? "P(X = x)" : "Densité", "P(X ≤ x)"],
         r.plot.x.map((x, i) => [fmt(x), r.plot.kind === "bars" ? pct(r.plot.y[i]) : fmt(r.plot.y[i], 3), pct(r.plot.cdf[i])])))));
   }
+  if (r && !r.error && !r.vector && !r.complex) parts.push(...S.panel(n, r));
   box.replaceChildren(...parts);
   if (focused) $("#ask")?.focus();
 }
@@ -2115,7 +2173,7 @@ function renderMine() {
   help.onchange = () => { def.help = help.value.trim(); changed(); };
   bar.replaceChildren(button("‹ Terminer", leave, { className: "main" }), name, help, keeper(inside.at(-1)));
 }
-function go() { results = {}; quest = {}; asked = {}; shown = {}; pick(null); render(); fit(); schedule(); $("#empty").hidden = graph.nodes.length > 0; }
+function go() { results = {}; S.forget(); asked = {}; shown = {}; pick(null); render(); fit(); schedule(); $("#empty").hidden = graph.nodes.length > 0; }
 function enter(id) {
   if (small.matches) sheet("");
   inside.push(id); graph = root.custom[id]; selected = null; go();
@@ -2296,8 +2354,9 @@ $("#undo").onclick = () => travel(past, future);
 $("#redo").onclick = () => travel(future, past);
 $("#fit").onclick = fit;
 $("#photo").onclick = snapshotAll;
+$("#studies").onclick = () => S.open();
 function openExample(e) {
-  inside = []; shown = {}; pick(null); root = graph = normalize(structuredClone(e.graph)); results = {}; quest = {}; selected = e.select; changed(); fit();
+  inside = []; shown = {}; pick(null); root = graph = normalize(structuredClone(e.graph)); results = {}; S.forget(); selected = e.select; changed(); fit();
   $("#look").replaceChildren(el("p", {}, el("b", {}, e.title + (/[?!]$/.test(e.title) ? " " : ". ")), e.look), button("×", () => { $("#look").hidden = true; }, { "aria-label": "Fermer l'explication", className: "remove" }));
   $("#look").hidden = false;
 }
@@ -2334,7 +2393,7 @@ for (const group of new Set(project.examples.map(e => e.group)))
   })));
 $("#file").textContent = project.file; document.title = project.file + " · distgraph";
 $("#palette").append(el("h2", {}, "Apprendre"), button("Usages par métier", () => teach(trades)), button("Quelle loi choisir ?", () => teach(() => guide("start"))), button("Fiches des lois", () => teach(sheets)), button("Lexique", () => teach(lexicon)));
-$("#palette").append(el("h2", {}, "Affichage"), paletteItem("scope", "Scope", PANELS.scope.help), paletteItem("profile", PANELS.profile.label, PANELS.profile.help), paletteItem("curve", "Courbe", PANELS.curve.help));
+$("#palette").append(el("h2", {}, "Affichage"), paletteItem("scope", "Scope", PANELS.scope.help), paletteItem("profile", PANELS.profile.label, PANELS.profile.help), paletteItem("curve", "Courbe", PANELS.curve.help), paletteItem("map", "Carte en couleurs", PANELS.map.help));
 const LATER = new Set(["Évolution et files", "Risque et fiabilité", "Mesures et essais", "Radar et télécoms"]);        // groupes de métier, repliés
 for (const g of new Set(project.blocks.map(b => b.group))) {
   if (g === "Entrées et sorties") { $("#edges").append(el("h2", {}, g), ...project.blocks.filter(b => b.group === g).map(b => paletteItem(b.type, b.label, b.help))); continue; }
@@ -2357,7 +2416,7 @@ if (web) {
       const g = JSON.parse(await file.text());
       const next = normalize(C.clean(g, simple()));
       Object.assign(matrices, g.matrices);
-      inside = []; shown = {}; pick(null); root = graph = next; results = {}; computing = true; quest = {}; selected = null; changed(); fit();
+      inside = []; shown = {}; pick(null); root = graph = next; results = {}; computing = true; S.forget(); selected = null; changed(); fit();
     } catch { status("Ce fichier n'est pas un projet distgraph.", true); }
   };
   web.onProgress(text => status(text));

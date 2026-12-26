@@ -146,14 +146,20 @@ export function clean(g, known) {
       ids.add(n.id); n.name = String(n.name ?? n.type); n.params ??= {};
     }
     const edges = (d.edges ?? []).filter(e => ids.has(e.from) && ids.has(e.to));
-    return { nodes: d.nodes, edges, variables: (d.variables ?? []).map(v => ({ name: String(v.name), value: +v.value })) };
+    return { nodes: d.nodes, edges, variables: (d.variables ?? []).map(v => ({ name: String(v.name), value: +v.value, ...(+v.spread > 0 ? { spread: +v.spread } : {}) })) };
   };
   const custom = Object.fromEntries(Object.entries(g.custom ?? {}).map(([id, d]) => {
     if (!/^bloc:[a-z0-9]{1,20}$/.test(id)) throw new Error("bloc inconnu");
     const p = part(d), only = (list, type) => (list ?? []).filter(i => p.nodes.some(n => n.id === i && n.type === type));
     return [id, { label: String(d.label ?? "Bloc"), help: String(d.help ?? ""), ...p, inputs: only(d.inputs, "input"), outputs: only(d.outputs, "output") }];
   }));
-  return { ...part(g), custom };
+  // Ce qui étudie le projet : scénarios, recherche du meilleur réglage, graine et nombre de tirages.
+  const extra = {}, scenarios = (Array.isArray(g.scenarios) ? g.scenarios : []).slice(0, 8).map(s => ({ name: String(s?.name ?? "Scénario"), values: Object.fromEntries(Object.entries(s?.values ?? {}).filter(([, v]) => Number.isFinite(+v)).map(([k, v]) => [k, +v])) }));
+  if (scenarios.length) extra.scenarios = scenarios;
+  if (Array.isArray(g.search?.knobs) && typeof g.search.goal === "object" && g.search.goal) extra.search = { knobs: g.search.knobs.slice(0, 3).map(k => ({ name: String(k?.name), from: +k?.from, to: +k?.to })), goal: g.search.goal, limit: g.search.limit ?? null };
+  if (Number.isInteger(g.seed) && g.seed > 0) extra.seed = g.seed;
+  if (Number.isInteger(g.draws) && g.draws >= 10000 && g.draws <= 2000000) extra.draws = g.draws;
+  return { ...part(g), ...extra, custom };
 }
 
 // --- partage : tout le projet, compressé, dans l'adresse -----------------------------

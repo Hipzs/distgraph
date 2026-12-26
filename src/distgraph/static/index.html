@@ -12,6 +12,7 @@
   <span id="web" hidden><label class="file">Ouvrir<input type="file" id="open-file" accept=".json"></label><button id="save-file">Télécharger</button></span>
   <button id="talk" aria-expanded="false">Assistant</button>
   <button id="example" title="Des projets tout prêts pour découvrir">Exemples</button>
+  <button id="studies" title="Scénarios, meilleur réglage, preuve du calcul">Étudier</button>
   <button id="share-it" title="Un lien qui contient tout le projet">Partager</button>
   <button id="photo" title="Une image de tout le projet">Photo</button>
   <button id="undo" title="Ctrl+Z">Annuler</button>
@@ -71,6 +72,11 @@
   <p></p>
   <input readonly aria-label="Lien du projet">
   <form method="dialog"><button type="button" class="main">Copier</button><button>Fermer</button></form>
+</dialog>
+<dialog id="study" aria-label="Étudier le projet">
+  <h2>Étudier le projet</h2>
+  <div class="body"></div>
+  <form method="dialog"><button>Fermer</button></form>
 </dialog>
 <dialog id="examples">
   <h2>Exemples</h2>

@@ -10,11 +10,8 @@ Les notes sur 10 sont celles du propriétaire du projet ; sans note, l'ordre n'e
 
 | N° | Action | En une phrase | Note |
 |---|---|---|---|
-| 1 | Calcul à l'envers | Tu donnes le résultat voulu (une probabilité, un quantile, une moyenne) et l'outil trouve les réglages qui y mènent. | 9/10 |
 | 3 | Document explicatif | Un document LaTeX, écrit à partir du projet, explique chaque bloc, ses formules et ses calculs. | 8/10 |
 | 4 | Exporter les chiffres | Moyennes, quantiles et probabilités de tous les blocs partent dans un tableau CSV ou en Python. | 7/10 |
-
-Déjà là pour la 1 : « Trouver une variable », qui règle une seule variable pour une moyenne ou une Pd voulue.
 
 ## Découvrir : pour les débutants
 
@@ -32,29 +29,12 @@ Déjà là pour la 1 : « Trouver une variable », qui règle une seule variable
 
 | N° | Action | En une phrase | Pour qui |
 |---|---|---|---|
-| 12 | D'où vient l'incertitude | Un classement montre quelle entrée fait le plus varier le résultat, donc quoi améliorer d'abord. | tous |
-| 17 | Hasard ou ignorance | Séparer ce qui varie vraiment de ce qu'on connaît mal, et montrer les deux sur la courbe. | nucléaire, spatial, risque |
-| 19 | Comparer des scénarios | Garder plusieurs jeux de réglages d'un même projet et lire leurs résultats côte à côte. | tous |
-| 20 | Preuve du calcul | Noter la version, la graine et le nombre de tirages, et dire si la simulation a assez tourné. | métiers réglementés |
 | 21 | Unités | Écrire 5 mV ou 3 km, et refuser d'additionner des volts et des mètres. | ingénierie |
-
-## Professionnels : par métier
-
-| N° | Action | En une phrase | Pour qui |
-|---|---|---|---|
-| 23 | Budget d'incertitude de mesure | Un tableau dit ce que chaque source d'erreur apporte, avec l'intervalle à 95 % demandé par la norme GUM. | métrologie |
-
-## Outils
-
-| N° | Action | En une phrase |
-|---|---|---|
-| 35 | Carte en couleurs | Montrer un résultat selon deux variables à la fois, ou un résultat contre un autre. |
 
 ## Besoins repérés dans l'étude des métiers
 
 | N° | Action | En une phrase | Pour qui |
 |---|---|---|---|
-| 40 | Meilleur réglage sous contrainte | Chercher le réglage le moins cher qui garde le risque sous une limite. | conception |
 | 46 | Échanger avec Excel | Importer et exporter des lois pour les utiliser dans un tableur ou un autre logiciel. | tous |
 
 ## Déjà possible
@@ -64,4 +44,5 @@ saturation et quantification, formule libre, liens entre lois quelconques, avis 
 mise à jour bayésienne, précision d'une estimation, vérification de prévisions, essais surveillés ou accélérés, durées incomplètes, crue du siècle,
 tolérances et Cpk, systèmes de pièces, réparations, indice β, pertes cumulées et au-delà du pire cas, décisions avec des coûts, planning, files d'attente,
 évolution pas à pas, cibles de Swerling, CFAR, taux d'erreur, zone d'une position, et / ou / non, tirages stratifiés, courbe selon une variable, calcul exact quand il existe, blocs réutilisables, partage par lien,
-script Python, images, exemples, usages par métier, fiches des lois et lexique.
+calcul à l'envers (moyenne, quantile, probabilité), meilleur réglage sous contrainte, scénarios, carte en couleurs, origine de l'incertitude et budget GUM,
+hasard séparé de l'ignorance, preuve du calcul, script Python, images, exemples, usages par métier, fiches des lois et lexique.

@@ -56,7 +56,8 @@ SNR_EXAMPLE = {
 def evaluate(body, file):
     graph = Graph(body["graph"])
     # Un brouillon suffit pendant qu'on modifie ; le calcul complet suit.
-    out = graph.summaries(n_samples=DRAFT_SAMPLES if body.get("draft") else DEFAULT_SAMPLES)
+    seed, draws = _settings(graph)
+    out = graph.summaries(n_samples=min(DRAFT_SAMPLES, draws) if body.get("draft") else draws, seed=seed)
     q = body.get("query")
     if q and "quantiles" in out.get(q["node"], {}):
         law, x = graph.laws[q["node"]], float(q["x"])
@@ -89,12 +90,44 @@ def fit(body):
 
 def solve(body):
     from .solve import solve as run
-    return run(Graph(body["graph"]), body["node"], body["variable"], body["target"])
+    if isinstance(body["variable"], list):
+        from .solve import solve_all
+        return {"all": solve_all(Graph(body["graph"]), body["node"], body["variable"], body["target"], body.get("stat", "mean"), body.get("level"))}
+    return run(Graph(body["graph"]), body["node"], body["variable"], body["target"], stat=body.get("stat", "mean"), level=body.get("level"))
+
+
+def influence(body):
+    from .analysis import influence as run
+    return run(Graph(body["graph"]), body["node"])
+
+
+def ignorance(body):
+    from .analysis import ignorance as run
+    return run(Graph(body["graph"]), body["node"])
+
+
+def proof(body):
+    from .analysis import proof as run
+    graph = Graph(body["graph"])
+    return run(graph, *_settings(graph))
+
+
+def optimize(body):
+    from .optimize import optimize as run
+    return run(Graph(body["graph"]), body["knobs"], body["goal"], body.get("limit"))
+
+
+def _settings(graph):
+    """Graine et nombre de tirages choisis dans le projet."""
+    seed, draws = int(graph.data.get("seed") or 0), int(graph.data.get("draws") or DEFAULT_SAMPLES)
+    if not 0 <= seed < 2 ** 32 or not 10_000 <= draws <= 2_000_000:
+        raise ValueError("Graine : un entier positif. Tirages : de 10 000 à 2 000 000.")
+    return seed, draws
 
 
 def sweep(body):
     from .sweep import sweep as run
-    return {"rows": run(Graph(body["graph"]), body["nodes"], body["points"])}
+    return {"rows": run(Graph(body["graph"]), body["nodes"], body["points"], more=bool(body.get("more")))}
 
 
 def learn(body):
@@ -117,13 +150,18 @@ def project(file, graph=None):
     return {"file": file, "graph": graph or EXAMPLE, "blocks": catalog(), "examples": examples, "trades": TRADES, "projects": PROJECTS}
 
 
+# Une seule liste, pour le serveur local et pour le site web.
+ROUTES = {f"/api/{name}": f for name, f in {"matrix": read_matrix, "solve": solve, "sweep": sweep, "learn": learn, "derive": derive, "fit": fit,
+                                            "influence": influence, "ignorance": ignorance, "proof": proof, "optimize": optimize}.items()}
+
+
 def handle_json(path, text):
     """Point d'entrée de la version web : JSON (ou CSV) en texte, erreurs comprises."""
     body = json.loads(text)
     try:
         if path == "/api/sample":
             return json.dumps({"ok": sample(body)})
-        out = {"/api/matrix": read_matrix, "/api/solve": solve, "/api/sweep": sweep, "/api/learn": learn, "/api/derive": derive, "/api/fit": fit}.get(path, lambda b: evaluate(b, "projet.json"))(body)
+        out = ROUTES.get(path, lambda b: evaluate(b, "projet.json"))(body)
         return json.dumps({"ok": out}, allow_nan=False)
     except (ValueError, KeyError, TypeError) as e:
         return json.dumps({"error": str(e) or "Requête invalide."})

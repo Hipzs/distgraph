@@ -20,12 +20,14 @@ def _finite(x):
     return float(x) if x is not None and math.isfinite(x) else None
 
 
-def _read(rv, law):
+def _read(rv, law, more=False):
     if isinstance(law, ValueError):
         return {"error": str(law)}
     if rv.dim or rv.is_complex:
         return {"error": "Prends un élément du vecteur, ou résume-le." if rv.dim else "Prends d'abord le module, ou une des deux parties."}
     out = {"exact": law.exact, "mean": _finite(law.mean), "std": _finite(law.std), "median": _finite(law.quantile(np.array(0.5)))}
+    if more:                # scénarios : l'intervalle qui contient 9 cas sur 10
+        out["low"], out["high"] = (_finite(v) for v in law.quantile(np.array([.05, .95])))
     if rv.op in ("versus", "metric"):           # un nombre : ni écart-type ni médiane, mais une erreur propre au test simulé
         out["err"] = rv.detail[1].get("stderr") or 0.0
     elif not law.exact:
@@ -33,7 +35,7 @@ def _read(rv, law):
     return out
 
 
-def sweep(graph, nodes, points, budget=BUDGET):
+def sweep(graph, nodes, points, budget=BUDGET, more=False):
     """`points` : une liste de {variable: valeur}. Rend, pour les premiers d'entre eux, {bloc: résultat} ; les autres restent à demander."""
     end, out = time.monotonic() + budget, []
     names = {str(v["name"]) for v in graph.data.get("variables", [])}
@@ -52,7 +54,7 @@ def sweep(graph, nodes, points, budget=BUDGET):
             except ValueError as e:
                 row[i] = {"error": str(e)}
         for (i, rv), law in zip(built.items(), evaluate(built.values(), n_samples=DRAWS)):
-            row[i] = _read(rv, law)
+            row[i] = _read(rv, law, more)
         out.append(row)
         if time.monotonic() > end:
             break

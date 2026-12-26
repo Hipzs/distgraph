@@ -194,13 +194,14 @@ class Graph:
             except ValueError as e:
                 self._built[i] = e
 
-    def solve(self, block, variable, target):
-        """Valeur de `variable` pour laquelle l'espérance du bloc vaut `target` (nom ou identifiant du bloc)."""
+    def solve(self, block, variable, target, stat="mean", level=None):
+        """Valeur de `variable` pour laquelle l'espérance du bloc vaut `target` (nom ou identifiant du bloc).
+        stat : "mean", "std", "quantile" (level : probabilité), "below" ou "above" (level : seuil)."""
         from .solve import solve
         ids = [i for i, n in self.top.items() if n["name"] == block] or [i for i in self.top if i == block]
         if len(ids) != 1:
             raise KeyError(f"{'Aucun bloc' if not ids else 'Plusieurs blocs'} « {block} ».")
-        return solve(self, ids[0], variable, target)["value"]
+        return solve(self, ids[0], variable, target, stat=stat, level=level)["value"]
 
     def evaluate(self, **options):
         """{id: Law ou ValueError} pour tous les blocs."""

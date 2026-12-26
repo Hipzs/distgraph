@@ -68,10 +68,12 @@ export default function reports(ui) {
   }
 
   const stats = list => el("div", { className: "stats" + (list.length % 3 && list.length % 2 === 0 ? " two" : "") }, ...list.map(([name, v]) => el("div", {}, el("span", {}, name), el("b", {}, say(v)))));
+  /** [nom, part totale, part seule] : une barre claire, et dedans une barre pleine. */
+  const bars = rows => el("div", { className: "ranges" }, ...rows.flatMap(([name, all, alone]) => { const rail = el("i"), wide = el("s"), bar = el("u"); wide.style.width = 100 * all + "%"; bar.style.width = 100 * alone + "%"; rail.append(wide, bar); return [el("span", {}, name), rail, el("span", {}, pct(alone))]; }));
   /** Le rapport entier, pour le panneau de droite. */
   function full(parts) {
     return (parts ?? []).flatMap(p => p.title ? [el("h2", {}, p.title)] : p.text ? [el("p", {}, p.text)] : p.stats ? [stats(p.stats)]
-      : p.table ? [el("div", { className: "scroll words" }, table(p.table.head, p.table.rows.map(r => r.map(say))))] : p.chart ? lines(p.chart) ?? [] : []);
+      : p.table ? [el("div", { className: "scroll words" }, table(p.table.head, p.table.rows.map(r => r.map(say))))] : p.chart ? lines(p.chart) ?? [] : p.bars ? [bars(p.bars)] : []);
   }
   const mini = parts => { const c = parts?.find(p => p.chart); return c ? lines(c.chart, true) : null; };
   const headline = parts => { const s = parts?.find(p => p.stats)?.stats[0]; return s ? [s[0], say(s[1])] : null; };

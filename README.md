@@ -187,7 +187,7 @@ g = Graph.load("projet.json")
 g.solve("Détection", "snr", 0.9)        # valeur de snr pour laquelle Pd = 0,9
 ```
 
-Dans l'interface : « Trouver une variable », dans le détail d'un bloc. Toute variable convient (SNR, amplitude,
+Dans l'interface : « Trouver un réglage », dans le détail d'un bloc. Toute variable convient (SNR, amplitude,
 nombre d'éléments…), et la cible est l'espérance du bloc, donc Pd pour un test. La recherche part de la valeur
 actuelle et rend la solution la plus proche ; la formule s'affiche quand l'équation a une forme close.
 Pour un SNR en dB, crée `snr` et écris l'amplitude `sigma*10^(snr/20)`.
@@ -397,8 +397,42 @@ En Python, `with_function(x, f)` applique ta propre fonction à une variable, et
 Les simulations répartissent leurs tirages par tranches (échantillonnage stratifié) : pour une somme ou une formule régulière, l'erreur
 est souvent dix fois plus petite qu'avec le même nombre de tirages libres. L'erreur affichée est mesurée, pas supposée.
 
+## Étudier un projet
+
+Dans le détail d'un résultat :
+
+- **Trouver un réglage** : le calcul à l'envers. Choisis le chiffre voulu (moyenne, écart-type, quantile, probabilité d'être sous ou
+  au-dessus d'un seuil), sa valeur, et le réglage à changer : une variable, ou un nombre écrit dans un bloc. « Essayer chacun »
+  donne la réponse pour tous les réglages, un à la fois.
+- **D'où vient-elle ?** : la part de la variation due à chaque source, seule puis combinée aux autres (indices de Sobol), et le budget
+  d'incertitude du GUM : sensibilité, apport, intervalle à 95 %, comparé à la simulation.
+- **Hasard ou ignorance ?** : coche les sources que tu connais mal, ou donne un ± à une variable. La courbe montre le hasard, et la
+  bande autour ce qu'on ignore.
+
+Le bouton **Étudier** ouvre trois pages :
+
+- **Scénarios** : jusqu'à 8 jeux de valeurs, et leurs résultats côte à côte.
+- **Meilleur réglage** : de 1 à 3 réglages, un coût (formule ou résultat d'un bloc), et une limite à respecter. Tous les réglages sont
+  comparés avec les mêmes tirages, donc leurs différences ne sont pas brouillées par le hasard.
+- **Preuve du calcul** : versions, graine, nombre de tirages, empreinte du projet, et pour chaque bloc si la simulation a assez tourné.
+
+Le bloc **Carte en couleurs** colore un résultat selon deux variables, et trace la frontière d'une valeur voulue.
+
+```python
+from distgraph import Graph
+from distgraph.analysis import influence, ignorance, proof
+from distgraph.optimize import optimize
+
+g = Graph.load("projet.json")
+g.solve("Diamètre", "reglage", 20.06, stat="quantile", level=0.99)
+influence(g, "n3")                       # n3 : identifiant du bloc
+optimize(g, [{"name": "finesse", "from": 0.001, "to": 0.1}], {"text": "1/finesse", "sense": "min"},
+         {"node": "n4", "stat": "mean", "op": "<=", "value": 0.01})
+```
+
 ## Organisation
 
+- `analysis.py` (origine de l'incertitude, ignorance, preuve), `optimize.py`, `solve.py`, `sweep.py`, `knobs.py` ; `static/study.js` : la fenêtre « Étudier »
 - `metrics.py`, `reports.py`, `static/report.js` : blocs qui rendent un nombre, et rapports de tous les blocs de métier
 - `expression.py` (formule libre), `processes.py` (évolution, files, liens, Bayes), `radar.py`, `rare.py`, `planning.py`, `trials.py` (essais)
 
