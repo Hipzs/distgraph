@@ -33,6 +33,7 @@ Exception : le nom consacré d'une loi (Gamma, Weibull) reste tel quel, avec un 
 | Ce qui se ressemble est au même endroit | Un groupe « Vecteurs » à part | Le vecteur avec les autres lois, sa statistique avec les échantillons |
 | La personne choisit ce qu'elle voit | Une longue colonne fixe | Des groupes qui se replient |
 | ✔ Une formule garde les symboles de la personne | 𝔼 = 7 | 𝔼 = a² + b, puis ≈ 7 |
+| Distinguer une brique de base d'un bloc qui en réunit plusieurs | Tous les blocs se ressemblent | Un 🧩, qui montre comment le construire |
 | Dire d'où vient un chiffre | Un résultat sans origine | « Analytique » ou « Monte Carlo » |
 
 ## Avant d'ajouter un bloc

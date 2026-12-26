@@ -275,3 +275,5 @@ table.io th, table.io td { text-align: left; vertical-align: top; } table.io th 
 .scale { padding: 1px 6px; font-size: 11px; min-height: 0; } .scale[aria-pressed="true"], .scale[aria-pressed="true"]:hover:not(:disabled) { background: var(--ink); color: var(--surface); border-color: var(--ink); }
 @media (max-width: 760px) { #tabs { padding: 3px 8px; } #tabs button { min-height: 36px; } .tab .remove { min-width: 36px; } .scale { min-height: 32px; min-width: 40px; } }
 .ends { grid-column: 1 / -1; color: var(--ink-2); font-size: 11px; } .ends:empty { display: none; }
+.node .made { flex: none; border: 0; background: none; padding: 0 2px; font-size: 14px; line-height: 1; cursor: pointer; } .puzzle { font-size: 11px; }
+@media (pointer: coarse) { .node .made { min-width: 32px; min-height: 32px; } }

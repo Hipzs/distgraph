@@ -162,6 +162,12 @@ alors une expression, `sigma^2` ou `2*n+1`. La formule littérale existe pour le
 constant avec ou sans bruit, les modules et modules carrés, leurs sommes et le k-ième parmi n ; ailleurs,
 seule la formule chiffrée s'affiche. Elle est recoupée avec le calcul numérique avant d'être montrée.
 
+### Comment un bloc est fait
+
+Un 🧩 marque les blocs qui ne sont pas des briques de base. Le toucher ouvre un onglet avec le bloc, le même calcul refait avec des blocs
+plus simples, et un Scope qui superpose les deux. Quand aucun petit montage n'existe (file d'attente, copule…), une phrase dit ce que le
+bloc calcule. Les constructions sont dans `recipes.py` ; un test vérifie que chacune redonne la même loi.
+
 ### Espérance en fonction des variables
 
 Quand un réglage utilise une variable, l'espérance s'écrit avec elle : `𝔼 = a² + b`, puis sa valeur du moment. C'est possible
@@ -361,7 +367,7 @@ est souvent dix fois plus petite qu'avec le même nombre de tirages libres. L'er
 
 ### Un exemple pour chaque bloc
 
-Choisis un bloc : le « ? » de son en-tête ouvre, dans un nouvel onglet, un exemple qui l'utilise. Ton projet ne change pas. Un test vérifie que chaque bloc a son exemple.
+Choisis un bloc : le « ? » de son en-tête ouvre, dans un nouvel onglet, un exemple qui l'utilise. Ton projet ne change pas. « Voir le code Python » donne le même calcul en Python. Un test vérifie que chaque bloc a son exemple.
 
 ### Assistant : créer des blocs en parlant
 

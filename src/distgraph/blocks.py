@@ -540,10 +540,11 @@ LATE = {"accelerated", "cfar", "chain", "check", "echo", "expert", "interim", "l
 
 
 def catalog():
+    from .recipes import made
     law = {t: family for family, types in LAWS.items() for t in types}
     return [{
         "type": b.type, "label": b.label, "group": b.group, "help": b.help, "law": law.get(b.type),
-        "inputs": [{"name": n, "accepts": a} for n, a in b.inputs], "output": b.output, "fallback": b.fallback, "variadic": b.variadic, "optional": b.optional, "percent": b.percent, "old": b.old, "late": b.type in LATE,
+        "inputs": [{"name": n, "accepts": a} for n, a in b.inputs], "output": b.output, "fallback": b.fallback, "variadic": b.variadic, "optional": b.optional, "percent": b.percent, "old": b.old, "late": b.type in LATE, "made": made(b.type),
         "params": [{"name": p.name, "label": p.label, "default": p.default, "kind": p.kind,
                     "min": p.min, "max": p.max, "choices": p.choices} for p in b.params],
     } for b in sorted(BLOCKS.values(), key=lambda b: [*CHAPTERS, EDGE].index(b.group))]

@@ -158,6 +158,12 @@ def derive(body):
     return run(Graph(body["graph"]).variable(body["node"]))
 
 
+def recipe(body):
+    """Le même bloc, refait avec des blocs de base."""
+    from .recipes import build
+    return build(body["graph"], body["node"])
+
+
 def project(file, graph=None):
     from .examples import EXAMPLES
     from .usages import PROJECTS, TRADES
@@ -167,7 +173,7 @@ def project(file, graph=None):
 
 # Une seule liste, pour le serveur local et pour le site web.
 ROUTES = {f"/api/{name}": f for name, f in {"matrix": read_matrix, "solve": solve, "sweep": sweep, "learn": learn, "derive": derive, "fit": fit,
-                                            "influence": influence, "ignorance": ignorance, "proof": proof, "optimize": optimize, "export": export, "table": table}.items()}
+                                            "influence": influence, "ignorance": ignorance, "proof": proof, "optimize": optimize, "export": export, "table": table, "recipe": recipe}.items()}
 
 
 def handle_json(path, text):

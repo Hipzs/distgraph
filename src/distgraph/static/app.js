@@ -1045,8 +1045,8 @@ $("#fold-all").onclick = () => {
   keepFolds();
 };
 // Entrée de la palette : un clic ajoute au centre, un glissement pose le bloc où on le lâche.
-function paletteItem(type, label, title) {
-  const b = el("button", { className: "item", title: title + " Clique, ou glisse vers le graphe." }, label);
+function paletteItem(type, label, title, made = false) {
+  const b = el("button", { className: "item", title: title + (made ? ` ${PUZZLE} : bloc fait de calculs plus simples.` : "") + " Clique, ou glisse vers le graphe." }, label, ...(made ? [el("span", { className: "puzzle", "aria-label": "bloc composé" }, " " + PUZZLE)] : []));
   let dragged = false;
   b.onclick = () => { if (!dragged) add(type); };
   b.onpointerdown = e => {
@@ -1188,7 +1188,7 @@ function renderNode(n) {
   close.onclick = () => remove(n.id);
   const how = helpFor(n.type).length ? [button("?", () => showExample(n.type), { className: "howto", title: "Voir un exemple qui utilise ce bloc", "aria-label": `Voir un exemple avec « ${b.label} »` })] : [];
   const box = el("div", { className: "node" + (n.id === selected ? " selected" : "") + (["scope", "curve", "profile", "map"].includes(n.type) ? " scope-node" : "") },
-    el("div", { className: "head" }, name, ...how, close), el("div", { className: "kind" }, ...(b.law ? [lawPicker(n)] : [el("b", {}, b.label), el("br")]), b.help));
+    el("div", { className: "head" }, name, ...how, ...(isMade(b) ? [button(PUZZLE, () => showMade(n), { className: "made", title: "Pas une brique de base : voir comment il est fait", "aria-label": `Voir comment « ${b.label} » est fait` })] : []), close), el("div", { className: "kind" }, ...(b.law ? [lawPicker(n)] : [el("b", {}, b.label), el("br")]), b.help));
   box.dataset.id = n.id;
   box.onmousedown = e => { if (e.button === 1) e.preventDefault(); };        // sinon le navigateur se met à défiler
   box.onauxclick = e => { if (e.button === 1) { e.preventDefault(); remove(n.id); } };
@@ -2161,6 +2161,7 @@ function detail() {
   const parts = [el("h1", {}, n.name, ...(r && !r.error && !b.panel ? [" ", way(r)] : [])), el("div", { className: "actions" }, take, twin, drop), el("p", {}, (b.law ? "Loi : " + b.label : b.label) + ". " + b.help),
     el("table", { className: "io" }, io(flows.length > 1 ? "Entrées" : "Entrée", flows), b.outputs?.length > 1 ? io("Sorties", b.outputs) : io("Sortie", [b.output + (typeOf(r) ? " : " + typeName(r) : "")]))];
   if (b.panel) return box.replaceChildren(parts[0], parts[1], el("p", {}, b.help), ...(n.type === "scope" ? inspectScope(n) : n.type === "curve" ? inspectCurve(n) : n.type === "map" ? inspectMap(n) : n.type === "profile" ? inspectProfile(n) : []));
+  if (b.made) parts.splice(2, 0, el("div", { className: "actions" }, button(`${PUZZLE} ${b.made === "blocks" ? "Le construire avec des blocs de base" : "Comment il calcule"}`, () => { if (small.matches) sheet(""); showMade(n); })));
   if (b.custom) parts.splice(2, 0, el("div", { className: "actions" }, button("Voir et modifier l'intérieur", () => enter(n.type)), keeper(n.type)));
   if (b.law) parts.splice(3, 0, el("p", {}, el("b", {}, "Dans la vie courante. "), L.LAWS[n.type].life, " ", button("Fiche de la loi", () => teach(() => lawSheet(n.type)), { className: "term" })));
   if (b.outputs?.length > 1) parts.push(el("div", { className: "modes" }, ...b.outputs.map((label, k) => {
@@ -2357,7 +2358,7 @@ function renderMine() {
   // Un bloc ne peut pas se contenir lui-même.
   const fits = id => !inside.some(p => p in C.closure([{ type: id }], { ...library[id]?.custom, ...root.custom }));
   $("#mine").replaceChildren(folding("Mes blocs", ...Object.entries(all).filter(([id]) => fits(id)).map(([id, b]) => {
-    const item = paletteItem(id, b.label, b.help);
+    const item = paletteItem(id, b.label, b.help, true);
     if (!library[id]) return item;
     return el("div", { className: "row" }, item, button("×", () => confirm(`Retirer « ${b.label} » de ta librairie ? Les projets qui l'utilisent le gardent.`) && shelve(() => { delete library[id]; }), { className: "remove", "aria-label": `Retirer ${b.label} de la librairie` }));
   }), button("Créer un bloc", () => { if (small.matches) sheet(""); graph.nodes.length ? pick(selected ? [selected] : []) : make([]); })));
@@ -2579,6 +2580,19 @@ $("#redo").onclick = () => travel(future, past);
 $("#fit").onclick = fit;
 $("#photo").onclick = snapshotAll;
 $("#studies").onclick = () => S.open();
+// 🧩 : un bloc de niveau plus élevé. Le toucher montre comment le refaire avec des blocs de base.
+/** Le code Python de l'onglet affiché. */
+async function showCode() { clearTimeout(evalTimer); await compute(); $("#code pre").textContent = python; $("#copy").textContent = "Copier"; $("#code").showModal(); }
+const PUZZLE = "🧩", isMade = b => !!b.made || C.isCustom(b.type);
+async function showMade(n) {
+  const b = blocks[n.type];
+  if (C.isCustom(n.type)) return enter(n.type);
+  if (b.made !== "blocks") return teach(() => [el("h2", {}, `${PUZZLE} ${b.label}`), el("p", {}, el("b", {}, "Comment il calcule. "), b.made), el("p", {}, "Il n'existe pas de petit montage de blocs de base qui donne le même résultat.")]);
+  try {
+    const r = await post("/api/recipe", { graph: payload(), node: n.id });
+    openExample({ title: r.title, graph: r.graph, select: r.end, look: r.say + (r.compare === "law" ? " Le Scope superpose les deux : les courbes se confondent." : "") });
+  } catch (e) { status(e.message, true); }
+}
 // Le « ? » d'un bloc : un exemple qui l'utilise, le plus parlant d'abord (le bloc y est mis en avant, le projet est petit).
 function helpFor(type) {
   const rank = e => (e.graph.nodes.find(n => n.id === e.select)?.type === type ? 0 : 100) + e.graph.nodes.length;
@@ -2601,8 +2615,9 @@ function openExample(e, more = []) {
   if (seen || blank()) { tabs[tabs.indexOf(tab)] = t; load(t); store(0); } else openTab(t);
   const back = tabs.length > 1 ? [button("Revenir à mon projet", backToMine, { className: "main" })] : [];
   $("#look").replaceChildren(el("p", {}, el("b", {}, e.title + (/[?!]$/.test(e.title) ? " " : ". ")), e.look),
-    ...(back.length || more.length ? [el("div", { className: "actions" }, ...back, ...more)] : []), button("×", () => { $("#look").hidden = true; }, { title: "Rester sur cet exemple", "aria-label": "Fermer l'explication", className: "remove" }));
+    el("div", { className: "actions" }, ...back, button("Voir le code Python", showCode), ...more), button("×", () => { $("#look").hidden = true; }, { title: "Rester sur cet exemple", "aria-label": "Fermer l'explication", className: "remove" }));
   $("#look").hidden = false;
+  fit();              // le bandeau prend de la place en haut
 }
 $("#by-trade").onclick = () => { $("#examples").close(); teach(trades); };
 $("#example").onclick = () => $("#examples").showModal();
@@ -2616,7 +2631,7 @@ const FORMATS = [
 $("#export-open").onclick = () => {
   const box = $("#export"), say = box.querySelector(".say");
   say.textContent = "";
-  const code = async () => { clearTimeout(evalTimer); await compute(); box.close(); $("#code pre").textContent = python; $("#copy").textContent = "Copier"; $("#code").showModal(); };
+  const code = () => { box.close(); showCode(); };
   const get = kind => async () => {
     say.className = "say"; say.textContent = kind === "tex" ? "Écriture du document… SymPy développe chaque calcul, une demi-minute au plus." : "Préparation du fichier…";
     try {
@@ -2661,7 +2676,7 @@ $("#file").textContent = project.file; document.title = project.file + " · dist
 $("#palette").append(folding("Apprendre", button("Usages par métier", () => teach(trades)), button("Quelle loi choisir ?", () => teach(() => guide("start"))), button("Fiches des lois", () => teach(sheets)), button("Lexique", () => teach(lexicon))));
 const panels = { "Représentation des lois": ["scope", "profile"], "Analyse de sensibilité": ["curve", "map"] };
 for (const g of new Set(project.blocks.filter(b => !b.old).map(b => b.group))) {
-  const items = project.blocks.filter(b => b.group === g && !b.old).map(b => paletteItem(b.type, b.label, b.help));
+  const items = project.blocks.filter(b => b.group === g && !b.old).map(b => paletteItem(b.type, b.label, b.help, !!b.made));
   if (g === "Entrées et sorties") { $("#edges").append(folding(g, ...items)); continue; }
   if (g === "Lois de probabilité") {
     $("#palette").append(folding(g, paletteItem("normal", "Variable aléatoire", "Une valeur au hasard, ou un vecteur ; sa loi se choisit dans le bloc.")));
