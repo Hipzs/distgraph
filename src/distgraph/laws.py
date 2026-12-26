@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import numpy as np
-from scipy.special import expit, gammainc
+from scipy.special import expit, gammainc, gammaincinv, ndtri
 from scipy.stats import ncx2
 
 QUANTILES = (0.05, 0.25, 0.5, 0.75, 0.95)
@@ -101,6 +101,28 @@ class Discrete(Law):
         return _histogram(self.values, self.probs, atom=max(0.01, 10 * usual))
 
 
+def _invert(F, p, lo, hi):
+    """Le plus petit x tel que F(x) ≥ p : une sécante entre deux dichotomies, quatre fois moins d'appels à F."""
+    a, b = np.full(p.shape, lo), np.full(p.shape, hi)
+    ya, yb = np.full(p.shape, -1.0), np.full(p.shape, 1.0)
+    for step in range(140):
+        width, mid = b - a, (a + b) / 2
+        if (width <= 2e-15 * np.maximum(np.abs(a), np.abs(b)) + 1e-300).all():
+            break
+        x = mid
+        if step > 5 and step % 3:
+            with np.errstate(all="ignore"):
+                s = b - yb * width / (yb - ya)
+                # Un peu au-delà de la racine estimée, vers le milieu : l'encadrement se referme des deux côtés.
+                push = np.maximum(1e-3 * width, 1e-15 * np.abs(s)) if step % 3 == 1 else np.maximum(1e-6 * width, 1e-15 * np.abs(s))
+                s = s + np.sign(mid - s) * push
+            x = np.where((s > a) & (s < b), s, mid)
+        y = F(x) - p
+        below = y < 0
+        a, ya, b, yb = np.where(below, x, a), np.where(below, y, ya), np.where(below, b, x), np.where(below, yb, y)
+    return (a + b) / 2
+
+
 class Continuous(Law):
     """Loi continue définie par sa fonction de répartition F (vectorisée).
 
@@ -128,6 +150,16 @@ class Continuous(Law):
                    mean=shape * scale, std=np.sqrt(shape) * scale, gamma=(shape, scale))
 
     @classmethod
+    def from_quantile(cls, Q, lo=None, hi=None, **more):
+        """Loi connue par ses quantiles ; la répartition est relue sur une table très serrée."""
+        t = np.linspace(-34, 34, 6001)
+        x = np.maximum.accumulate(np.asarray(Q(expit(t)), float))
+
+        def F(v):
+            return expit(np.interp(v, x, t, left=-np.inf, right=np.inf))
+        return cls(F, x[0] if lo is None else lo, x[-1] if hi is None else hi, **more)
+
+    @classmethod
     def from_scipy(cls, d, family=None):
         lo, hi = d.support()
         if family is None and d.dist.name == "uniform":
@@ -144,13 +176,12 @@ class Continuous(Law):
 
     def quantile(self, p):
         p = np.asarray(p, float)
+        if self.normal and self.normal[1] > 0:
+            return self.normal[0] + self.normal[1] * ndtri(p)
+        if self.gamma:
+            return self.gamma[1] * gammaincinv(self.gamma[0], p)
         lo, hi = self._bracket()
-        a, b = np.full(p.shape, lo), np.full(p.shape, hi)
-        for _ in range(100):
-            m = (a + b) / 2
-            below = self.cdf(m) < p
-            a, b = np.where(below, m, a), np.where(below, b, m)
-        return (a + b) / 2
+        return _invert(self.cdf, p, lo, hi)
 
     def _bracket(self):
         lo, hi = self.lo, self.hi
@@ -206,11 +237,22 @@ class Continuous(Law):
                 "cdf": ((F[1:] + F[:-1]) / 2).tolist(), "atoms": []}
 
 
+def _spread_error(x, parts):
+    """Erreur type de la moyenne. Avec des séries, elle se mesure : c'est leur dispersion."""
+    if not parts or len(x) < 50 * parts:
+        return float(x.std() / np.sqrt(len(x)))
+    size = len(x) // parts
+    return float(x[:size * parts].reshape(parts, size).mean(1).std(ddof=1) / np.sqrt(parts))
+
+
 class Samples(Law):
     exact = False
 
-    def __init__(self, samples):
-        self.samples = np.sort(np.asarray(samples, float))
+    def __init__(self, samples, parts=None):
+        """`parts` : les tirages sont faits de tant de séries indépendantes, bien réparties chacune (voir Sampler)."""
+        samples = np.asarray(samples, float)
+        self.error = _spread_error(samples, parts)
+        self.samples = np.sort(samples)
 
     @property
     def mean(self):
@@ -230,8 +272,7 @@ class Samples(Law):
         return np.quantile(self.samples, p, method="inverted_cdf")
 
     def summary(self):
-        return super().summary() | {"n": len(self.samples),
-                                    "stderr": _num(self.std / np.sqrt(len(self.samples)))}
+        return super().summary() | {"n": len(self.samples), "stderr": _num(self.error)}
 
     def plot(self):
         v, n = np.unique(np.round(self.samples, 10), return_counts=True)

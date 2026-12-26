@@ -7,9 +7,13 @@ la variable et à écrire le script exporté.
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass, field
 
+from . import planning, radar, reports, trials
+from .expression import parse_points, rewrite
 from .matrices import parse_number
+from .processes import _measures
 from .variables import Literal, parse
 
 
@@ -18,7 +22,7 @@ class Param:
     name: str
     label: str
     default: object
-    kind: str = "float"            # float, int, choice, text, matrix
+    kind: str = "float"            # float, int, choice, text, matrix ; lines : plusieurs lignes ; formula : lettres des ports et variables ; drawing : points d'une courbe
     min: float | None = None
     max: float | None = None
     choices: list = field(default_factory=list)
@@ -28,7 +32,7 @@ class Param:
             if raw not in [c[0] for c in self.choices]:
                 raise ValueError(f"{self.label} : choix inconnu.")
             return raw
-        if self.kind == "text":
+        if self.kind in ("text", "lines", "formula", "drawing"):
             return str(raw)
         if self.kind == "matrix":
             return raw          # lue par Graph, qui a accès aux matrices importées
@@ -77,6 +81,9 @@ class Block:
     variadic: bool = False          # un seul port, qui accepte plusieurs fils
     help: str = ""
     fallback: dict = field(default_factory=dict)    # port non branché -> paramètre qui le remplace
+    optional: bool = False          # des ports peuvent rester libres : `code` reçoit None
+    report: object = None           # explications sous le résultat : une fonction de reports.py, ou "own" si le calcul les donne déjà
+    percent: bool = False           # le nombre qui sort est une probabilité
 
 
 POS = 1e-9
@@ -86,7 +93,7 @@ AGG = [("sum", "somme"), ("mean", "moyenne"), ("max", "maximum"), ("min", "minim
 FUN = [("abs", "module |x|"), ("abs2", "module carré |x|²"), ("real", "partie réelle"),
        ("imag", "partie imaginaire"), ("phase", "phase (radians)"), ("square", "carré"), ("sqrt", "racine"), ("exp", "exponentielle"),
        ("log", "logarithme"), ("floor", "arrondi inférieur"), ("ceil", "arrondi supérieur"),
-       ("round", "arrondi")]
+       ("round", "arrondi"), ("sin", "sinus (radians)"), ("cos", "cosinus (radians)"), ("tanh", "tangente hyperbolique")]
 CMP = [(">", ">"), (">=", "≥"), ("<", "<"), ("<=", "≤"), ("==", "=")]
 
 
@@ -141,6 +148,44 @@ def _reduce_code(i, p):
     return f"{i[0]}.reduce({p['agg']!r}{k})"
 
 
+def _table_of(text):
+    """Une ligne par état : « 0,9 ; 0,1 »."""
+    rows = [[c for c in re.split(r"[;\s]+" if ";" in row or "," not in row or "." not in row else r"[,\s]+", row.strip()) if c] for row in text.splitlines() if row.strip()]
+    try:
+        return [[float(c.replace(",", ".")) for c in row] for row in rows]
+    except ValueError:
+        raise ValueError("Tableau : une ligne par état, des nombres séparés par des points-virgules.") from None
+
+
+def _chain_code(i, p):
+    values = [v for v, _ in _measures(p["values"])] if p["values"].strip() else None
+    return f"state_chain({_table_of(p['table'])!r}, {values!r}, {p['start']}, {p['n']})"
+
+
+def _system_code(i, p):
+    if p["kind"] == "k":
+        if p["k"] > len(i):
+            raise ValueError(f"Il faut {int(p['k'])} pièces en marche, mais {len(i)} seulement sont branchées.")
+        return f"kth_largest({p['k']}, {', '.join(i)})"
+    return f"{'minimum' if p['kind'] == 'series' else 'maximum'}({', '.join(i)})"
+
+
+def _logic_code(i, p):
+    if p["op"] == "atleast":
+        if p["k"] > len(i):
+            raise ValueError(f"Au moins {int(p['k'])} vraies, mais {len(i)} condition{'s' * (len(i) > 1)} seulement.")
+        return f"at_least({p['k']}, {', '.join(i)})"
+    return f"{ {'and': 'all_of', 'or': 'any_of', 'not': 'none_of'}[p['op']] }({', '.join(i)})"
+
+
+def _data(p):
+    return repr([v for v, _ in _measures(p["data"])])
+
+
+def _formula_code(i, p):
+    return rewrite(p["formula"], dict(zip("ABCD", i)), p["_names"])
+
+
 def _call(name):
     return lambda i, p: f"{name}({', '.join(i)})"
 
@@ -163,6 +208,10 @@ SOURCES, VECTORS, COMBINE, TRANSFORM, LOGIC = ("Sources", "Vecteurs", "Combiner"
 DECISION = "Décision"
 VERSUS = "Comparer des lois"
 LINK = "Dépendance"
+TIME = "Évolution et files"
+RISK = "Risque et fiabilité"
+TRIAL = "Mesures et essais"
+RADAR = "Radar et télécoms"
 EDGE = "Entrées et sorties"         # seulement à l'intérieur d'un bloc composé (voir composite.py)
 REAL, ANY, VEC = "réel", "réel ou complexe", "vecteur"
 
@@ -236,6 +285,17 @@ BLOCKS = {b.type: b for b in [
           [Param("shape", "Forme ν", 1, min=0.05, max=50), Param("power", "Puissance E[X²]", 1, min=POS)], output="X",
           help="Amplitude du fouillis radar : un bruit dont la puissance fluctue. Petite forme : fouillis impulsif ; grande : Rayleigh."),
 
+    Block("extreme", "Valeurs extrêmes", SOURCES, lambda i, p: f"extreme_law({p['loc']!r}, {p['scale']!r}, {p['shape']!r})",
+          [Param("loc", "Position", 100), Param("scale", "Échelle", 20, min=POS), Param("shape", "Forme", 0.1, min=-1, max=2)], output="X",
+          help="Le maximum d'une année, d'un lot ou d'une série : crue, vent, charge. Forme 0 : loi de Gumbel ; positive : pas de limite."),
+    Block("expert", "Avis d'expert", SOURCES, lambda i, p: f"expert_law({p['low']!r}, {p['mode']!r}, {p['high']!r}, {p['kind']!r})",
+          [Param("low", "Pessimiste ou bas", 2), Param("mode", "Le plus probable", 3), Param("high", "Optimiste ou haut", 7),
+           Param("kind", "Ces valeurs sont", "pert", "choice", choices=[("pert", "les limites (PERT)"), ("triangle", "les limites (triangle)"), ("quantiles", "1 sur 10, 1 sur 2, 9 sur 10")])], output="X",
+          help="Une loi à partir de trois valeurs données par quelqu'un qui connaît le sujet."),
+    Block("drawn", "Loi dessinée", SOURCES, lambda i, p: f"drawn_law({parse_points(p['shape'])!r})",
+          [Param("shape", "Courbe x:hauteur", "0:0 ; 1:2 ; 2:3 ; 4:1 ; 6:1.5 ; 8:0", "drawing")], output="X",
+          help="Trace la courbe au doigt : là où elle est haute, les valeurs sortent souvent."),
+
     Block("vector", "Vecteur gaussien", VECTORS, _vector_code,
           [Param("kind", "Type", "complex", "choice", choices=[("real", "réel"), ("complex", "complexe")]),
            Param("corr", "Covariance", "iid", "choice",
@@ -270,6 +330,12 @@ BLOCKS = {b.type: b for b in [
     Block("div", "Quotient", COMBINE, _infix("/"), inputs=[("A", ANY), ("B", ANY)], output="A ÷ B",
           help="Divise A par B."),
 
+    Block("formula", "Formule libre", TRANSFORM, _formula_code, [Param("formula", "Formule", "A*B/(1+C)", "formula")],
+          inputs=[(c, REAL) for c in "ABCD"], optional=True, output="résultat",
+          help="Écris ton calcul avec les lettres des fils et tes variables : A*B/(R*T), sqrt(A^2+B^2), si(A > 3; B; 0)."),
+    Block("response", "Table de réponse", TRANSFORM, lambda i, p: f"interpolate({i[0]}, {parse_points(p['points'])!r})",
+          [Param("points", "Points x:y", "0:0 ; 1:2 ; 2:5 ; 3:6", "lines")], inputs=[("X", REAL)], output="y(X)",
+          help="Le résultat de ton propre calcul, donné point par point : colle deux colonnes, x et y. En ligne droite entre les points."),
     Block("repeat", "Répéter n fois", TRANSFORM, _repeat_code,
           [Param("n", "Tirages", 4, "int", 1, 100000), Param("agg", "Garder", "sum", "choice", choices=AGG),
            Param("k", "k", 3, "int", 1)], inputs=[("X", ANY)],
@@ -297,6 +363,10 @@ BLOCKS = {b.type: b for b in [
           [Param("op", "Test", ">", "choice", choices=CMP), Param("value", "B =", 0)],
           inputs=[("A", REAL), ("B", REAL)], output="0 ou 1", fallback={1: "value"},
           help="Vaut 1 si le test est vrai, sinon 0. Sa moyenne est la probabilité. B : un fil, ou une valeur."),
+    Block("logic", "Et, ou, non", LOGIC, _logic_code,
+          [Param("op", "Vrai si", "and", "choice", choices=[("and", "toutes sont vraies (et)"), ("or", "au moins une (ou)"), ("not", "aucune (non)"), ("atleast", "au moins k")]),
+           Param("k", "k", 2, "int", 1)], variadic=True, inputs=[("conditions", "0 ou 1")], output="0 ou 1",
+          help="Réunit plusieurs conditions en une seule. Avec un seul fil, « aucune » veut dire « non »."),
     Block("where", "Si / sinon", LOGIC, _call("where"),
           inputs=[("si", "0 ou 1"), ("alors", ANY), ("sinon", ANY)],
           help="Prend « alors » quand « si » n'est pas nul, sinon « sinon »."),
@@ -316,6 +386,97 @@ BLOCKS = {b.type: b for b in [
           inputs=[("H0 : bruit seul", REAL), ("H1 : avec signal", REAL)], output="0 ou 1",
           help="Règle le seuil sur H0 pour tenir la fausse alarme, puis donne la probabilité de détection."),
 
+    Block("best_order", "Combien prévoir", DECISION, lambda i, p: f"best_order({i[0]}, {p['under']!r}, {p['over']!r})",
+          [Param("under", "Coût d'un manque", 5, min=POS), Param("over", "Coût d'un reste", 1, min=POS)], inputs=[("demande", REAL)], output="quantité", report="own",
+          help="Le meilleur stock, ou la meilleure marge, quand manquer et gâcher ne coûtent pas pareil."),
+    Block("best_cut", "Seuil au moindre coût", DECISION, lambda i, p: f"best_cut({i[0]}, {i[1]}, {p['prior']!r}, {p['alarm']!r}, {p['miss']!r})",
+          [Param("prior", "Part de cas à trouver", 0.1, min=1e-9, max=1 - 1e-9), Param("alarm", "Coût d'une fausse alerte", 1, min=POS), Param("miss", "Coût d'un cas manqué", 10, min=POS)],
+          inputs=[("cas normaux", REAL), ("cas à trouver", REAL)], output="seuil", report="own",
+          help="À partir de quelle valeur agir, quand se tromper dans un sens coûte plus cher que dans l'autre."),
+
+    Block("path", "Évolution pas à pas", TIME, lambda i, p: f"random_path({i[0]}, {p['n']!r}, {(p['keep'] if p['kind'] == 'memory' else 1)!r}, {p['start']!r})",
+          [Param("kind", "Type", "walk", "choice", choices=[("walk", "marche au hasard"), ("memory", "bruit qui a de la mémoire")]),
+           Param("keep", "Part gardée à chaque pas", 0.8, min=-1, max=1), Param("start", "Départ", 0), Param("n", "Nombre de pas", 30, "int", 1, 256)],
+          inputs=[("un pas", REAL)], output="trajectoire", help="Chaque pas ajoute un nouveau tirage de X à la valeur d'avant. Sort toute la trajectoire, un élément par pas."),
+    Block("chain", "États qui s'enchaînent", TIME, _chain_code,
+          [Param("table", "Chances de passage, une ligne par état", "0.9 ; 0.1\n0.4 ; 0.6", "lines"), Param("values", "Valeur de chaque état (facultatif)", "", "text"),
+           Param("start", "État de départ", 1, "int", 1, 30), Param("n", "Nombre de pas", 20, "int", 1, 256)], output="états", report="own",
+          help="Chaîne de Markov : beau temps ou pluie, marche ou panne. La suite ne dépend que de l'état présent."),
+    Block("queue", "File d'attente", TIME, lambda i, p: f"queue_time({i[0]}, {i[1]}, {p['servers']!r}, {p['what']!r})",
+          [Param("servers", "Serveurs", 1, "int", 1, 50), Param("what", "Donner", "wait", "choice", choices=[("wait", "l'attente"), ("stay", "l'attente et le service")])],
+          inputs=[("entre deux arrivées", REAL), ("durée du service", REAL)], output="durée", report="own",
+          help="Combien de temps on attend quand les demandes arrivent au hasard sur un nombre limité de serveurs."),
+    Block("project", "Planning d'un projet", TIME, lambda i, p: f"schedule({p['tasks']!r}, {p['what']!r})",
+          [Param("tasks", "nom ; optimiste ; probable ; pessimiste ; coût par jour ; après", planning.SAMPLE, "lines"),
+           Param("what", "Donner", "time", "choice", choices=[("time", "la durée"), ("cost", "le coût")]), Param("share", "Tenir avec une chance de", 0.8, min=0.01, max=0.99)],
+          output="total", report=lambda laws, out, tasks, **p: planning.report(laws, out, tasks, **p),
+          help="Enchaîne des tâches incertaines : date et budget tenus 8 fois sur 10, et tâches qui retardent la fin."),
+
+    Block("tolerance", "Tolérances", RISK, lambda i, p: f"out_of_range({i[0]}, {p['low']!r}, {p['high']!r})",
+          [Param("low", "Limite basse", -3), Param("high", "Limite haute", 3)], inputs=[("X", REAL)], output="hors limites (0 ou 1)", report=reports.tolerance,
+          help="Vaut 1 si X sort des limites. Donne le taux de rebut, Cp et Cpk."),
+    Block("strength", "Résistance contre charge", RISK, lambda i, p: f"{i[1]} > {i[0]}", inputs=[("résistance", REAL), ("charge", REAL)], output="échec (0 ou 1)", report=reports.strength,
+          help="Vaut 1 si la charge dépasse la résistance. Donne le risque d'échec et l'indice de sûreté β."),
+    Block("system", "Système de pièces", RISK, _system_code,
+          [Param("kind", "Montage", "series", "choice", choices=[("series", "en série"), ("parallel", "en parallèle"), ("k", "k sur n")]), Param("k", "Pièces nécessaires k", 2, "int", 1),
+           Param("mission", "Durée à tenir", 1, min=0)], variadic=True, inputs=[("durées de vie", REAL)], output="durée de vie", report=reports.system,
+          help="Durée de vie d'un ensemble de pièces, d'après celle de chacune."),
+    Block("uptime", "Pannes et réparations", RISK, lambda i, p: f"uptime({i[0]}, {i[1]}, {p['units']!r}, {p['need']!r}, {p['period']!r})",
+          [Param("units", "Machines", 1, "int", 1, 100), Param("need", "Dont nécessaires", 1, "int", 1, 100), Param("period", "Période", 8760, min=POS)],
+          inputs=[("durée de marche", REAL), ("durée de réparation", REAL)], output="disponibilité", report="own", percent=True,
+          help="Part du temps où le système marche, quand on répare ce qui casse. 8 760 heures font un an."),
+    Block("losses", "Pertes cumulées", RISK, lambda i, p: f"compound_sum({i[0]}, {i[1]})", inputs=[("nombre", "entier"), ("montant", REAL)], output="total", report=reports.losses,
+          help="La somme d'un nombre aléatoire de montants aléatoires : sinistres d'une année, commandes d'un jour."),
+    Block("shortfall", "Au-delà du pire cas", RISK, lambda i, p: f"expected_shortfall({i[0]}, {p['p']!r}, {p['side']!r})",
+          [Param("p", "Part de pires cas", 0.05, min=1e-9, max=.5), Param("side", "Le pire est", "above", "choice", choices=[("above", "en haut (perte)"), ("below", "en bas (gain)")])],
+          inputs=[("X", REAL)], output="moyenne au-delà", report="own", help="La valeur moyenne dans les pires cas, pas seulement la limite."),
+    Block("rare", "Événement très rare", RISK, lambda i, p: f"rare_event({i[0]}, {i[1]})", [Param("limit", "B =", 5)], inputs=[("A", REAL), ("B", REAL)], fallback={1: "limit"}, output="P(A > B)", report="own", percent=True,
+          help="Chance que A dépasse B, même une sur un milliard : la simulation est guidée vers l'événement."),
+    Block("return_level", "Période de retour", RISK, lambda i, p: f"return_level({i[0]}, {p['years']!r}, {p['life']!r})",
+          [Param("years", "Une fois toutes les … périodes", 100, min=1.001), Param("life", "Durée de l'ouvrage", 50, min=POS)], inputs=[("maximum d'une période", REAL)], output="valeur", report="own",
+          help="La crue du siècle : la valeur dépassée une fois tous les cent ans. Pour partir de relevés, utilise « Mesures »."),
+    Block("zone", "Zone d'une position", RISK, lambda i, p: f"position_zone({i[0]}, {i[1]}, {p['level']!r})", [Param("level", "Part contenue", 0.95, min=0.01, max=0.9999)],
+          inputs=[("X", REAL), ("Y", REAL)], output="aire", report="own", help="L'ellipse qui contient la vraie position 95 fois sur 100."),
+
+    Block("learned", "Apprendre des mesures", TRIAL, lambda i, p: f"learned({i[0]}, {p['data']!r}, {p['about']!r}, {p['sigma']!r}, {p['give']!r})",
+          [Param("about", "Le paramètre est", "mean", "choice", choices=[("mean", "la moyenne des mesures"), ("share", "une proportion (mesures 0 ou 1)"), ("rate", "un nombre moyen par période"), ("life", "une durée moyenne")]),
+           Param("data", "Mesures", "1.2 ; 0.8 ; 1.5", "lines"), Param("sigma", "Écart-type d'une mesure", 1, min=POS),
+           Param("give", "Donner", "parameter", "choice", choices=[("parameter", "le paramètre corrigé"), ("next", "la prochaine mesure")])],
+          inputs=[("idée de départ", REAL)], output="après mesures", report="own",
+          help="Pars d'une idée de départ, ajoute des mesures : la loi se corrige toute seule (Bayes)."),
+    Block("precision", "Précision d'une estimation", TRIAL, lambda i, p: f"estimate_precision({i[0]}, {p['n']!r}, {p['what']!r}, {p['level']!r}, {p['goal']!r})",
+          [Param("what", "Estimer", "mean", "choice", choices=[("mean", "la moyenne"), ("std", "l'écart-type"), ("median", "la médiane")]), Param("n", "Mesures", 30, "int", 2, 10 ** 9),
+           Param("level", "Confiance", 0.95, min=0.01, max=0.99999), Param("goal", "Précision voulue ±", 0.1, min=1e-12)], inputs=[("une mesure", REAL)], output="précision ±", report="own",
+          help="À combien près on connaîtra un paramètre après n mesures, et combien il en faut."),
+    Block("check", "Vérifier ses prévisions", TRIAL, lambda i, p: f"forecast_check({i[0]}, {_data(p)})", [Param("data", "Ce qui s'est passé", "0.3 ; -1.1 ; 0.8 ; 1.9 ; -0.2", "lines")],
+          inputs=[("prévision", REAL)], output="dans l'intervalle à 80 %", report="own", percent=True, help="Compare la loi prévue aux résultats réels, et dit si elle était trop optimiste."),
+    Block("interim", "Arrêter un essai à temps", TRIAL, lambda i, p: f"interim_risk({p['looks']!r}, {p['alpha']!r}, {p['rule']!r}, {p['power']!r})",
+          [Param("looks", "Regards prévus", 5, "int", 1, 20), Param("rule", "Règle d'arrêt", "obf", "choice", choices=[("none", "p sous le risque, sans correction"), ("pocock", "même seuil à chaque regard (Pocock)"), ("obf", "strict au début (O'Brien-Fleming)")]),
+           Param("alpha", "Risque accepté", 0.05, min=1e-6, max=.5), Param("power", "Puissance voulue", 0.9, min=.05, max=.999)], output="fausse alerte", report="own", percent=True,
+          help="Regarder les résultats en cours de route sans fausser la conclusion : les seuils à chaque regard."),
+    Block("accelerated", "Essais accélérés", TRIAL, lambda i, p: f"accelerated_life({p['data']!r}, {p['use']!r}, {p['model']!r})",
+          [Param("model", "On force par", "heat", "choice", choices=[("heat", "la température (°C)"), ("power", "l'effort (tension, charge)")]), Param("data", "niveau : durées (+ si encore en marche)", trials.SAMPLE, "lines"),
+           Param("use", "Niveau normal", 55)], output="durée de vie", report=lambda laws, out, data, **p: trials.life_report(laws, out, data, **p),
+          help="Déduit la durée de vie normale d'essais faits plus chaud ou plus fort."),
+
+    Block("echo", "Écho radar", RADAR, lambda i, p: f"radar_echo({p['target']!r}, {p['snr']!r}, {p['pulses']!r})",
+          [Param("target", "Cible", "1", "choice", choices=list(radar.TARGETS.items())), Param("snr", "SNR par impulsion (dB)", 10, min=-60, max=80), Param("pulses", "Impulsions cumulées", 1, "int", 1, 256),
+           Param("pfa", "Fausse alarme (rapport)", 1e-4, min=1e-12, max=.5)], output="puissance", report=lambda laws, out, **p: radar.echo_report(**p),
+          help="Puissance reçue d'une cible qui scintille (Swerling), bruit de puissance 1, impulsions additionnées."),
+    Block("cfar", "Seuil qui suit le bruit", RADAR, lambda i, p: f"adaptive_threshold({p['way']!r}, {p['cells']!r}, {p['pfa']!r}, {p['target']!r}, {p['snr']!r}, {p['pulses']!r})",
+          [Param("way", "Bruit estimé par", "ca", "choice", choices=[("ca", "la moyenne des cases (CA)"), ("go", "la plus forte moitié (GO)"), ("so", "la plus faible moitié (SO)"), ("os", "la case aux ¾ du classement (OS)")]),
+           Param("cells", "Cases voisines", 16, "int", 2, 512), Param("pfa", "Fausse alarme Pfa", 1e-4, min=1e-12, max=.5), Param("target", "Cible", "1", "choice", choices=[c for c in radar.TARGETS.items() if c[0] != "none"]),
+           Param("snr", "SNR par impulsion (dB)", 15, min=-60, max=80), Param("pulses", "Impulsions cumulées", 1, "int", 1, 256)], output="Pd", report="own", percent=True,
+          help="CFAR : le seuil se règle sur les cases voisines. Donne la détection, et ce que cela fait perdre."),
+    Block("symbols", "Erreurs de transmission", RADAR, lambda i, p: f"symbol_errors({i[0]}, {p['scheme']!r}, {p['per']!r})",
+          [Param("scheme", "Modulation", "qpsk", "choice", choices=[(k, v[0]) for k, v in radar.SCHEMES.items()]), Param("snr", "SNR (dB)", 10, min=-60, max=80),
+           Param("per", "SNR donné par", "symbol", "choice", choices=[("symbol", "symbole (Es/N0)"), ("bit", "bit (Eb/N0)")])], inputs=[("SNR en dB", REAL)], fallback={0: "snr"}, output="symboles faux", report="own", percent=True,
+          help="Part de symboles mal reçus selon le bruit, pour chaque modulation. Branche une loi de SNR pour un canal qui fluctue."),
+
+    Block("linked", "Lier des entrées", LINK, lambda i, p: f"linked({', '.join(i)}, rho={p['rho']!r}, kind={p['kind']!r})",
+          [Param("rho", "Corrélation", 0.7, min=-0.9999, max=0.9999), Param("kind", "Lien", "normal", "choice", choices=[("normal", "classique"), ("t", "extrêmes ensemble, haut et bas"), ("low", "elles chutent ensemble"), ("high", "elles montent ensemble")])],
+          variadic=True, inputs=[("entrées", REAL)], output="vecteur lié", report="own",
+          help="Fait varier ensemble des lois quelconques. Sort un vecteur : un élément par fil, dans l'ordre."),
     Block("joint", "Deux variables ensemble", LINK, lambda i, p: f"dependence({i[0]}, {i[1]}, {p['measure']!r}, {p['part']!r}{_method(p)})",
           [Param("measure", "Mesure", "pearson", "choice", choices=[("pearson", "corrélation"), ("spearman", "corrélation des rangs"), ("explained", "part de Y expliquée par X")]),
            Param("part", "Regarder", "abs", "choice", choices=[("abs", "module"), ("real", "partie réelle"), ("imag", "partie imaginaire")]), METHOD],
@@ -353,7 +514,7 @@ BLOCKS = {b.type: b for b in [
 
 # L'interface réunit toutes les sources en un seul bloc : ces lois sont ses choix.
 LAWS = {
-    "Continues": ["normal", "uniform", "exponential", "gamma", "beta", "lognormal", "student", "weibull", "rayleigh", "rice", "nakagami", "k_law"],
+    "Continues": ["normal", "uniform", "exponential", "gamma", "beta", "lognormal", "student", "weibull", "rayleigh", "rice", "nakagami", "k_law", "extreme", "expert", "drawn"],
     "Complexes": ["complex_normal", "modulus"],
     "Discrètes": ["die", "bernoulli", "binomial", "poisson", "table", "constant"],
     "Vecteurs": ["vector"],
@@ -369,7 +530,7 @@ def _with_dim(block):
 
 
 for _b in BLOCKS.values():
-    if not _b.inputs and _b.type not in ("constant", "vector", "input"):
+    if _b.group == SOURCES and _b.type not in ("constant", "vector"):
         _with_dim(_b)
 
 
@@ -377,7 +538,7 @@ def catalog():
     law = {t: family for family, types in LAWS.items() for t in types}
     return [{
         "type": b.type, "label": b.label, "group": b.group, "help": b.help, "law": law.get(b.type),
-        "inputs": [{"name": n, "accepts": a} for n, a in b.inputs], "output": b.output, "fallback": b.fallback, "variadic": b.variadic,
+        "inputs": [{"name": n, "accepts": a} for n, a in b.inputs], "output": b.output, "fallback": b.fallback, "variadic": b.variadic, "optional": b.optional, "percent": b.percent, "late": b.group in (TIME, RISK, TRIAL, RADAR) or b.type in ("linked", "expert", "logic"),
         "params": [{"name": p.name, "label": p.label, "default": p.default, "kind": p.kind,
                     "min": p.min, "max": p.max, "choices": p.choices} for p in b.params],
     } for b in BLOCKS.values()]

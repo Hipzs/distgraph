@@ -15,9 +15,9 @@ from functools import reduce
 
 import numpy as np
 from scipy import stats
-from scipy.special import bdtr
+from scipy.special import bdtr, expit, logit, ndtri
 
-from . import adc, rules, joint, versus
+from . import adc, rules, joint, metrics, versus
 from .formulas import describe, expectation
 from .laws import (Circle, ComplexLaw, ComplexNormal, ComplexSamples, Continuous, Discrete, IidVector, Law, NoisyCircle, Samples, VectorNormal,
                    VectorSamples)
@@ -30,6 +30,18 @@ MAX_CASES = 20_000        # cas énumérés pour les tirages partagés
 MAX_CDF_COST = 300
 MAX_DRAWS = 200_000_000   # tirages élémentaires d'une simulation
 MAX_STORED = 25_000_000   # valeurs gardées en mémoire par une simulation
+
+
+OPAQUE = ("repeat", "given", "compound", "made")            # de nouveaux tirages : ce qu'il y a derrière ne se voit plus
+NUMBERS = ("threshold", "versus", "metric")          # un nombre fixe, même si sa valeur vient d'une loi
+PARTS = 20                  # séries indépendantes d'une simulation, pour mesurer son erreur
+
+
+def _number(x):
+    """Un résultat tel quel : une loi discrète arrondit ses valeurs, ce qui effacerait une chance sur un milliard."""
+    out = Discrete.point(0)
+    out.values = np.array([float(x)])
+    return out
 
 
 class NotExact(Exception):
@@ -254,8 +266,14 @@ def _dimension(op, inputs, params):
         return getattr(params["law"], "dim", None)
     if op in ("component", "reduce"):
         return None
+    if op == "made":
+        if any(i.dim or i.is_complex for i in inputs):
+            raise ValueError("Ce bloc demande des nombres réels : prends un élément du vecteur, ou le module.")
+        return params["spec"].dim
     if op == "threshold" and inputs[0].dim:
         raise ValueError("Le seuil porte sur un nombre : résume d'abord le vecteur, ou prends un élément.")
+    if op in ("metric", "compound") and any(i.dim for i in inputs):
+        raise ValueError("Ce bloc porte sur des nombres : résume d'abord le vecteur, ou prends un élément.")
     if op == "detect" and any(i.dim for i in inputs):
         raise ValueError("Le test compare deux nombres : résume d'abord chaque vecteur.")
     if op == "versus" and any(i.dim for i in inputs):
@@ -272,7 +290,7 @@ def _component(x, i, memo):
     if x.dim is None:
         return x
     if x not in memo:
-        if x.op in ("source", "repeat"):
+        if x.op in ("source", "repeat", "made"):
             memo[x] = RV("component", (x,), i=i)
         else:
             memo[x] = RV(x.op, [_component(n, i, memo) for n in x.inputs], **x.params)
@@ -291,8 +309,12 @@ def _complexity(op, inputs, params):
             raise ValueError("Cette fonction n'est pas disponible sur un complexe : "
                              "prends d'abord le module ou la partie réelle.")
         return params["f"] == "square"
-    if op == "apply" or op == "eq":
+    if op in ("apply", "eq", "made"):
         return False
+    if op == "map" and first:
+        raise ValueError("Cette fonction porte sur un nombre réel : prends d'abord le module, ou une des deux parties.")
+    if op == "metric" and any(i.is_complex for i in inputs):
+        raise ValueError("Ce bloc porte sur des nombres réels : prends d'abord le module, ou une des deux parties.")
     if op == "versus":
         if params["kind"] != "joint" and inputs[0].is_complex != inputs[1].is_complex:
             raise ValueError("Compare deux valeurs réelles, ou deux complexes : prends d'abord le module ou la partie réelle du complexe.")
@@ -507,6 +529,74 @@ def k_law(shape=1, power=1):
                     lambda rng, n: np.sqrt(rng.gamma(v, w / v, n) * rng.exponential(1, n)))
 
 
+def extreme_law(loc=0, scale=1, shape=0):
+    """Loi des valeurs extrêmes (GEV) : le maximum d'un grand nombre de tirages. Forme 0 : Gumbel ; positive : queue lourde."""
+    from scipy.special import gamma as G
+    _positive(Échelle=scale)
+    m, s, k = float(loc), float(scale), float(shape)
+    if not -1 <= k <= 2:
+        raise ValueError("Forme : un nombre entre -1 et 2.")
+    if abs(k) < 1e-9:
+        F, Q = (lambda x: np.exp(-np.exp(np.minimum(-(x - m) / s, 700)))), (lambda u: m - s * np.log(-np.log(u)))
+        mean, std, lo, hi = m + s * np.euler_gamma, s * np.pi / np.sqrt(6), -np.inf, np.inf
+    else:
+        def F(x):
+            t = np.maximum(1 + k * (np.asarray(x, float) - m) / s, 0)
+            with np.errstate(all="ignore"):
+                return np.exp(-t ** (-1 / k))
+        Q = lambda u: m + s * ((-np.log(u)) ** -k - 1) / k
+        mean = m + s * (G(1 - k) - 1) / k if k < 1 else np.inf
+        std = s / abs(k) * np.sqrt(max(G(1 - 2 * k) - G(1 - k) ** 2, 0)) if k < .5 else np.inf
+        lo, hi = (m - s / k, np.inf) if k > 0 else (-np.inf, m - s / k)
+    return _shaped(F, Q, lo, hi, mean, std, ("gev", (m, s, k)))
+
+
+def _shaped(F, Q, lo, hi, mean=None, std=None, family=None):
+    """Source continue tirée par ses quantiles Q."""
+    known = [None if v is None else float(v) if np.isfinite(v) else np.nan for v in (mean, std)]
+    law = Continuous(F, lo, hi, mean=known[0], std=known[1], family=family) if F else Continuous.from_quantile(Q, lo, hi, family=family)
+    return RV("source", law=law, draw=lambda rng, n: Q(np.clip(rng.random(n), 1e-300, 1 - 1e-16)))
+
+
+def expert_law(low, mode, high, kind="pert"):
+    """Loi tirée de trois avis : pessimiste, probable, optimiste.
+
+    "pert" et "triangle" : `low` et `high` sont les bornes, `mode` la valeur la plus probable ;
+    "quantiles" : une fois sur dix en dessous de `low`, une fois sur deux de `mode`, neuf fois sur dix de `high`.
+    """
+    a, m, b = float(low), float(mode), float(high)
+    if not (a <= m <= b and a < b):
+        raise ValueError("Range les trois valeurs dans l'ordre : la plus petite, la probable, la plus grande.")
+    if kind == "triangle":
+        c = (m - a) / (b - a)
+
+        def F(x):
+            u = np.clip((np.asarray(x, float) - a) / (b - a), 0, 1)
+            return np.where(u < c, u * u / c if c else 0, 1 - (1 - u) ** 2 / (1 - c) if c < 1 else u * u)
+        Q = lambda u: a + (b - a) * np.where(u < c, np.sqrt(u * c), 1 - np.sqrt((1 - u) * (1 - c)))
+        return _shaped(F, Q, a, b, (a + m + b) / 3, np.sqrt((a * a + m * m + b * b - a * m - a * b - m * b) / 18), ("triangle", (a, m, b)))
+    if kind == "pert":
+        p, q = 1 + 4 * (m - a) / (b - a), 1 + 4 * (b - m) / (b - a)
+        d = stats.beta(p, q, a, b - a)
+        return RV("source", law=Continuous.from_scipy(d, ("pert", (a, m, b))), draw=lambda rng, n: a + (b - a) * rng.beta(p, q, n))
+    if kind != "quantiles":
+        raise ValueError('Avis : choisis "pert", "triangle" ou "quantiles".')
+    if not a < m < b:
+        raise ValueError("Avec des quantiles, les trois valeurs doivent être différentes.")
+    # Loi « metalog » à trois termes : elle passe exactement par les trois quantiles.
+    r = (m - a) / (b - a)
+    if not .15 < r < .85:
+        raise ValueError("Ces trois valeurs sont trop déséquilibrées pour cette loi : essaie « PERT » avec des bornes.")
+    k = np.log(9)
+    s2, s3 = (b - a) / (2 * k), (1 - 2 * r) * (b - a) / (.8 * k)
+
+    def Q(u):
+        with np.errstate(all="ignore"):
+            logit = np.log(u) - np.log1p(-u)
+        return m + s2 * logit + s3 * (u - .5) * logit
+    return _shaped(None, Q, -np.inf, np.inf, family=("metalog", (a, m, b)))
+
+
 def exponential(mean=1):
     return gamma(1, mean)
 
@@ -544,6 +634,148 @@ def mixture(p, a, b):
     if not 0 <= p <= 1:
         raise ValueError("La probabilité doit être entre 0 et 1.")
     return where(discrete([1, 0], [p, 1 - p]), a, b)
+
+
+def _truth(x):
+    x = as_rv(x)
+    if x.dim:
+        raise ValueError("Une condition porte sur un nombre : prends un élément du vecteur, ou résume-le.")
+    return x if _is_event(x) else 1 - x.eq(0)
+
+
+def all_of(*conds):
+    """1 si toutes les conditions sont vraies, sinon 0."""
+    return minimum(*map(_truth, conds))
+
+
+def any_of(*conds):
+    """1 si au moins une condition est vraie, sinon 0."""
+    return maximum(*map(_truth, conds))
+
+
+def none_of(*conds):
+    """1 si aucune condition n'est vraie ; avec une seule condition, c'est « non »."""
+    return 1 - any_of(*conds)
+
+
+def at_least(k, *conds):
+    """1 si au moins k conditions sont vraies, sinon 0."""
+    return kth_largest(k, *map(_truth, conds))
+
+
+def out_of_range(x, low, high):
+    """1 si x sort de l'intervalle [low, high], sinon 0 : une pièce hors tolérance."""
+    if not low < high:
+        raise ValueError("La limite basse doit être inférieure à la limite haute.")
+    return any_of(x < low, x > high)
+
+
+def compound_sum(count, amount):
+    """Somme de `count` nouveaux tirages indépendants de `amount`, où count est lui-même aléatoire."""
+    count, amount = as_rv(count), as_rv(amount)
+    if count.is_complex:
+        raise ValueError(COUNTS)
+    return RV("compound", (count, amount))
+
+
+def _metric(kind, *xs, **options):
+    return RV("metric", xs, kind=kind, options=options)
+
+
+def expected_shortfall(x, p=0.05, side="above"):
+    """Moyenne de x dans ses p pires cas (« expected shortfall ») : les plus grands, ou les plus petits avec side="below"."""
+    if side not in ("above", "below"):
+        raise ValueError('Pires cas : choisis "above" ou "below".')
+    if not 1e-9 <= p <= .5:
+        raise ValueError("La part de pires cas doit être entre 1e-9 et 0,5.")
+    return _metric("shortfall", x, p=float(p), side=side)
+
+
+def best_order(demand, under=5, over=1):
+    """Quantité à prévoir pour une demande incertaine : `under`, coût d'une unité manquante ; `over`, d'une unité en trop."""
+    if not (under > 0 and over > 0):
+        raise ValueError("Les deux coûts doivent être positifs.")
+    return _metric("order", demand, under=float(under), over=float(over))
+
+
+def best_cut(h0, h1, prior=0.1, alarm=1, miss=10):
+    """Seuil au moindre coût moyen : `prior`, part des cas H1 ; `alarm`, coût d'une fausse alerte ; `miss`, d'un cas manqué."""
+    if not 0 < prior < 1:
+        raise ValueError("La part de cas H1 doit être entre 0 et 1.")
+    if not (alarm > 0 and miss > 0):
+        raise ValueError("Les deux coûts doivent être positifs.")
+    return _metric("cut", h0, h1, prior=float(prior), alarm=float(alarm), miss=float(miss))
+
+
+def return_level(x, years=100, life=50):
+    """Valeur dépassée en moyenne une fois toutes les `years` périodes ; x est le maximum d'une période."""
+    if not (years > 1 and life > 0):
+        raise ValueError("La période de retour doit être supérieure à 1, et la durée positive.")
+    return _metric("return", x, years=float(years), life=float(life))
+
+
+def uptime(up, down, units=1, need=1, period=8760):
+    """Part du temps où au moins `need` machines sur `units` marchent. up : durée de marche ; down : durée de réparation."""
+    if not 1 <= need <= units <= 100:
+        raise ValueError("Il faut au moins autant de machines que de machines nécessaires (au plus 100).")
+    if not period > 0:
+        raise ValueError("La période doit être positive.")
+    return _metric("availability", up, down, units=int(units), need=int(need), period=float(period))
+
+
+def estimate_precision(x, n=30, what="mean", level=0.95, goal=0.1):
+    """Demi-largeur de l'intervalle de confiance d'une estimation après n mesures de x : what "mean", "std" ou "median"."""
+    if what not in ("mean", "std", "median"):
+        raise ValueError('Estimer : choisis "mean", "std" ou "median".')
+    if not (n >= 2 and 0 < level < 1 and goal > 0):
+        raise ValueError("Il faut au moins 2 mesures, une confiance entre 0 et 1 et une précision positive.")
+    return _metric("precision", x, n=int(n), what=what, level=float(level), goal=float(goal))
+
+
+def forecast_check(x, data):
+    """Part des résultats observés `data` tombés dans l'intervalle à 80 % prévu par la loi de x."""
+    return _metric("check", x, data=tuple(map(float, data)))
+
+
+def interim_risk(looks=5, alpha=0.05, rule="obf", power=0.9):
+    """Risque réel de fausse alerte d'un essai regardé `looks` fois : rule "none", "pocock" ou "obf" (O'Brien-Fleming)."""
+    if rule not in ("none", "pocock", "obf"):
+        raise ValueError('Règle : choisis "none", "pocock" ou "obf".')
+    if not (1 <= looks <= 20 and 1e-6 <= alpha <= .5 and .05 <= power <= .999):
+        raise ValueError("De 1 à 20 regards, un risque entre 0,000001 et 0,5, une puissance entre 0,05 et 0,999.")
+    return _metric("interim", looks=int(looks), alpha=float(alpha), rule=rule, power=float(power))
+
+
+def drawn_law(points):
+    """Loi dont la densité suit une courbe dessinée : [(x, hauteur)], en segments de droite. La hauteur totale est sans importance."""
+    pts = sorted((float(x), max(float(h), 0.0)) for x, h in points)
+    x, h = (np.array(v) for v in zip(*pts)) if len(pts) >= 2 else (np.zeros(1), np.zeros(1))
+    if len(x) < 2 or (np.diff(x) <= 0).any() or not h.any():
+        raise ValueError("Dessine une courbe avec au moins deux points différents, et au moins un au-dessus de zéro.")
+    d = np.diff(x)
+    c = np.concatenate([[0], np.cumsum(d * (h[1:] + h[:-1]) / 2)])
+    h, c = h / c[-1], c / c[-1]
+    slope = np.diff(h) / d
+
+    def F(v):
+        v = np.clip(np.asarray(v, float), x[0], x[-1])
+        i = np.clip(np.searchsorted(x, v, side="right") - 1, 0, len(d) - 1)
+        t = v - x[i]
+        return np.clip(c[i] + t * (h[i] + slope[i] * t / 2), 0, 1)
+
+    def Q(u):
+        u = np.asarray(u, float)
+        i = np.clip(np.searchsorted(c, u, side="left") - 1, 0, len(d) - 1)
+        r = np.maximum(u - c[i], 0)
+        root = np.sqrt(np.maximum(h[i] ** 2 + 2 * slope[i] * r, 0))
+        with np.errstate(all="ignore"):
+            t = 2 * r / (h[i] + root)
+        return x[i] + np.clip(np.nan_to_num(t), 0, d[i])
+    m = [float((d * ((h[:-1] * (3 * a ** 2 + 2 * a * d + d * d / 2) + h[1:] * (3 * a ** 2 + 4 * a * d + 1.5 * d * d)) / 6)).sum()) if two else
+         float((d * (h[:-1] * (3 * a + d) + h[1:] * (3 * a + 2 * d)) / 6).sum()) for two, a in ((False, x[:-1]), (True, x[:-1]))]
+    keep = h > 0
+    first, last = np.flatnonzero(keep)[[0, -1]]
+    return _shaped(F, Q, x[max(first - 1, 0)], x[min(last + 1, len(x) - 1)], m[0], math.sqrt(max(m[1] - m[0] ** 2, 0)), ("drawn", tuple(pts[:1])))
 
 
 def detect(h0, h1, pfa):
@@ -687,6 +919,7 @@ FUNCTIONS = {
     "abs": np.abs, "square": np.square, "sqrt": np.sqrt, "exp": np.exp, "log": np.log,
     "abs2": lambda x: np.abs(x) ** 2, "real": np.real, "imag": np.imag, "phase": np.angle,
     "floor": np.floor, "ceil": np.ceil, "round": np.round,
+    "sin": np.sin, "cos": np.cos, "tan": np.tan, "tanh": np.tanh,
 }
 COMPLEX_FUNCTIONS = ("abs", "abs2", "real", "imag", "phase", "square", "db20")
 AGGREGATES = ("sum", "mean", "max", "min", "kth_largest", "kth_smallest", "sum_top", "sum_bottom")
@@ -716,9 +949,9 @@ def _reaches(node, stop):
         if n in seen or n in stop:
             continue
         seen.add(n)
-        if n.op in ("threshold", "versus"):         # un nombre, même si sa valeur vient d'une loi
+        if n.op in NUMBERS:
             continue
-        if n.op in ("source", "repeat", "given"):
+        if n.op == "source" or n.op in OPAQUE:
             if not (n.op == "source" and isinstance(n.params["law"], Discrete)
                     and n.params["law"].is_point):
                 out.add(n)
@@ -790,6 +1023,20 @@ class ExactSolver:
             return self._given(*node.inputs)
         if node.op == "threshold":
             return Discrete.point(self.law(node.inputs[0]).quantile(_level(**node.params)))
+        if node.op == "metric":
+            kind, options = node.params["kind"], node.params["options"]
+            if kind in metrics.TOGETHER:            # ce qui compte est la façon dont les entrées bougent ensemble
+                detail = metrics.TOGETHER[kind].exact(self, node.inputs, options)
+                if detail is None:
+                    raise NotExact
+            else:
+                detail = metrics.compute(kind, [self.law(i) for i in node.inputs], options)
+            node.detail = np.inf, detail
+            return _number(detail["value"])
+        if node.op == "made":
+            return node.params["spec"].law(lambda i: self.law(node.inputs[i]))
+        if node.op == "compound":
+            return _compound(*map(self.law, node.inputs))
         if node.op == "versus":
             kind, method, options = (node.params[k] for k in ("kind", "method", "options"))
             if kind == "joint":
@@ -813,6 +1060,8 @@ class ExactSolver:
             source = node.inputs[0]
             if source.op == "source":
                 return source.params["law"].component
+            if source.op == "made":
+                return source.params["spec"].component(node.params["i"], lambda i: self.law(source.inputs[i]))
             return _repeat(self.law(source.inputs[0][node.params["i"]]), **source.params)
         if node.op == "reduce":
             return self._reduce(node)
@@ -827,6 +1076,11 @@ class ExactSolver:
         if shared is None:
             return _combine(node, [self.law(i, env) for i in node.inputs])
         pivot = self.law(shared, env)
+        if isinstance(pivot, Continuous) and _is_event(node):
+            region = self._region(node, shared)
+            if region is not None:
+                p = float(sum(pivot.cdf(b) - pivot.cdf(a) for a, b in region))
+                return Discrete([1, 0], [p, 1 - p])
         if not isinstance(pivot, Discrete):
             raise NotExact
         self.cases += len(pivot.values)
@@ -843,7 +1097,7 @@ class ExactSolver:
         if not x.dim:
             return False
         sources, seen = _reaches(x, ())
-        if any(n.op in ("component", "reduce", "detect", "versus") for n in seen):
+        if any(n.op in ("component", "reduce", "detect", "versus", "metric") for n in seen):
             return False
         for s in sources:
             if not s.dim:
@@ -852,7 +1106,7 @@ class ExactSolver:
                 if not self.iid(s.inputs[0]):
                     return False
                 continue
-            law = s.params["law"]
+            law = s.params.get("law")
             if isinstance(law, VectorNormal):
                 var = law.cov[0, 0]
                 if (law.mean != law.mean[0]).any() or np.abs(law.cov - var * np.eye(law.dim)).max() > 1e-12 * abs(var):
@@ -991,6 +1245,12 @@ class ExactSolver:
                 if c is not None:
                     return self._pull(f, x, [(c, np.inf)] if i == 0 else [(-np.inf, c)])
             return None
+        if cond.op == "sub" and self._point(cond.inputs[0]) == 1 and _is_event(cond.inputs[1]):       # « non »
+            inner = self._region(cond.inputs[1], x)
+            if inner is None:
+                return None
+            ends = [-np.inf, *(v for part in inner for v in part), np.inf]
+            return [(a, b) for a, b in zip(ends[::2], ends[1::2]) if a < b]
         both = cond.op == "mul" or cond.op == "kth" and cond.params["k"] == len(cond.inputs)
         if not both and not (cond.op == "add" or cond.op == "kth" and cond.params["k"] == 1):
             return None
@@ -1036,7 +1296,7 @@ class ExactSolver:
 
     def _linear_form(self, node):
         op = node.op
-        if op in ("source", "repeat", "given", "threshold", "versus"):
+        if op == "source" or op in OPAQUE or op in NUMBERS:
             try:
                 law = self.law(node)
             except (NotExact, ValueError):
@@ -1326,10 +1586,55 @@ def _compare(op, a, b):
     elif isinstance(a, Discrete):
         p = float((b.cdf(a.values) * a.probs).sum())
     elif a.normal and b.normal:
-        p = 1 - float(_add(a, _affine(b, -1, 0)).cdf(0))
+        # Du côté de la queue : une chance sur 10^20 reste exacte.
+        p = float(_add(b, _affine(a, -1, 0)).cdf(0))
     else:
-        p = float(1 - _add(a, _affine(b, -1, 0)).cdf(0))
+        p = _beats(a, b)
     return Discrete([1, 0], [p, 1 - p])
+
+
+_GAUSS = np.polynomial.legendre.leggauss(16)
+
+
+def _beats(a, b):
+    """P(A > B), A et B continues et indépendantes : l'intégrale de P(A > x) selon la loi de B, serrée dans les deux queues."""
+    with np.errstate(divide="ignore"):
+        bends = logit(b.cdf(np.array([a.lo, a.hi], float)))         # là où A commence et finit, la courbe a un coude
+    ends = np.unique(np.concatenate([np.arange(-36, 37, 1.0), bends[np.abs(bends) < 36]]))
+    half = np.diff(ends)[:, None] / 2
+    t, w = (ends[:-1, None] + half * (1 + _GAUSS[0])).ravel(), (half * _GAUSS[1]).ravel()
+    u = expit(t)
+    w = w * u * expit(-t)
+    return float(np.clip((1 - a.cdf(b.quantile(u))) @ w / w.sum(), 0, 1))
+
+
+def _is_event(node):
+    """Ce nœud ne vaut-il que 0 ou 1, à coup sûr ?"""
+    if node.op in ("gt", "ge", "eq", "detect"):
+        return True
+    if node.op == "source":
+        law = node.params["law"]
+        return isinstance(law, Discrete) and bool(np.isin(law.values, (0, 1)).all())
+    if node.op in ("kth", "mul"):
+        return all(map(_is_event, node.inputs))
+    if node.op == "sub":
+        first = node.inputs[0]
+        return first.op == "source" and isinstance(first.params["law"], Discrete) and list(first.params["law"].values) == [1] and _is_event(node.inputs[1])
+    return False
+
+
+def _compound(count, amount):
+    """Somme d'un nombre aléatoire de tirages. Sans tirage, elle vaut 0 : la loi exacte n'existe ici que sans mélange de genres."""
+    if not isinstance(count, Discrete):
+        raise ValueError(COUNTS)
+    if (count.values < 0).any() or (count.values != np.round(count.values)).any():
+        raise ValueError(COUNTS)
+    if isinstance(amount, ComplexLaw) or len(count.values) > MAX_CDF_COST or not isinstance(amount, Discrete) and count.values[0] == 0 and not count.is_point:
+        raise NotExact
+    return _mix([_repeat(amount, int(n), "sum", 1) if n else Discrete.point(0) for n in count.values], count.probs)
+
+
+COUNTS = "Le nombre de fois doit être un entier : 0, 1, 2… Branche par exemple une loi de Poisson."
 
 
 def _order_cdf(Fs, k):
@@ -1512,6 +1817,8 @@ def _combine(node, laws):
         return out
     if op == "apply":
         return _apply(node.params["f"], laws[0])
+    if op == "map":
+        return _map(laws[0], **node.params)
     if op == "where":
         cond, a, b = laws
         if isinstance(cond, Continuous):
@@ -1520,6 +1827,17 @@ def _combine(node, laws):
         kept = [(l, w) for l, w in ((a, p), (b, 1 - p)) if w > 0]
         return _mix([l for l, _ in kept], [w for _, w in kept])
     raise NotExact
+
+
+def _map(l, f, inverse=None):
+    """`inverse` : (réciproque, f croissante ?) quand f est strictement monotone."""
+    if isinstance(l, Discrete):
+        return Discrete(_safe(f, l.values), l.probs)
+    if inverse is None or not isinstance(l, Continuous):
+        raise NotExact
+    back, up = inverse
+    ends = [float(f(np.array(v))) for v in (l.quantile(np.array(1e-15)), l.quantile(np.array(1 - 1e-15)))]
+    return Continuous((lambda y: l.F(back(y))) if up else (lambda y: 1 - l.F(back(y))), min(ends), max(ends), cost=l.cost)
 
 
 def _repeat(l, n, agg, k):
@@ -1602,6 +1920,14 @@ def _draw_cost(node, memo=None):
     memo[node] = True
     if node.op == "repeat":
         return node.params["n"] * _draw_cost(node.inputs[0])
+    if node.op == "compound":
+        try:
+            often = max(1.0, ExactSolver().law(node.inputs[0]).mean)
+        except (NotExact, ValueError):
+            often = 100
+        return _draw_cost(node.inputs[0]) + int(often) * _draw_cost(node.inputs[1])
+    if node.op == "made":
+        return node.params["spec"].cost * (1 + sum(_draw_cost(i) for i in node.inputs))
     if node.op == "given":
         inner = {}
         return 2 * sum(_draw_cost(i, inner) for i in node.inputs)
@@ -1627,8 +1953,10 @@ def _aggregate(x, agg, k):
 class Sampler:
     """Tire des échantillons conjoints : un nœud partagé n'est tiré qu'une fois."""
 
-    def __init__(self, n, seed=None):
-        self.n, self.cache = int(n), {}
+    def __init__(self, n, seed=None, parts=None):
+        """`parts` : tirer en tant de séries indépendantes, chacune répartie au mieux entre les valeurs possibles.
+        Les moyennes sont alors bien plus précises pour le même nombre de tirages."""
+        self.n, self.cache, self.parts = int(n), {}, parts
         self.rng = seed if isinstance(seed, np.random.Generator) else np.random.default_rng(seed)
 
     def sample(self, node):
@@ -1638,9 +1966,16 @@ class Sampler:
 
     def _draw(self, node):
         if node.op == "source":
-            return node.params["draw"](self.rng, self.n)
+            spread = _spread(node.params["law"], self.rng, self.n, self.parts) if self.parts else None
+            return node.params["draw"](self.rng, self.n) if spread is None else spread
         if node.op == "repeat":
             return self._repeat(node)
+        if node.op == "compound":
+            return self._compound(node)
+        if node.op == "made":
+            return self._made(node)
+        if node.op == "metric":
+            return np.full(self.n, self._metric(node))
         if node.op == "given":
             return self._given(node)
         if node.op == "threshold":
@@ -1663,6 +1998,8 @@ class Sampler:
             return _safe(FUNCTIONS[node.params["f"]], xs[0])
         if node.op == "convert":
             return adc.convert(xs[0], **node.params)
+        if node.op == "map":
+            return _safe(node.params["f"], xs[0])
         if node.op == "where":
             return np.where(xs[0] != 0, xs[1], xs[2])
         out = xs[0]
@@ -1679,6 +2016,49 @@ class Sampler:
                 raise ValueError(f"Probabilité trop faible pour une simulation : au moins {20 / self.n:.0e} "
                                  "ici, sauf si la loi de X est exacte.") from None
             return Samples(Sampler(self.n, self.rng).sample(x)).quantile(_level(p, side))
+
+    def _metric(self, node):
+        """Chaque loi est exacte si possible, sinon simulée."""
+        n = max(self.n, 20_000)
+        if node.detail is None or node.detail[0] < n:
+            if (together := metrics.TOGETHER.get(node.params["kind"])):
+                node.detail = n, together.draw(node.inputs, n, self.rng, node.params["options"])
+                return node.detail[1]["value"]
+            solver, sampler, laws = ExactSolver(), Sampler(n, self.rng), []
+            for x in node.inputs:
+                try:
+                    laws.append(solver.law(x))
+                except NotExact:
+                    laws.append(Samples(np.broadcast_to(sampler.sample(x), n)))
+            node.detail = n, metrics.compute(node.params["kind"], laws, node.params["options"])
+        return node.detail[1]["value"]
+
+    def _made(self, node):
+        solver = ExactSolver()
+
+        def law(i):
+            try:
+                return solver.law(node.inputs[i])
+            except NotExact:
+                return None
+        return node.params["spec"].draw(lambda i, m: np.broadcast_to(Sampler(m, self.rng).sample(node.inputs[i]), m), law, self.n, self.rng)
+
+    def _compound(self, node):
+        count, amount = node.inputs
+        times = self.sample(count)
+        if (times < 0).any() or (times != np.round(times)).any():
+            raise ValueError(COUNTS)
+        times = times.astype(np.int64)
+        total = int(times.sum())
+        if total * _draw_cost(amount) > MAX_DRAWS:
+            raise ValueError("Simulation trop lourde : réduis le nombre moyen de fois.")
+        out = np.zeros(self.n, complex if node.is_complex else float)
+        if total:
+            x = np.broadcast_to(Sampler(total, self.rng).sample(amount), total)
+            ends = np.cumsum(times)
+            sums = np.concatenate([[0], np.cumsum(x)])
+            out[:] = sums[ends] - sums[ends - times]
+        return out
 
     def _versus(self, node):
         """Chaque loi est exacte si possible, sinon simulée ; le résultat est gardé, il coûte cher."""
@@ -1732,9 +2112,34 @@ class Sampler:
         step = max(1, min(self.n, 2_000_000 // (n * (node.dim or 1))))
         for i in range(0, self.n, step):
             m = min(step, self.n - i)
-            x = Sampler(m * n, self.rng).sample(node.inputs[0]).reshape(m, n, *size)
+            x = Sampler(m * n, self.rng, self.parts if m >= 20_000 else None).sample(node.inputs[0]).reshape(m, n, *size)
             out[i:i + m] = _aggregate(x, agg, k)
         return out
+
+
+def _spread(law, rng, n, parts):
+    """n tirages en `parts` séries : dans chacune, une valeur par tranche de même probabilité, dans le désordre. None : loi sans raccourci."""
+    size = n // parts
+    if size < 50:
+        return None
+    if getattr(law, "normal", None):
+        inverse = lambda u: law.normal[0] + law.normal[1] * ndtri(u)
+    elif isinstance(law, Discrete):
+        if law.is_point:
+            return None
+        edges = np.cumsum(law.probs)[:-1]
+        inverse = lambda u: law.values[np.searchsorted(edges, u, side="right")]
+    elif getattr(law, "gamma", None) and law.gamma[0] == 1:
+        inverse = lambda u: -law.gamma[1] * np.log1p(-u)
+    elif getattr(law, "family", None) and law.family[0] in ("uniform", "weibull", "rayleigh"):
+        name, p = law.family
+        inverse = {"uniform": lambda u: p[0] + (p[1] - p[0]) * u, "weibull": lambda u: p[1] * (-np.log1p(-u)) ** (1 / p[0]),
+                   "rayleigh": lambda u: np.sqrt(-p[0] * np.log1p(-u))}[name]
+    else:
+        return None
+    rank = rng.permuted(np.broadcast_to(np.arange(size, dtype=float), (parts, size)), axis=1).ravel()
+    u = np.concatenate([(rank + rng.random(len(rank))) / size, rng.random(n - len(rank))])
+    return inverse(np.clip(u, 1e-300, 1 - 1e-16))
 
 
 def sample(n, *rvs, seed=None):
@@ -1756,7 +2161,7 @@ def _stored(nodes):
         n = todo.pop()
         if n not in seen:
             seen.add(n)
-            if n.op not in ("repeat", "given", "threshold", "versus"):
+            if n.op not in OPAQUE and n.op not in NUMBERS:
                 todo.extend(n.inputs)
     return sum((n.dim or 1) * (1 + n.is_complex) for n in seen)
 
@@ -1782,9 +2187,9 @@ def evaluate(nodes, n_samples=DEFAULT_SAMPLES, seed=0, solver=None):
             if n < 2_000:
                 raise ValueError("Simulation trop lourde : réduis le nombre de tirages.")
             if n not in samplers:
-                samplers[n] = Sampler(n, seed)
-            kind = VectorSamples if node.dim else ComplexSamples if node.is_complex else Samples
-            out[node] = kind(samplers[n].sample(node))
+                samplers[n] = Sampler(n, seed, PARTS)
+            x = samplers[n].sample(node)
+            out[node] = VectorSamples(x) if node.dim else ComplexSamples(x) if node.is_complex else Samples(np.broadcast_to(x, n), PARTS)
         except ValueError as e:
             out[node] = e
     return [out[node] for node in nodes]

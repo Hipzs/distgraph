@@ -142,6 +142,25 @@ def _named(law):
         square = rf"{t}^2" if s == 1 else rf"\left(\frac{{{t}}}{{{num(s)}}}\right)^2"
         return [rf"X \sim {'' if m == 0 else num(m) + '+'}{'' if s == 1 else num(s) + ' '}t_{{{num(n)}}}",
                 rf"f(x) \propto \left(1+\frac{{{square}}}{{{num(n)}}}\right)^{{-{num((n + 1) / 2)}}}"]
+    if name == "gev":
+        m, s, k = p
+        u = _over(_shift("x", m) if m else "x", s)
+        if abs(k) < 1e-9:
+            return [rf"X \sim \text{{Gumbel}}\left({num(m)},\, {num(s)}\right)", rf"F(x) = e^{{-e^{{-{u}}}}}"]
+        return [rf"X \sim \text{{GEV}}\left({num(m)},\, {num(s)},\, {num(k)}\right)", rf"F(x) = e^{{-\left(1+{num(k)} {u}\right)^{{{num(-1 / k)}}}}}"]
+    if name == "triangle":
+        a, m, b = p
+        return [rf"X \sim \text{{Triangle}}\left({num(a)},\, {num(m)},\, {num(b)}\right)", rf"E[X] = \frac{{a+m+b}}{{3}}"]
+    if name == "pert":
+        a, m, b = p
+        return [rf"X \sim \text{{PERT}}\left({num(a)},\, {num(m)},\, {num(b)}\right)", rf"\frac{{X-{num(a)}}}{{{num(b - a)}}} \sim \text{{Beta}}\left({num(1 + 4 * (m - a) / (b - a))},\, {num(1 + 4 * (b - m) / (b - a))}\right)"]
+    if name == "metalog":
+        a, m, b = p
+        return [rf"P(X \le {num(a)}) = 0{{,}}1,\; P(X \le {num(m)}) = 0{{,}}5,\; P(X \le {num(b)}) = 0{{,}}9", r"F^{-1}(u) = a_1 + a_2 \ln\frac{u}{1-u} + a_3 \left(u-\frac{1}{2}\right) \ln\frac{u}{1-u}"]
+    if name == "drawn":
+        return [r"f(x) \text{ : courbe dessinée, en segments de droite}"]
+    if name == "echo":
+        return [rf"Y = \sum_{{i=1}}^{{{p[1]}}} |s_i+w_i|^2,\; w_i \sim \mathcal{{CN}}(0,\, 1)", rf"E\left[|s_i|^2\right] = {num(p[2])},\; \text{{cible : {p[0]}}}"]
     if name == "k":
         v, w = p
         b = num(2 * (v / w) ** .5)
@@ -270,7 +289,16 @@ def describe(node, solver):
             return _aggregate(first[0], x.dim, agg, k)
         return [_kth_independent(x.dim, k if agg == "kth_largest" else x.dim - k + 1)] \
             + _where(first[0], "1") + _where(first[-1], "2")
+    if node.op == "made":
+        return node.params["spec"].lines(law)
+    if node.op == "compound":
+        count, amount = map(solver.law, node.inputs)
+        return [r"P(S \le s) = \sum_n P(N=n) \, P(X_1+\ldots+X_n \le s)"] + _where(count, "N") + _where(amount, "X")
+    if node.op == "map":
+        return [r"Y = g(X) \text{, lue sur la table de points}"] + _where(solver.law(node.inputs[0]))
     pivot = solver._shared(node, {})
+    if pivot is not None and isinstance(solver.law(pivot), Continuous):
+        return [r"P(C) = P(X \in I),\; I \text{ : les valeurs de } X \text{ qui rendent la condition vraie}"] + _where(solver.law(pivot))
     if pivot is not None:
         return [r"P(Y=y) = \sum_s P(S=s) \, P(Y=y \mid S=s)", r"S = \text{tirage partagé entre les entrées}"]
     laws = [solver.law(i) for i in node.inputs]

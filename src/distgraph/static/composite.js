@@ -83,7 +83,7 @@ export function group(graph, ids, blocks, results, label, help = "") {
   });
 
   // Les variables du projet qui servent dedans deviennent les réglages du bloc.
-  const wanted = new Set(nodes.flatMap(n => Object.entries(n.params).filter(([k]) => ["int", "float"].includes(blocks[n.type]?.params.find(p => p.name === k)?.kind)).flatMap(([, v]) => names(v))));
+  const wanted = new Set(nodes.flatMap(n => Object.entries(n.params).filter(([k]) => ["int", "float", "formula"].includes(blocks[n.type]?.params.find(p => p.name === k)?.kind)).flatMap(([, v]) => names(v))));
   const variables = structuredClone(graph.variables.filter(v => wanted.has(v.name)));
   const type = newId(), id = "n" + nextNode(graph.nodes), mid = k => Math.round(graph.nodes.filter(n => inside.has(n.id)).reduce((s, n) => s + n[k], 0) / inside.size);
   let name = label, i = 2;

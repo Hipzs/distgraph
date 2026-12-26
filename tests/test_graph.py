@@ -26,10 +26,10 @@ def test_example_and_python_export():
 
 def test_every_block_works_with_defaults():
     for b in BLOCKS.values():
-        ports = [p for p in range(len(b.inputs)) for _ in range(3 if b.variadic else 1)]
+        ports = [p for p in range(3 if b.type == "formula" else len(b.inputs)) for _ in range(3 if b.variadic else 1)]
         source = {"type": "vector", "params": {"kind": "real"}} if b.inputs and b.inputs[0][1] == "vecteur" else {"type": "die"}
         g = Graph({"nodes": [{"id": f"d{i}", "name": "d", **source} for i in range(len(ports))]
-                   + [{"id": "x", "type": b.type, "name": "résultat"}],
+                   + [{"id": "x", "type": b.type, "name": "résultat", "params": {"servers": 2} if b.type == "queue" else {}}],
                    "edges": [{"from": f"d{i}", "to": "x", "port": p} for i, p in enumerate(ports)]})
         law = g.evaluate()["x"]
         assert not isinstance(law, Exception), (b.type, law)
@@ -88,7 +88,7 @@ def test_zero_median_is_displayed_as_zero():
 def test_every_source_is_offered_as_a_law():
     from distgraph.blocks import BLOCKS, LAWS
     offered = [t for types in LAWS.values() for t in types]
-    assert sorted(offered) == sorted(t for t, b in BLOCKS.items() if not b.inputs and t != "input")     # « input » : port d'un bloc composé
+    assert sorted(offered) == sorted(t for t, b in BLOCKS.items() if (b.group == "Sources" or t == "vector") and t != "input")     # « input » : port d'un bloc composé
 
 
 def test_web_entry_point():

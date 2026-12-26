@@ -70,8 +70,8 @@ def test_every_french_word_is_understood():
         const bad = [];
         D.blocks.forEach((b, i) => {
           const word = lines["b" + i].match(/type\\\\":" \\("\\\\"(.+?)\\\\"/)[1], alts = (lines["b" + i + "p"] ?? "").matchAll(/"\\\\"([^"]+?)\\\\":" (\\([^)]*(?:\\)[^)|]*)*\\)|val|str)/g);
-          const params = [...alts]; if (params.length !== b.params.filter(p => p.kind !== "matrix").length) bad.push([b.type, params.length]);
-          b.params.filter(p => p.kind !== "matrix").forEach((p, j) => {
+          const params = [...alts]; if (params.length !== b.params.filter(p => !["matrix", "drawing", "lines"].includes(p.kind)).length) bad.push([b.type, params.length]);
+          b.params.filter(p => !["matrix", "drawing", "lines"].includes(p.kind)).forEach((p, j) => {
             const values = p.kind === "choice" ? [...params[j][2].matchAll(/"\\\\"(.+?)\\\\""/g)].map(m => m[1]) : [p.default];
             values.forEach((v, k) => {
               const n = A.apply([{ action: "ajouter", bloc: { type: word, params: { [params[j][1]]: v } } }], { nodes: [], edges: [], variables: [] }, B).graph.nodes[0];

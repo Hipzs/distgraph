@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 from scipy import stats
 
-from . import adc, engine, versus
+from . import adc, engine, expression, planning, processes, radar, rare, reports, trials, versus
 from .blocks import BLOCKS
 from .composite import Flat, is_custom, without_panels
 from .formulas import describe, describe_component, expectation, given_probability
@@ -21,9 +21,13 @@ from .laws import VectorLaw
 from .nature import Nature
 from .variables import check_name, variable
 
+MORE = {"accelerated_life": trials, "adaptive_threshold": radar, "function_of": expression, "interpolate": expression, "learned": processes, "linked": processes, "position_zone": rare, "power_of": expression,
+        "queue_time": processes, "radar_echo": radar, "random_path": processes, "rare_event": rare, "schedule": planning, "state_chain": processes, "symbol_errors": radar, "value_of": expression}
 API = {n: getattr(engine, n) for n in (
     "complex_normal", "complex_normal_vector", "constant", "constant_modulus", "dependence", "discrete", "exponential", "from_scipy", "gamma", "k_law", "kth_largest", "kth_smallest", "maximum", "minimum",
-    "detect", "given", "law_distance", "likely_first", "mixture", "nakagami", "normal", "normal_vector", "product", "quantile_match", "rayleigh", "rice", "roc_area", "student", "test_power", "threshold", "total", "uniform", "weibull", "where")}
+    "detect", "given", "law_distance", "likely_first", "mixture", "nakagami", "normal", "normal_vector", "product", "quantile_match", "rayleigh", "rice", "roc_area", "student", "test_power", "threshold", "total", "uniform", "weibull", "where",
+    "all_of", "any_of", "at_least", "best_cut", "best_order", "compound_sum", "drawn_law", "estimate_precision", "expected_shortfall", "expert_law", "extreme_law", "forecast_check", "interim_risk", "none_of",
+    "out_of_range", "return_level", "uptime")} | {n: getattr(m, n) for n, m in MORE.items()}
 MAX_DIM = 256          # au-delà, passer par Python
 INLINE_DIM = 8
 LATE = "Une entrée est en erreur."
@@ -127,6 +131,7 @@ class Graph:
         node, block = self.nodes[node_id], BLOCKS[self.nodes[node_id]["type"]]
         raw = node.get("params", {})
         params = {p.name: p.read(raw.get(p.name, p.default), self.variables) for p in block.params}
+        params["_names"] = set(self.variables)
         for p in block.params:
             if p.kind == "matrix" and params["corr"] == "matrix":
                 params[p.name] = self._matrix_code(node_id, params[p.name], file)
@@ -136,11 +141,14 @@ class Graph:
             if not srcs and port in block.fallback:
                 inputs.append(repr(params[block.fallback[port]]))
                 continue
+            if not srcs and block.optional:
+                inputs.append(None)
+                continue
             if not srcs:
                 raise ValueError("Branche au moins une entrée." if block.variadic
                                  else f"Branche l'entrée « {label} ».")
             inputs += srcs if block.variadic else srcs[:1]
-        return block.code([names.get(i, i) for i in inputs], params)
+        return block.code([i and names.get(i, i) for i in inputs], params)
 
     def variable(self, node_id):
         """La variable aléatoire d'un bloc ; ValueError si elle n'est pas calculable."""
@@ -200,7 +208,7 @@ class Graph:
         shown = set(self.nodes)
         if self.ports:          # le contenu d'un bloc composé n'est pas affiché : on ne calcule que ses sorties
             shown = {self.real(i) for i in [*self.top, *self.ports]}
-            shown |= {s for i in shown if self.nodes[i]["type"] in ("given", "detect", "compare", "convert") for ss in self.wires[i].values() for s in ss}
+            shown |= {s for i in shown if self.nodes[i]["type"] in ("given", "detect", "compare", "convert") or BLOCKS[self.nodes[i]["type"]].report for ss in self.wires[i].values() for s in ss}
         ok = {i: v for i, v in self._built.items() if i in shown and not isinstance(v, ValueError)}
         self.solver = engine.ExactSolver()
         laws = dict(zip(ok, engine.evaluate(ok.values(), solver=self.solver, **options)))
@@ -243,6 +251,10 @@ class Graph:
                     out[i]["detection"] = self._detection(i, law)
                 if self._built[i].op == "versus" and self.nodes[i]["type"] in (*versus.KINDS, "joint"):
                     out[i]["versus"] = self._built[i].detail[1]
+                if BLOCKS[self.nodes[i]["type"]].report:
+                    out[i]["report"] = self._report(i, law)
+                if self._built[i].op == "metric":
+                    out[i]["metric"] = float(self._built[i].detail[1]["value"])
                 if self.nodes[i]["type"] == "compare" and (cut := self._cut(i)) is not None:
                     out[i]["cut"] = cut
                 if not law.exact and self._built[i].dim:
@@ -252,6 +264,28 @@ class Graph:
         for p, i in self.ports.items():
             out[p] = {"error": str(self.laws[p])} if isinstance(self.laws[p], ValueError) else out[i]
         return {i: r for i, r in out.items() if i in self.top or i in self.ports} | {i: self._profile(*p, nature, options) for i, p in self.profiled.items()}
+
+    def _report(self, i, law):
+        """Explications d'un bloc : tableaux, courbes et phrases, prêts à afficher."""
+        rv, how = self._built[i], BLOCKS[self.nodes[i]["type"]].report
+        laws = [self.laws[s] for port in sorted(self.wires[i]) for s in self.wires[i][port]]
+        try:
+            if rv.op == "metric":
+                parts = rv.detail[1]["report"]
+            elif any(isinstance(l, ValueError) for l in laws):
+                parts = []
+            elif how == "own":
+                parts = rv.params["spec"].report(laws, law) if rv.op == "made" else []
+            else:
+                raw = self.nodes[i].get("params", {})
+                params = {p.name: p.read(raw.get(p.name, p.default), self.variables) for p in BLOCKS[self.nodes[i]["type"]].params}
+                if how is reports.system:
+                    raw = [self.nodes[s]["name"] for port in sorted(self.wires[i]) for s in self.wires[i][port]]
+                    params["names"] = raw if len(set(raw)) == len(raw) else ()
+                parts = how(laws, law, **{k: int(v) if isinstance(v, int) else float(v) if isinstance(v, float) else v for k, v in params.items()})
+        except (ValueError, ArithmeticError, IndexError) as e:
+            parts = [{"text": str(e)}]
+        return reports.tidy(parts)
 
     def _profile(self, source, params, nature, options):
         """Les courbes et nombres clés de la loi branchée sur un bloc « Scope d'une loi »."""

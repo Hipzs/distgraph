@@ -185,6 +185,8 @@ class LiteralSolver:
         if node.dim:
             return None
         op = node.op
+        if op in ("metric", "versus", "compound", "made", "map"):
+            return None
         if op == "source":
             return node.literal and (node.literal[0], *map(to_sympy, node.literal[1]))
         if op == "given":

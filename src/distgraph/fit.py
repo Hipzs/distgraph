@@ -12,11 +12,12 @@ import numpy as np
 from scipy import stats
 
 MAX_VALUES = 200_000
+SUMMARY = 1000              # au-delà de MAX_TABLE valeurs différentes, on garde autant de quantiles
 MAX_TABLE = 300             # valeurs différentes qu'une « Table de valeurs » peut garder
 
 
 def _number(cell, comma):
-    t = cell.strip().replace("\u202f", "").replace("\xa0", "").replace(" ", "")
+    t = cell.strip().removesuffix("+").replace("\u202f", "").replace("\xa0", "").replace(" ", "")
     try:
         x = float(t.replace(",", ".") if comma else t)
     except ValueError:
@@ -25,7 +26,11 @@ def _number(cell, comma):
 
 
 def read_columns(text):
-    """{nom: valeurs}, et le nombre de cases non numériques par colonne. Séparateur et virgule décimale sont devinés."""
+    return _parse(text)[:2]
+
+
+def _parse(text):
+    """{nom: valeurs}, et le nombre de cases non numériques par colonne, et les durées incomplètes (« 120+ » : marchait encore à 120). Séparateur et virgule décimale sont devinés."""
     text = text.lstrip("\ufeff")
     lines = [line for line in text.splitlines() if line.strip()]
     if not lines:
@@ -50,15 +55,16 @@ def read_columns(text):
         while name in names:
             name += " (bis)"
         names.append(name)
-    columns, lost = {}, {}
+    columns, lost, late = {}, {}, {}
     for j, name in enumerate(names):
         cells = [r[j] for r in rows[titled:] if j < len(r) and r[j].strip()]
         values = [x for c in cells if (x := _number(c, comma)) is not None]
         if len(values) >= 2 and len(values) >= len(cells) / 2:
             columns[name], lost[name] = values, len(cells) - len(values)
+            late[name] = [c.strip().endswith("+") for c in cells if _number(c, comma) is not None]
     if not columns:
         raise ValueError("Aucune colonne de nombres trouvée dans ce fichier.")
-    return columns, lost
+    return columns, lost, late
 
 
 def _short(x):
@@ -90,6 +96,10 @@ def _candidates(x, whole):
         if .2 <= df <= 200:
             yield "student", {"df": _short(df), "loc": _short(loc), "scale": _short(scale)}, stats.t(df, loc, scale)
     yield "uniform", {"a": _short(lo), "b": _short(hi)}, stats.uniform(lo, hi - lo)
+    if ((x - mean) ** 3).mean() / sd ** 3 > .2:            # un maximum d'année penche vers les grandes valeurs
+        for c, loc, scale in (stats.genextreme.fit(few), (0.0, *stats.gumbel_r.fit(few))):
+            if -1.5 < c < 1 and scale > 0:
+                yield "extreme", {"loc": _short(loc), "scale": _short(scale), "shape": _short(-c) + 0.0}, stats.genextreme(c, loc, scale)
     if lo > 0:
         yield "exponential", {"mean": _short(mean)}, stats.expon(0, mean)
         logs = np.log(x)
@@ -118,14 +128,34 @@ def _gap(x, law):
     return float(max(np.abs(law.cdf(v) - after).max(), np.abs(left - before).max()))
 
 
+def _durations(x, late):
+    """Durées dont certaines ne sont que des minimums : chaque loi compte la chance d'avoir tenu au moins jusque-là."""
+    from .trials import censored_fits, survivors
+    if (x <= 0).any():
+        raise ValueError("Une durée doit être positive.")
+    t, alive = survivors(x, late)
+    top = float(x.max())
+    edges = np.linspace(0, top, int(np.clip(1.5 * math.sqrt((~late).sum()) + 3, 6, 40)) + 1)
+    before = np.concatenate([[1.0], alive])
+    mass = -np.diff(before[np.searchsorted(t, edges, side="right")])
+    width, line, out = float(edges[1]), np.linspace(top / 400, top, 200), []
+    for kind, params, law, _ in censored_fits(x, late):
+        gap = np.maximum(np.abs(1 - alive - law.cdf(t)), np.abs(1 - before[:-1] - law.cdf(t))).max()
+        out.append({"type": kind, "params": {k: _short(v) for k, v in params.items()}, "gap": float(gap), "curve": {"x": line.tolist(), "y": law.pdf(line).tolist()}})
+    return {"n": len(x), "late": int(late.sum()), "mean": float(x.mean()), "std": float(x.std(ddof=1)), "fits": out, "chance": 1.36 / math.sqrt((~late).sum()),
+            "hist": {"x": ((edges[:-1] + edges[1:]) / 2).tolist(), "y": (mass / width).tolist(), "width": width}}
+
+
 def fit(text, column=None):
-    columns, lost = read_columns(str(text))
+    columns, lost, late = _parse(str(text))
     name = column if column in columns else next(iter(columns))
     x = np.array(columns[name], float)
     if len(x) > MAX_VALUES:
         raise ValueError(f"Au plus {MAX_VALUES} mesures par colonne (reçu : {len(x)}).")
     if len(x) < 5:
         raise ValueError(f"« {name} » n'a que {len(x)} mesures : il en faut au moins 5.")
+    if any(late[name]):
+        return {"columns": list(columns), "column": name, "lost": lost[name], **_durations(x, np.array(late[name]))}
     distinct, counts = np.unique(x, return_counts=True)
     whole = bool((x == np.round(x)).all()) and abs(x).max() < 1e9
     out = {"columns": list(columns), "column": name, "n": len(x), "lost": lost[name], "mean": float(x.mean()), "std": float(x.std(ddof=1)), "fits": []}
@@ -139,6 +169,9 @@ def fit(text, column=None):
     out["hist"] = {"x": xs.tolist(), "y": ys.tolist(), "width": width}
     if len(distinct) <= MAX_TABLE:
         out["table"] = ", ".join(f"{v:.10g}:{c}" for v, c in zip(distinct, counts))
+    else:
+        out["table"] = ", ".join(f"{v:.6g}" for v in np.quantile(x, (np.arange(SUMMARY) + .5) / SUMMARY))
+        out["summary"] = SUMMARY
     if len(distinct) == 1:
         out["fits"] = [{"type": "constant", "params": {"value": float(distinct[0])}, "gap": 0.0, "curve": None}]
         return out

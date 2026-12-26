@@ -26,10 +26,10 @@ def _read(rv, law):
     if rv.dim or rv.is_complex:
         return {"error": "Prends un élément du vecteur, ou résume-le." if rv.dim else "Prends d'abord le module, ou une des deux parties."}
     out = {"exact": law.exact, "mean": _finite(law.mean), "std": _finite(law.std), "median": _finite(law.quantile(np.array(0.5)))}
-    if rv.op == "versus":           # un nombre : ni écart-type ni médiane, mais une erreur propre au test simulé
+    if rv.op in ("versus", "metric"):           # un nombre : ni écart-type ni médiane, mais une erreur propre au test simulé
         out["err"] = rv.detail[1].get("stderr") or 0.0
     elif not law.exact:
-        out["err"] = _finite(law.std / math.sqrt(len(law.samples)))
+        out["err"] = _finite(law.error)
     return out
 
 

@@ -245,3 +245,11 @@ table.io th, table.io td { text-align: left; vertical-align: top; } table.io th 
 .sketch text { font-size: 9px; fill: var(--ink); } .sketch path { fill: none; stroke-width: 1.8; } .sketch .one { stroke: var(--c1); } .sketch .two { stroke: var(--c2); } .sketch .fill { fill: var(--c1); opacity: .22; } .sketch .floor { stroke: var(--axis); stroke-width: 1; }
 .sketch .mark { stroke: var(--ink); stroke-width: 1; } .sketch .dash { stroke: var(--ink-2); stroke-width: 1; stroke-dasharray: 3 3; } .sketch .stick, .sketch .dot { fill: var(--c1); }
 #learn ul { margin: 0; padding-left: 18px; } #learn li { margin: 4px 0; } #learn .ask-big { font-size: 17px; }
+.param textarea { width: 100%; font: 13px/1.4 ui-monospace, monospace; padding: 4px 6px; color: var(--ink); background: var(--surface); border: 1px solid var(--axis); border-radius: 5px; resize: vertical; white-space: pre; overflow-x: auto; }
+.pad { width: 100%; display: block; border: 1px solid var(--axis); border-radius: 6px; touch-action: none; cursor: crosshair; } .param .param.span { padding: 0; }
+.words th:first-child, .words td:first-child { text-align: left; } .chart-title { font-size: 13px; font-weight: 600; margin: 14px 0 4px; }
+#palette details > summary { margin-top: 10px; } #palette details > summary h2 { display: inline; } .stats b { overflow-wrap: anywhere; }
+@media (pointer: coarse) { .param textarea { font-size: 16px; } }
+.mean b { white-space: nowrap; }
+.far .node .pad, .far .node textarea { pointer-events: none; }
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) { #palette details { grid-column: 1 / -1; } #palette .fold { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; } #palette details > summary { min-height: 36px; padding-top: 8px; margin: 0; } }

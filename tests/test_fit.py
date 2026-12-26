@@ -70,3 +70,24 @@ def test_constant_and_bad_fit():
     two = np.concatenate([R.normal(-10, 1, 1000), R.normal(10, 1, 1000)])
     out = fit("\n".join(map(repr, two.tolist())))
     assert min(f["gap"] for f in out["fits"]) > out["chance"]
+
+
+def test_lives_still_running_count():
+    x = 100 * R.weibull(2, 400)
+    out = fit("\n".join(f"{v:.6g}" if v < 90 else "90+" for v in x))
+    best = next(f for f in out["fits"] if f["type"] == "weibull")
+    assert out["late"] > 100 and best["params"]["scale"] == pytest.approx(100, rel=.1) and best["params"]["shape"] == pytest.approx(2, rel=.2)
+    assert out["fits"][0]["gap"] < out["chance"] and sum(out["hist"]["y"]) * out["hist"]["width"] < .7
+
+
+def test_yearly_maxima():
+    x = R.gumbel(100, 20, 4000)
+    best = fit("\n".join(map(repr, x.tolist())))["fits"][0]
+    assert best["type"] == "extreme" and best["params"]["loc"] == pytest.approx(100, rel=.03) and abs(best["params"]["shape"]) < .05
+
+
+def test_big_files_are_summed_up():
+    x = R.normal(5, 2, 3000)
+    out = fit("\n".join(map(repr, x.tolist())))
+    g = Graph({"nodes": [{"id": "n1", "type": "table", "name": "x", "params": {"table": out["table"]}}]})
+    assert out["summary"] == 1000 and g["x"].mean() == pytest.approx(x.mean(), rel=.01)

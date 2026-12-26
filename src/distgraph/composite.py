@@ -143,6 +143,8 @@ class _Level:
                     self.flat.problems[key] = f"Rien n'est relié à la sortie « {n.get('name', '')} », à l'intérieur du bloc."
                 params = dict(n.get("params", {}))
                 for p in BLOCKS[n["type"]].params if n.get("type") in BLOCKS else []:
+                    if p.kind == "formula" and p.name in params:
+                        params[p.name] = NAME.sub(lambda m: f"({self.values[m[0]]})" if m[0] in self.values and not (m[0] in "ABCD" and self.into.get((i, "ABCD".index(m[0])))) and not isinstance(self.values[m[0]], ValueError) else m[0], str(params[p.name]))
                     if p.kind in ("int", "float") and p.name in params:
                         try:
                             params[p.name] = self.read(params[p.name])

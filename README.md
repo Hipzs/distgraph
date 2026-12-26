@@ -354,7 +354,7 @@ formules, la recherche de variable et le script Python marchent aussi à travers
 - **Photo** enregistre une image de tout le projet ; « Enregistrer l'image », sous chaque graphique du panneau, celle du graphique ;
 - **Apprendre**, dans la palette : « Quelle loi choisir ? » pose quelques questions et propose une loi, « Fiches des lois » montre
   un exemple courant et l'effet de chaque réglage, « Lexique » explique les mots. Les mots soulignés en pointillés du panneau l'ouvrent aussi ;
-- **Usages par métier**, dans la palette : pour dix-huit domaines, une question typique, des projets prêts à ouvrir et ce qui manque encore ;
+- **Usages par métier**, dans la palette : pour dix-neuf domaines, une question typique, des projets prêts à ouvrir et ce qui manque encore ;
 - **Exemples** : des projets tout prêts, du lancer de dés à la détection radar, avec ce qu'il faut y regarder ;
 - Ces deux blocs montrent sans calculer : ils n'apparaissent ni dans le script Python ni dans les tirages.
 - **Partager** : tout le projet est dans le lien, rien n'est envoyé à un serveur. Celui qui l'ouvre voit une copie, et
@@ -363,7 +363,44 @@ formules, la recherche de variable et le script Python marchent aussi à travers
   (critère d'Akaike). « Compatible » veut dire que l'écart maximal entre les cumuls reste sous 1,36/√n. C'est un repère
   indulgent, puisque la loi a été ajustée sur ces mêmes mesures : il écarte les mauvaises lois, il ne prouve pas la bonne.
 
+Dans un fichier de durées, « 120+ » veut dire « marchait encore à 120 » : la loi en tient compte (exponentielle, Weibull, log-normale, gamma).
+Au-delà de 300 valeurs différentes, « Garder les mesures » en retient 1 000 quantiles : c'est aussi la façon d'utiliser les résultats d'un autre logiciel.
+
+## Blocs de métier
+
+Chacun affiche, sous son résultat, un petit rapport : chiffres clés, courbe, tableau et une phrase pour les lire.
+
+| Section | Blocs |
+|---|---|
+| Transformer | **Formule libre** (`A*B/(R*T)`, avec les lettres des fils et tes variables), **Table de réponse** (ton calcul, donné point par point) |
+| Logique | **Et, ou, non** : toutes, au moins une, aucune, ou au moins k conditions vraies |
+| Décision | **Combien prévoir** et **Seuil au moindre coût**, quand se tromper coûte plus cher dans un sens |
+| Évolution et files | **Évolution pas à pas**, **États qui s'enchaînent** (chaîne de Markov), **File d'attente**, **Planning d'un projet** |
+| Risque et fiabilité | **Tolérances** (Cp, Cpk), **Résistance contre charge** (β), **Système de pièces**, **Pannes et réparations**, **Pertes cumulées**, **Au-delà du pire cas**, **Événement très rare**, **Période de retour**, **Zone d'une position** |
+| Mesures et essais | **Apprendre des mesures** (Bayes), **Précision d'une estimation**, **Vérifier ses prévisions**, **Arrêter un essai à temps**, **Essais accélérés** |
+| Radar et télécoms | **Écho radar** (Swerling 0 à 4, impulsions cumulées), **Seuil qui suit le bruit** (CFAR), **Erreurs de transmission** |
+| Dépendance | **Lier des entrées** : lois quelconques tirées ensemble (copules gaussienne, de Student, de Clayton et de Gumbel) |
+
+Trois lois de plus dans « Source » : **Valeurs extrêmes** (GEV), **Avis d'expert** (trois valeurs) et **Loi dessinée** au doigt.
+
+Hypothèses à connaître :
+
+- File d'attente : arrivées et services indépendants, premier arrivé premier servi, régime établi. Simulée.
+- Pannes et réparations : machines indépendantes, autant de réparateurs que de pannes.
+- Événement très rare : simulation par paliers puis tirages concentrés sur l'événement ; la précision affichée est mesurée.
+- CFAR : bruit gaussien identique dans toutes les cases, sans autre cible.
+- Essais accélérés : même loi de Weibull à tous les niveaux, loi d'Arrhenius ou puissance inverse.
+- Planning : durées PERT indépendantes ; « après » donne les noms des tâches à finir avant.
+
+En Python, `with_function(x, f)` applique ta propre fonction à une variable, et `interpolate(x, points)` une table de résultats.
+
+Les simulations répartissent leurs tirages par tranches (échantillonnage stratifié) : pour une somme ou une formule régulière, l'erreur
+est souvent dix fois plus petite qu'avec le même nombre de tirages libres. L'erreur affichée est mesurée, pas supposée.
+
 ## Organisation
+
+- `metrics.py`, `reports.py`, `static/report.js` : blocs qui rendent un nombre, et rapports de tous les blocs de métier
+- `expression.py` (formule libre), `processes.py` (évolution, files, liens, Bayes), `radar.py`, `rare.py`, `planning.py`, `trials.py` (essais)
 
 - `engine.py` : variables aléatoires, calcul exact, simulation
 - `laws.py` : représentation d'une loi, statistiques, données des graphiques

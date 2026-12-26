@@ -62,7 +62,7 @@ class Nature:
 
     def _combined(self, node):
         op = node.op
-        if op in ("threshold", "versus"):
+        if op in ("threshold", "versus", "metric"):
             return "point"
         if op in ("gt", "ge", "eq", "detect") or op == "apply" and node.params["f"] in STEPS:
             return "discrete"
@@ -72,6 +72,14 @@ class Nature:
             return "continuous" if isinstance(self._law(node), Continuous) else "mixed"
         if op == "source":
             return "continuous"
+        if op == "made":
+            return node.params["spec"].nature
+        if op == "component" and node.inputs[0].op == "made":
+            return node.inputs[0].params["spec"].nature
+        if op == "map":
+            return "discrete" if self._node(node.inputs[0]) in FIXED else "continuous"
+        if op == "compound":
+            return "discrete" if self._node(node.inputs[1]) in FIXED else "mixed" if self._may_vanish(node.inputs[0]) else "continuous"
         kinds = [self._node(i) for i in (node.inputs[1:] if op == "where" else node.inputs[:1] if op == "given" else node.inputs)]
         if all(k in FIXED for k in kinds):
             return "discrete"

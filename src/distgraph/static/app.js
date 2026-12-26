@@ -5,6 +5,7 @@ import * as llm from "./llm.js";
 import * as voice from "./voice.js";
 import * as photo from "./photo.js";
 import * as L from "./learn.js";
+import reports, { pad } from "./report.js";
 
 const $ = s => document.querySelector(s);
 const canvas = $("#canvas"), layer = $("#nodes"), wires = $("#wire-layer");
@@ -567,9 +568,9 @@ function listOf(text) {
 }
 const wiredTo = n => graph.edges.filter(e => e.to === n.id).slice(0, MOST);
 /** Le résultat d'un bloc est-il une probabilité ? */
-const isChance = e => ["detect", "compare", "roc", "likelihood", "power", "bernoulli"].includes(node(e.from).type) || node(e.from).type === "joint" && node(e.from).params.measure === "explained";
+const isChance = e => blocks[node(e.from).type].percent || ["logic", "tolerance", "strength", "detect", "compare", "roc", "likelihood", "power", "bernoulli"].includes(node(e.from).type) || node(e.from).type === "joint" && node(e.from).params.measure === "explained";
 /** Un nombre unique : rien à choisir entre moyenne, écart-type et médiane. */
-const isNumber = e => isChance(e) || ["threshold", "distance", "qq", "joint"].includes(node(e.from).type);
+const isNumber = e => isChance(e) || source(e)?.metric !== undefined || ["threshold", "distance", "qq", "joint"].includes(node(e.from).type);
 const statOf = n => wiredTo(n).every(isNumber) ? "mean" : n.params.stat ?? "mean";
 
 function curveRows(n) {
@@ -811,7 +812,7 @@ function renderVariables() {
       // Renommer suit la variable dans tous les blocs qui l'utilisent.
       const old = new RegExp(`\\b${v.name}\\b`, "g");
       for (const n of graph.nodes) for (const p of blocks[n.type].params)
-        if (["int", "float"].includes(p.kind) && typeof n.params[p.name] === "string") n.params[p.name] = n.params[p.name].replace(old, to);
+        if (["int", "float", "formula"].includes(p.kind) && typeof n.params[p.name] === "string" && !(p.kind === "formula" && graph.edges.some(e => e.to === n.id && "ABCD"[e.port] === v.name))) n.params[p.name] = n.params[p.name].replace(old, to);
       for (const n of graph.nodes) if (n.type === "sliders") n.params.vars = chosen(n).map(k => k === v.name ? to : k);
         else if (n.type === "curve") for (const k of ["x", "by"]) if (n.params[k] === v.name) n.params[k] = to;
       if (inside.length) C.renameSetting(root, inside.at(-1), v.name, to);
@@ -939,6 +940,9 @@ function render() {
   renderVariables(); renderMine(); drawWires(); inspect();
   if (active) document.querySelector(`[data-key="${CSS.escape(active)}"]`)?.focus();
 }
+// Réglages qui ne servent que pour certains choix.
+const WHEN = { logic: { k: p => p.op === "atleast" }, system: { k: p => p.kind === "k" }, path: { keep: p => p.kind === "memory" }, learned: { sigma: p => p.about === "mean" } };
+const WIDE = new Set(["kind", "about", "give", "rule", "model", "way", "target", "scheme", "what", "side"]);
 function renderNode(n) {
   const b = blocks[n.type];
   const name = el("input", { className: "name", value: n.name, title: "Renommer", "aria-label": "Nom du bloc" });
@@ -966,12 +970,17 @@ function renderNode(n) {
   if (n.type === "curve") box.append(...curveRows(n));
   for (const p of b.params) {
     if (p.name === "k" && (n.type === "repeat" || n.type === "reduce") && !/^(kth|sum_)/.test(n.params.agg)) continue;
+    if (WHEN[n.type]?.[p.name]?.(n.params) === false) continue;
     if (p.name === "m" && n.type === "modulus" && n.params.phase !== "psk") continue;
     if (n.type === "vector" && (p.name === "cov" ? n.params.corr === "iid" : ["n", "var"].includes(p.name) && n.params.corr !== "iid")) continue;
     const port = Object.keys(b.fallback).find(k => b.fallback[k] === p.name);
     if (port && graph.edges.some(e => e.to === n.id && e.port === +port)) continue;       // le fil remplace la valeur
     const v = n.params[p.name] ?? p.default;
     let input;
+    if (p.kind === "drawing") {
+      box.append(pad({ el, svg, path, fmt }, () => n.params[p.name] ?? p.default, t => { n.params[p.name] = t; }, () => changed({ redraw: false }), numeric));
+      continue;
+    }
     if (p.kind === "matrix") {
       const open = el("button", {}, v.rows ? `${v.rows.length} × ${v.rows.length}, modifier` : `${v.name} (${v.size} × ${v.size})`);
       open.onclick = () => editMatrix(n);
@@ -981,10 +990,13 @@ function renderNode(n) {
     if (p.kind === "choice") {
       input = el("select", {}, ...p.choices.map(([k, l]) => el("option", { value: k }, l)));
       input.value = v;
-    } else input = el("input", { value: v, ...(p.kind === "text" ? {} : { title: (p.label === "dim" ? "Plus de 1 : un vecteur de tirages indépendants, tous de cette loi. " : "") + "Un nombre, ou une expression avec tes variables : 2*sigma^2" }) });
+    } else if (p.kind === "lines") {
+      input = el("textarea", { value: v, rows: Math.min(7, Math.max(2, String(v).split("\n").length)), spellcheck: false });
+      input.onpointerdown = e => e.stopPropagation();
+    } else input = el("input", { value: v, ...(p.kind === "formula" ? { spellcheck: false, autocapitalize: "off", title: "Lettres des fils, tes variables, + − * / ^, sqrt, exp, ln, log10, abs, sin, cos, min, max, si(A > 3; B; 0)" } : p.kind === "text" ? {} : { title: (p.label === "dim" ? "Plus de 1 : un vecteur de tirages indépendants, tous de cette loi. " : "") + "Un nombre, ou une expression avec tes variables : 2*sigma^2" }) });
     input.dataset.key = n.id + ":" + p.name;
     const update = redraw => {
-      n.params[p.name] = p.kind === "text" || p.kind === "choice" ? input.value : numeric(input.value);
+      n.params[p.name] = ["text", "choice", "lines", "formula"].includes(p.kind) ? input.value : numeric(input.value);
       changed({ redraw });
     };
     if (p.kind === "choice") input.onchange = () => update(true); else input.oninput = () => update(false);
@@ -996,7 +1008,7 @@ function renderNode(n) {
       box.querySelector(".law").after(el("label", { className: "law" }, el("b", {}, "dim"), input));
       continue;
     }
-    const row = el("label", { className: "param" + (p.kind === "text" || p.name === "agg" || n.type === "apply" || ["scope", "profile"].includes(n.type) ? " wide" : "") }, el("span", {}, p.label), input);
+    const row = el("label", { className: "param" + (["text", "lines", "formula"].includes(p.kind) || WIDE.has(p.name) && p.kind === "choice" && b.late || p.name === "agg" || n.type === "apply" || ["scope", "profile"].includes(n.type) ? " wide" : "") }, el("span", {}, p.label), input);
     if (n.type === "likelihood" && p.name === "im" || ["qq", "joint", "profile"].includes(n.type) && p.name === "part") row.dataset.plane = "";      // seulement entre complexes, voir showResult
     if (n.type === "profile" && p.name === "element") row.dataset.many = "";
     if (n.type === "convert" && p.name === "bits") row.dataset.bits = "";
@@ -1007,6 +1019,7 @@ function renderNode(n) {
   if (n.type !== "sliders") box.append(el("div", { className: "result" }), ring);
   return box;
 }
+const R = reports({ el, svg, fmt, pct, prob: p => prob(p), table, ticks, path: p => path(p), tipAt, swatch, hideTip: () => { $("#tip").hidden = true; } });
 /** Étiquette d'un résultat : calculé par des formules, ou estimé par des tirages au hasard. */
 const way = r => el("span", { className: "way " + (r.exact ? "by-formula" : "by-draws"), title: r.exact ? "Calculé à partir des formules, sans tirage au hasard" : "Estimé par des tirages au hasard : le résultat est approché" }, r.exact ? "Analytique" : "Monte Carlo");
 const offTarget = d => Math.abs(d.pfa - d.target) > .05 * d.target;
@@ -1026,7 +1039,9 @@ function showResult(n) {
   if (!r) return box.replaceChildren();
   if (r.error) return box.replaceChildren(el("div", { className: "error" }, r.error));
   if (r.versus) return box.replaceChildren(versusChart(n, r.versus, true) ?? "", el("div", { className: "mean" }, el("span", {}, VERSUS[r.versus.kind].label(r.versus) + " ", el("b", {}, versusValue(r))), way(r)));
-  box.replaceChildren(r.detection ? rocChart(r.detection, true) : sparkline(r.plot),
+  const head = r.report && R.headline(r.report);
+  if (r.metric !== undefined && head) return box.replaceChildren(R.mini(r.report) ?? "", el("div", { className: "mean" }, el("span", {}, head[0] + " ", el("b", {}, head[1])), way(r)));
+  box.replaceChildren(r.detection ? rocChart(r.detection, true) : sparkline(r.plot), ...(head ? [el("div", { className: "mean" }, el("span", {}, head[0] + " ", el("b", {}, head[1])))] : []),
     el("div", { className: "mean" }, r.vector ? el("span", {}, "dim = ", el("b", {}, r.dim)) : r.detection ? el("span", { title: "Probabilité de détection" }, "Pd ", el("b", {}, prob(r.detection.pd)), ...(offTarget(r.detection) ? [el("small", { className: "real-pfa", title: "Le seuil ne peut pas atteindre exactement la fausse alarme demandée" }, `Pfa réelle ${prob(r.detection.pfa)}, demandée ${prob(r.detection.target)}`)] : [])) : el("span", { title: "Espérance" }, "𝔼 = ", el("b", {}, mean(r))), way(r)));
   const main = r.literal?.lines[0] ?? r.formula[0] ?? r.marginal?.[0];
   if (main) {
@@ -1048,7 +1063,7 @@ function showPorts(n) {
   b.inputs.forEach((inp, i) => {
     const src = graph.edges.filter(e => e.to === n.id && e.port === i).map(source).filter(typeOf);
     const kinds = [...new Set(src.map(typeName))];
-    paint(box.querySelector(`[data-port="${i}"]`), src.find(s => s.complex) ?? src[0], true, kinds.length ? kinds.join(" + ") : b.fallback[i] ? "ou une valeur" : inp.accepts + (b.variadic ? ", plusieurs fils" : ""), src);
+    paint(box.querySelector(`[data-port="${i}"]`), src.find(s => s.complex) ?? src[0], true, kinds.length ? kinds.join(" + ") : b.fallback[i] ? "ou une valeur" : b.optional ? "facultatif" : inp.accepts + (b.variadic ? ", plusieurs fils" : ""), src);
   });
   box.querySelectorAll(".port.out").forEach((p, k) => { const r = results[outKey(n.id, k)]; paint(p, r, true, typeOf(r) ? typeName(r) : ""); });
   const r = results[keyOf(n.id)];
@@ -1064,13 +1079,25 @@ const curve = ([x1, y1], [x2, y2]) => {
   const d = Math.max(40 * view.k, Math.abs(x2 - x1) / 2);
   return `M${x1},${y1}C${x1 + d},${y1} ${x2 - d},${y2} ${x2},${y2}`;
 };
+/** Ce qui passera dans un fil, avant même le premier calcul : complexe ou réel, vecteur ou non. */
+function guess(id, out = 0, seen = new Set()) {
+  const n = node(id), r = results[outKey(id, out)];
+  if (typeOf(r)) return { complex: r.complex, vector: r.vector };
+  if (r || !n || seen.has(id)) return null;
+  seen = new Set(seen).add(id);
+  const b = blocks[n.type], from = graph.edges.filter(e => e.to === id && !(n.type === "where" && e.port === 0) && !(n.type === "given" && e.port === 1)).map(e => guess(e.from, e.out, seen)).filter(Boolean);
+  if (b.panel || C.isCustom(n.type)) return null;
+  if (!b.inputs.length) return { complex: ["complex_normal", "modulus"].includes(n.type) || n.type === "vector" && n.params.kind === "complex", vector: ["vector", "path", "chain"].includes(n.type) || numeric(n.params.dim ?? 1) !== 1 };
+  const complex = from.some(t => t.complex) && !(b.late || b.percent || ["threshold", "compare", "detect", "db", "joint", "distance", "roc", "qq", "likelihood", "power"].includes(n.type) || n.type === "apply" && ["abs", "abs2", "real", "imag", "phase"].includes(n.params.f));
+  return { complex, vector: ["path", "linked"].includes(n.type) || from.some(t => t.vector) && !["reduce", "component", "threshold", "detect"].includes(n.type) };
+}
 function drawWires() {
   wires.replaceChildren(...graph.edges.map(e => {
     const d = curve(portAt(e.from, `.out[data-out="${e.out ?? 0}"]`), portAt(e.to, `[data-port="${e.port}"]`));
-    const hit = svg("path", { d, class: "wire-hit" }), g = svg("g");
+    const t = guess(e.from, e.out), hit = svg("path", { d, class: "wire-hit" }), g = svg("g");
     hit.append(svg("title", {}, "Cliquer pour débrancher"));
     hit.addEventListener("click", () => { graph.edges.splice(graph.edges.indexOf(e), 1); changed(); });
-    g.append(hit, svg("path", { d, class: `wire${typeOf(source(e)) ? " t-" + typeOf(source(e)) : ""}${source(e)?.vector ? " vector" : ""}` }));
+    g.append(hit, svg("path", { d, class: `wire${t ? t.complex ? " t-complex" : " t-real" : ""}${t?.vector ? " vector" : ""}` }));
     return g;
   }));
 }
@@ -1686,7 +1713,7 @@ function developing(n, r) {
   return out;
 }
 function solving(n, r) {
-  const names = graph.variables.map(v => v.name), label = r.detection ? "Pd" : r.versus ? VERSUS[r.versus.kind].label(r.versus) : "𝔼", q = quest;
+  const names = graph.variables.map(v => v.name), label = r.metric !== undefined ? "résultat" : r.detection ? "Pd" : r.versus ? VERSUS[r.versus.kind].label(r.versus) : "𝔼", q = quest;
   if (!names.length) return [el("h2", {}, "Trouver une variable"), el("p", {}, `Ajoute une variable, par exemple un SNR, et je cherche la valeur qui donne ${r.detection ? "la Pd voulue" : r.versus ? "le résultat voulu" : "l'𝔼 voulue"}.`)];
   if (q.node !== n.id) Object.assign(q, { node: n.id, target: r.detection || n.type === "compare" ? "0,9" : "", result: null, error: "" });
   if (!names.includes(q.variable)) q.variable = names.find(v => /snr|rsb/i.test(v)) ?? names[0];
@@ -1899,9 +1926,12 @@ function detail() {
     formulas.unshift(el("h2", {}, "Formule avec tes variables"),
       el("div", { className: "formulas" }, ...r.literal.lines.map(f => math(f)), ...(r.literal.expectation ? [math(r.literal.expectation)] : [])));
   }
-  if (r && !r.error && !r.vector && !r.complex && !r.versus) formulas.push(...developing(n, r));
+  if (r && !r.error && !r.vector && !r.complex && !r.versus && r.metric === undefined) formulas.push(...developing(n, r));
+  if (r?.report && r.metric === undefined) parts.push(...R.full(r.report));
   if (r?.error) parts.push(el("div", { className: "error" }, r.error));
-  else if (r?.vector) {
+  else if (r?.metric !== undefined) {
+    parts.push(...R.full(r.report), ...solving(n, r), el("p", {}, r.exact ? "Calcul exact." : "Résultat estimé par des tirages au hasard."), el("p", {}, `La sortie du bloc est ce nombre : ${b.output}. Branche-le sur une « Courbe » pour le suivre selon une variable.`));
+  } else if (r?.vector) {
     const of = r.complex ? "Module de chaque élément" : "Chaque élément";
     parts.push(...formulas, el("h2", {}, of + " : 5 à 95 %, et médiane"), bandChart(r),
       el("h2", {}, r.complex ? "Corrélation entre éléments (module)" : "Corrélation entre éléments"), ...heatmap(r));
@@ -2157,13 +2187,13 @@ function measures() {
       see.append(el("b", {}, b.label), el("span", {}, Object.entries(f.params).map(([k, v]) => `${b.params.find(p => p.name === k).label.toLowerCase()} ${fmt(v)}`).join(", ")), el("small", {}, `Écart maximal ${pct(f.gap)} : ${says}`));
       return el("div", { className: "fit" }, see, button("Ajouter", () => poser(f.type, f.params, name)));
     });
-    body.replaceChildren(el("p", {}, ...(r.columns.length > 1 ? ["Colonne ", cols, " : "] : []), `${r.n.toLocaleString("fr-FR")} mesures, moyenne ${fmt(r.mean)}, écart-type ${fmt(r.std)}.` + (r.lost ? ` ${r.lost} case(s) sans nombre ignorée(s).` : "")),
-      chartBox, ...rows, ...(r.table ? [button("Garder les mesures telles quelles", () => poser("table", { table: r.table }, name))] : []),
+    body.replaceChildren(el("p", {}, ...(r.columns.length > 1 ? ["Colonne ", cols, " : "] : []), `${r.n.toLocaleString("fr-FR")} mesures, moyenne ${fmt(r.mean)}, écart-type ${fmt(r.std)}.` + (r.lost ? ` ${r.lost} case(s) sans nombre ignorée(s).` : "") + (r.late ? ` ${r.late} durées marquées « + » n'étaient pas finies : la vraie moyenne est plus longue, et les lois en tiennent compte.` : "")),
+      chartBox, ...rows, ...(r.table ? [button(r.summary ? `Garder les mesures, résumées en ${r.summary.toLocaleString("fr-FR")} valeurs` : "Garder les mesures telles quelles", () => poser("table", { table: r.table }, name))] : []),
       el("p", {}, "L'écart compare le cumul des mesures à celui de la loi. Plusieurs lois peuvent convenir : choisis celle qui a un sens pour toi."));
     draw(r.fits[0]);
   }
   file.onchange = async () => { const f = file.files[0]; file.value = ""; if (!f) return; title = f.name.replace(/\.\w+$/, ""); if (f.size > 2e7) return body.replaceChildren(el("p", { className: "error" }, "Fichier trop gros : au plus 20 Mo.")); text = await f.text(); read(); };
-  body.replaceChildren(el("p", {}, "Choisis un fichier avec une mesure par ligne. S'il a plusieurs colonnes, tu choisiras la bonne. Il reste sur ton appareil."));
+  body.replaceChildren(el("p", {}, "Choisis un fichier avec une mesure par ligne. S'il a plusieurs colonnes, tu choisiras la bonne. Écris 120+ pour une pièce qui marchait encore à 120. Les résultats d'un autre logiciel conviennent aussi. Le fichier reste sur ton appareil."));
   box.showModal();
 }
 function fitChart(h, curve) {
@@ -2305,11 +2335,14 @@ for (const group of new Set(project.examples.map(e => e.group)))
 $("#file").textContent = project.file; document.title = project.file + " · distgraph";
 $("#palette").append(el("h2", {}, "Apprendre"), button("Usages par métier", () => teach(trades)), button("Quelle loi choisir ?", () => teach(() => guide("start"))), button("Fiches des lois", () => teach(sheets)), button("Lexique", () => teach(lexicon)));
 $("#palette").append(el("h2", {}, "Affichage"), paletteItem("scope", "Scope", PANELS.scope.help), paletteItem("profile", PANELS.profile.label, PANELS.profile.help), paletteItem("curve", "Courbe", PANELS.curve.help));
+const LATER = new Set(["Évolution et files", "Risque et fiabilité", "Mesures et essais", "Radar et télécoms"]);        // groupes de métier, repliés
 for (const g of new Set(project.blocks.map(b => b.group))) {
   if (g === "Entrées et sorties") { $("#edges").append(el("h2", {}, g), ...project.blocks.filter(b => b.group === g).map(b => paletteItem(b.type, b.label, b.help))); continue; }
-  $("#palette").append(el("h2", {}, g));
+  const quiet = LATER.has(g), fold = quiet ? el("details", {}, el("summary", {}, el("h2", {}, g))) : null, rows = fold && el("div", { className: "fold" }), put = (...x) => (rows ?? $("#palette")).append(...x);
+  fold?.append(rows);
+  if (fold) $("#palette").append(fold); else $("#palette").append(el("h2", {}, g));
   if (g === "Sources") $("#palette").append(paletteItem("normal", "Source", "Une valeur aléatoire ; la loi se choisit dans le bloc."), button("Mesures (CSV)…", measures, { title: "Importe tes mesures et trouve la loi qui leur ressemble." }));
-  else for (const b of project.blocks.filter(b => b.group === g)) $("#palette").append(paletteItem(b.type, b.label, b.help));
+  else for (const b of project.blocks.filter(b => b.group === g)) put(paletteItem(b.type, b.label, b.help));
 }
 $("#undo").disabled = $("#redo").disabled = true;
 $("#empty").hidden = graph.nodes.length > 0;

@@ -22,7 +22,7 @@ const HINTS = {
 const typeWord = b => TYPES[b.type] ?? b.label.toLowerCase();
 const paramWord = (b, p) => PARAMS[b.type]?.[p.name] ?? p.label.toLowerCase();
 const choiceWord = (b, k, label) => CHOICES[b.type]?.[k] ?? label;
-const open = p => p.kind !== "matrix";      // une matrice se modifie dans le bloc
+const open = p => !["matrix", "drawing", "lines"].includes(p.kind);      // se modifient dans le bloc
 
 // Une ligne par bloc : nom (réglage=défaut) entrees : précision.
 function catalogText(blocks) {
@@ -92,7 +92,7 @@ export function grammar(blocks, nodes) {
   const set = b => { const p = `${rule.get(b.type)}p`; return `"{" ${p} ("," ${p})* "}"`; };
   for (const [b, name] of all) {
     const params = b.params.filter(open), n = b.inputs.length;
-    const value = p => p.kind === "choice" ? `(${any(p.choices.map(([k, l]) => lit(JSON.stringify(choiceWord(b, k, l)))))})` : p.kind === "text" ? "str" : "val";
+    const value = p => p.kind === "choice" ? `(${any(p.choices.map(([k, l]) => lit(JSON.stringify(choiceWord(b, k, l)))))})` : p.kind === "text" || p.kind === "formula" ? "str" : "val";
     if (params.length) rules.push(`${name}p ::= ${any(params.map(p => `${key(paramWord(b, p))} ${value(p)}`))}`);
     const ins = b.variadic ? "many" : n ? `in${' ("," in'.repeat(n - 1)}${")?".repeat(n - 1)}` : "";
     rules.push(`${name} ::= "{\\"type\\":" (${any([typeWord(b), ...SYNONYMS[b.type] ?? []].map(w => lit(JSON.stringify(w))))}) (${lit(',"nom":')} str)?${params.length ? ` (${lit(',"params":')} ${set(b)})?` : ""}${n ? ` ${lit(',"entrees":[')} ${ins} "]"` : ""} "}"`);
@@ -146,11 +146,11 @@ export function apply(actions, before, blocks) {
     const out = {};
     for (const [key, raw] of Object.entries(params ?? {})) {
       const p = b.params.find(p => p.name === key || paramWord(b, p) === key) ?? no(`« ${b.label} » n'a pas de réglage « ${key} ». Réglages : ${b.params.map(p => paramWord(b, p)).join(", ") || "aucun"}.`);
-      if (p.kind === "matrix") no("La matrice de covariance se modifie dans le bloc.");
+      if (!open(p)) no(`« ${p.label} » se modifie dans le bloc.`);
       let v = raw;
       if (p.kind === "choice") {
         v = (p.choices.find(([k, l]) => k === raw || choiceWord(b, k, l) === raw) ?? no(`« ${key} » vaut un de : ${p.choices.map(([k, l]) => choiceWord(b, k, l)).join(", ")}.`))[0];
-      } else if (p.kind === "text") v = String(v).slice(0, 2000);
+      } else if (p.kind === "text" || p.kind === "formula") v = String(v).slice(0, 2000);
       else {
         if (typeof v === "string") v = v.trim() !== "" && Number.isFinite(+v.replace(",", ".")) ? +v.replace(",", ".") : v.trim();
         if (typeof v === "string" ? !/^[\p{L}\d_ .+\-*/^()]{1,80}$/u.test(v) : !Number.isFinite(v)) no(`Valeur refusée pour « ${key} ».`);
