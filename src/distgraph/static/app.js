@@ -4,6 +4,7 @@ import * as C from "./composite.js";
 import * as llm from "./llm.js";
 import * as voice from "./voice.js";
 import * as photo from "./photo.js";
+import * as L from "./learn.js";
 
 const $ = s => document.querySelector(s);
 const canvas = $("#canvas"), layer = $("#nodes"), wires = $("#wire-layer");
@@ -1759,8 +1760,82 @@ function snapshotAll() {
 }
 function inspect() {
   detail();
+  explain($("#inspector"));
   for (const chart of $("#inspector").querySelectorAll("svg.chart"))
     (chart.nextElementSibling?.matches(".keys") ? chart.nextElementSibling : chart).after(button("Enregistrer l'image", () => shootChart(chart), { className: "shoot" }));
+}
+// --- Apprendre : fiches des lois, guide et lexique, dans une même fenêtre --------------------
+let trail = [];
+/** Ouvre une page ; « Retour » rend la précédente. */
+function teach(page) {
+  const box = $("#learn");
+  if (!box.open) { trail = []; box.showModal(); }
+  trail.push(page); turn();
+}
+function turn() {
+  $("#learn .body").replaceChildren(...trail.at(-1)());
+  $("#learn .body").scrollTop = 0;
+  $("#learn-back").hidden = trail.length < 2;
+}
+$("#learn-back").onclick = () => { trail.pop(); turn(); };
+const cards = list => el("div", { className: "cards" }, ...list.map(([name, text, run]) => { const b = button("", run); b.append(el("b", {}, name), el("span", {}, text)); return b; }));
+function term(id) {
+  const t = L.TERMS[id], pic = el("div", { className: "pic" });
+  pic.innerHTML = t.pic;                  // dessin écrit dans learn.js
+  return [el("h2", {}, t.name), pic, el("p", {}, t.say), el("p", {}, button("Tout le lexique", () => teach(lexicon)))];
+}
+const lexicon = () => [el("h2", {}, "Lexique"), el("p", {}, "Dans le panneau de détail, les mots soulignés en pointillés ouvrent la même explication."),
+  cards(Object.entries(L.TERMS).map(([id, t]) => [t.name, t.say.split(/(?<=[.:?]) /)[0].replace(/ :$/, "."), () => teach(() => term(id))]))];
+const sheets = () => [el("h2", {}, "Fiches des lois"), ...[...new Set(Object.keys(L.LAWS).map(t => blocks[t].law))].flatMap(g => [el("h3", {}, g), cards(Object.keys(L.LAWS).filter(t => blocks[t].law === g).map(t => [blocks[t].label, L.LAWS[t].life, () => teach(() => lawSheet(t))]))])];
+function lawSheet(type) {
+  const b = blocks[type], s = L.LAWS[type], labels = p => p.label === "dim" ? "Nombre de mesures" : p.label;
+  const out = [el("h2", {}, `Loi : ${b.label}`), el("p", {}, el("b", {}, "Dans la vie courante. "), s.life), el("h3", {}, "Ce que change chaque réglage")];
+  const plots = [];
+  for (const p of b.params.filter(p => s.set[p.name])) {
+    const [say, ...values] = s.set[p.name], hole = el("div", { className: "effect" }, el("p", {}, el("b", {}, labels(p) + ". "), say));
+    if (values.length) { const wait = el("p", { className: "wait" }, "Calcul des courbes…"); hole.append(wait); plots.push({ p, values, hole, wait }); }
+    out.push(hole);
+  }
+  if (plots.length) effects(type, plots);
+  return [...out, el("h3", {}, "Lois voisines"), cards(Object.entries(s.near).map(([t, why]) => [blocks[t].label, why, () => teach(() => lawSheet(t))])), el("h3", {}, "L'essayer"), placer(type)];
+}
+/** Les courbes d'une fiche : la vraie loi, calculée pour trois valeurs de chaque réglage. */
+async function effects(type, plots) {
+  const nodes = plots.flatMap(({ p, values }) => values.map((v, i) => ({ id: `${p.name}-${i}`, type, name: "x", x: 0, y: 0, params: { ...defaults(blocks[type]), [p.name]: v } })));
+  try {
+    const r = await post("/api/evaluate", { graph: { variables: [], nodes, edges: [] }, draft: true });
+    for (const { p, values, hole, wait } of plots) {
+      const list = values.map((v, i) => ({ name: `${p.label} = ${fmt(v)}`, color: `var(--c${i + 1})`, r: r.results[`${p.name}-${i}`], why: "", cut: null, edge: {}, off: false, radius: null }));
+      wait.replaceWith(blocks[type].law === "Complexes" ? scopePlane(list, false) : scopeChart(list, "y", false), el("div", { className: "keys" }, ...list.map(t => el("span", { className: "key" }, swatch(t), el("span", {}, t.name)))));
+    }
+  } catch (e) { for (const { wait } of plots) wait.textContent = "Les courbes n'ont pas pu être calculées : " + e.message; }
+}
+/** Régler une loi avant de la poser sur le graphe. */
+function placer(type) {
+  const b = blocks[type], params = defaults(b), rows = b.params.filter(p => p.label !== "dim" && L.LAWS[type].set[p.name] && ["float", "int", "text"].includes(p.kind) && p.name !== "table" && type !== "vector").map(p => {
+    const i = el("input", { type: "text", inputMode: "decimal", value: p.default, spellcheck: false });
+    i.oninput = () => { params[p.name] = i.value.trim() === "" ? p.default : i.value.trim().replace(",", "."); };
+    return el("label", {}, el("span", {}, p.label), i);
+  });
+  return el("div", { className: "placer" }, ...rows, button("Poser sur le graphe", () => {
+    $("#learn").close();
+    const r = canvas.getBoundingClientRect();
+    insert(type, b.label, params, (r.width / 2 - view.x) / view.k - 124, (r.height / 2 - view.y) / view.k - 90);
+    if (small.matches) { sheet(""); zoomTo(selected); }
+  }, { className: "main" }));
+}
+function guide(step) {
+  const { q, a } = L.ASK[step];
+  return [el("h2", {}, step === "start" ? "Quelle loi choisir ?" : q), ...(step === "start" ? [el("p", {}, q)] : []), cards(a.map(([name, text, to]) => [name, text, () => teach(typeof to === "string" ? () => guide(to) : () => advice(to))]))];
+}
+const advice = ([best, ...others]) => [el("h2", {}, `Prends la loi : ${blocks[best].label}`), el("p", {}, el("b", {}, "Par exemple. "), L.LAWS[best].life), placer(best), el("p", {}, button("Voir sa fiche", () => teach(() => lawSheet(best)))),
+  ...(others.length ? [el("h3", {}, "Ou encore"), cards(others.map(t => [blocks[t].label, L.LAWS[t].life, () => teach(() => lawSheet(t))]))] : [])];
+/** Dans le panneau, chaque mot du lexique s'explique d'un toucher. */
+function explain(box) {
+  for (const e of box.querySelectorAll("h2, th, td:first-child, .stats span, .way")) {
+    const id = Object.hasOwn(L.BY_WORD, e.textContent) && L.BY_WORD[e.textContent];
+    if (id && !e.querySelector("button")) e.replaceChildren(button(e.textContent, () => teach(() => term(id)), { className: "term" }));
+  }
 }
 function detail() {
   const box = $("#inspector"), n = node(selected), r = n && results[keyOf(selected)];
@@ -1782,6 +1857,7 @@ function detail() {
     el("table", { className: "io" }, io(flows.length > 1 ? "Entrées" : "Entrée", flows), b.outputs?.length > 1 ? io("Sorties", b.outputs) : io("Sortie", [b.output + (typeOf(r) ? " : " + typeName(r) : "")]))];
   if (b.panel) return box.replaceChildren(parts[0], parts[1], el("p", {}, b.help), ...(n.type === "scope" ? inspectScope(n) : n.type === "curve" ? inspectCurve(n) : n.type === "profile" ? inspectProfile(n) : []));
   if (b.custom) parts.splice(2, 0, el("div", { className: "actions" }, button("Voir et modifier l'intérieur", () => enter(n.type)), keeper(n.type)));
+  if (b.law) parts.splice(3, 0, el("p", {}, el("b", {}, "Dans la vie courante. "), L.LAWS[n.type].life, " ", button("Fiche de la loi", () => teach(() => lawSheet(n.type)), { className: "term" })));
   if (b.outputs?.length > 1) parts.push(el("div", { className: "modes" }, ...b.outputs.map((label, k) => {
     const x = button(label, () => { shown[n.id] = k; showResult(n); inspect(); });
     x.setAttribute("aria-pressed", keyOf(n.id) === outKey(n.id, k));
@@ -2201,6 +2277,7 @@ for (const group of new Set(project.examples.map(e => e.group)))
     return b;
   })));
 $("#file").textContent = project.file; document.title = project.file + " · distgraph";
+$("#palette").append(el("h2", {}, "Apprendre"), button("Quelle loi choisir ?", () => teach(() => guide("start"))), button("Fiches des lois", () => teach(sheets)), button("Lexique", () => teach(lexicon)));
 $("#palette").append(el("h2", {}, "Affichage"), paletteItem("scope", "Scope", PANELS.scope.help), paletteItem("profile", PANELS.profile.label, PANELS.profile.help), paletteItem("curve", "Courbe", PANELS.curve.help));
 for (const g of new Set(project.blocks.map(b => b.group))) {
   if (g === "Entrées et sorties") { $("#edges").append(el("h2", {}, g), ...project.blocks.filter(b => b.group === g).map(b => paletteItem(b.type, b.label, b.help))); continue; }

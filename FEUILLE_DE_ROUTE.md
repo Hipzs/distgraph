@@ -50,6 +50,19 @@ Déjà là : le menu « Exemples », treize projets tout prêts avec une explica
 - [ ] Page d'accueil claire, avec la phrase du but.
 - [ ] Mode simple qui masque les options avancées.
 
+## Découvrir
+
+Aider un débutant à comprendre les distributions.
+
+- [ ] **Lancer pour de vrai** : un bouton « Tirer » ; les valeurs tombent une par une et l'histogramme se rapproche de la courbe.
+- [ ] **Le résultat en phrase** : « environ 2 fois sur 3, tu obtiens entre 5 et 9 », à côté des chiffres.
+- [ ] **Devine d'abord** : répondre avant de voir le résultat, puis comparer.
+- [ ] **Leçons courtes** : 5 à 8 étapes d'une minute, où le site montre quoi toucher et attend que ce soit fait.
+- [ ] **Défis** : « règle le dé pour dépasser 10 une fois sur quatre », avec validation automatique.
+- [x] **Quelle loi choisir ?** : quelques questions simples qui mènent à la bonne loi.
+- [x] **Fiche de chaque loi** : un exemple courant, l'effet de chaque réglage, les lois voisines.
+- [x] **Lexique** : les mots du panneau de détail s'expliquent d'un toucher.
+
 ## Pour plus tard
 
 - [ ] **Mise à jour bayésienne** : partir d'une loi a priori, ajouter des mesures, obtenir la loi a posteriori.

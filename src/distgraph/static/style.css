@@ -238,3 +238,9 @@ table.io th, table.io td { text-align: left; vertical-align: top; } table.io th 
 #examples { width: min(760px, 94vw); } #examples .body { max-height: 62vh; overflow: auto; } #examples h3 { margin: 12px 0 6px; font-size: 13px; color: var(--ink-2); }
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; } .cards button { display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; text-align: left; white-space: normal; height: auto; } .cards span { color: var(--ink-2); font-size: 12px; }
 #look { flex-wrap: nowrap !important; align-items: flex-start !important; } #look p { margin: 0; flex: 1; }
+.term { all: unset; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; } .term:focus-visible { outline: 2px solid var(--complex); outline-offset: 2px; }
+#learn { width: min(680px, 94vw); } #learn .body { max-height: 74vh; overflow: auto; } #learn h3 { margin: 16px 0 6px; font-size: 13px; color: var(--ink-2); } #learn p { max-width: 62ch; } #learn form { margin-top: 12px; }
+.effect { margin-bottom: 14px; } .effect .chart { max-width: 420px; } .pic svg { width: min(100%, 420px); display: block; }
+.placer { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; } .placer label { display: grid; gap: 3px; font-size: 12px; color: var(--ink-2); } .placer input { width: 110px; }
+.sketch text { font-size: 9px; fill: var(--ink); } .sketch path { fill: none; stroke-width: 1.8; } .sketch .one { stroke: var(--c1); } .sketch .two { stroke: var(--c2); } .sketch .fill { fill: var(--c1); opacity: .22; } .sketch .floor { stroke: var(--axis); stroke-width: 1; }
+.sketch .mark { stroke: var(--ink); stroke-width: 1; } .sketch .dash { stroke: var(--ink-2); stroke-width: 1; stroke-dasharray: 3 3; } .sketch .stick, .sketch .dot { fill: var(--c1); }
