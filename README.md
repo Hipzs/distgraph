@@ -354,6 +354,7 @@ formules, la recherche de variable et le script Python marchent aussi à travers
 - **Photo** enregistre une image de tout le projet ; « Enregistrer l'image », sous chaque graphique du panneau, celle du graphique ;
 - **Apprendre**, dans la palette : « Quelle loi choisir ? » pose quelques questions et propose une loi, « Fiches des lois » montre
   un exemple courant et l'effet de chaque réglage, « Lexique » explique les mots. Les mots soulignés en pointillés du panneau l'ouvrent aussi ;
+- **Usages par métier**, dans la palette : pour dix-huit domaines, une question typique, des projets prêts à ouvrir et ce qui manque encore ;
 - **Exemples** : des projets tout prêts, du lancer de dés à la détection radar, avec ce qu'il faut y regarder ;
 - Ces deux blocs montrent sans calculer : ils n'apparaissent ni dans le script Python ni dans les tirages.
 - **Partager** : tout le projet est dans le lien, rien n'est envoyé à un serveur. Celui qui l'ouvre voit une copie, et

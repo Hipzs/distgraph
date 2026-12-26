@@ -1799,6 +1799,16 @@ function term(id) {
   pic.innerHTML = t.pic;                  // dessin écrit dans learn.js
   return [el("h2", {}, t.name), pic, el("p", {}, t.say), el("p", {}, button("Tout le lexique", () => teach(lexicon)))];
 }
+/** Usages par métier (usages.py) : une question, un projet prêt à ouvrir, ce qui manque encore. */
+const trades = () => [el("h2", {}, "Usages par métier"), el("p", {}, "Choisis un domaine : tu y trouves une question typique et un projet prêt à ouvrir, que tu peux ensuite adapter."),
+  cards(project.trades.map(t => [t.name, t.ask, () => teach(() => trade(t))]))];
+function trade(t) {
+  const all = [...project.projects, ...project.examples], list = items => el("ul", {}, ...items.map(x => el("li", {}, x)));
+  return [el("h2", {}, t.name), el("p", { className: "ask-big" }, t.ask), el("h3", {}, "Projets à ouvrir"),
+    cards(t.projects.map(id => all.find(e => e.id === id)).map(e => [e.title, e.text, () => { $("#learn").close(); openExample(e); if (small.matches) sheet(""); }])),
+    el("h3", {}, "Ce que tu peux faire"), list(t.do), ...(t.soon.length ? [el("h3", {}, "Pas encore possible, prévu"), list(t.soon)] : []),
+    el("p", {}, "Les chiffres de ces projets sont inventés pour l'exemple : remplace-les par les tiens.")];
+}
 const lexicon = () => [el("h2", {}, "Lexique"), el("p", {}, "Dans le panneau de détail, les mots soulignés en pointillés ouvrent la même explication."),
   cards(Object.entries(L.TERMS).map(([id, t]) => [t.name, t.say.split(/(?<=[.:?]) /)[0].replace(/ :$/, "."), () => teach(() => term(id))]))];
 const sheets = () => [el("h2", {}, "Fiches des lois"), ...[...new Set(Object.keys(L.LAWS).map(t => blocks[t].law))].flatMap(g => [el("h3", {}, g), cards(Object.keys(L.LAWS).filter(t => blocks[t].law === g).map(t => [blocks[t].label, L.LAWS[t].life, () => teach(() => lawSheet(t))]))])];
@@ -2261,6 +2271,7 @@ function openExample(e) {
   $("#look").replaceChildren(el("p", {}, el("b", {}, e.title + (/[?!]$/.test(e.title) ? " " : ". ")), e.look), button("×", () => { $("#look").hidden = true; }, { "aria-label": "Fermer l'explication", className: "remove" }));
   $("#look").hidden = false;
 }
+$("#by-trade").onclick = () => { $("#examples").close(); teach(trades); };
 $("#example").onclick = () => $("#examples").showModal();
 $("#python").onclick = async () => {
   clearTimeout(evalTimer); await compute();
@@ -2292,7 +2303,7 @@ for (const group of new Set(project.examples.map(e => e.group)))
     return b;
   })));
 $("#file").textContent = project.file; document.title = project.file + " · distgraph";
-$("#palette").append(el("h2", {}, "Apprendre"), button("Quelle loi choisir ?", () => teach(() => guide("start"))), button("Fiches des lois", () => teach(sheets)), button("Lexique", () => teach(lexicon)));
+$("#palette").append(el("h2", {}, "Apprendre"), button("Usages par métier", () => teach(trades)), button("Quelle loi choisir ?", () => teach(() => guide("start"))), button("Fiches des lois", () => teach(sheets)), button("Lexique", () => teach(lexicon)));
 $("#palette").append(el("h2", {}, "Affichage"), paletteItem("scope", "Scope", PANELS.scope.help), paletteItem("profile", PANELS.profile.label, PANELS.profile.help), paletteItem("curve", "Courbe", PANELS.curve.help));
 for (const g of new Set(project.blocks.map(b => b.group))) {
   if (g === "Entrées et sorties") { $("#edges").append(el("h2", {}, g), ...project.blocks.filter(b => b.group === g).map(b => paletteItem(b.type, b.label, b.help))); continue; }

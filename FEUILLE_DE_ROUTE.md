@@ -70,8 +70,25 @@ Déjà là pour la 1 : « Trouver une variable », qui règle une seule variable
 | 36 | Loi dessinée au doigt | Tracer une courbe à la main, qui devient une source. |
 | 37 | Fils colorés dès le départ | Donner leur couleur aux fils sans attendre le premier calcul (à décider). |
 
+## Besoins repérés dans l'étude des métiers
+
+| N° | Action | En une phrase | Pour qui |
+|---|---|---|---|
+| 38 | Vérifier ses prévisions | Comparer ce que le projet avait prévu à ce qui s'est passé, et dire s'il était trop optimiste. | énergie, finance, tous |
+| 39 | Brancher son propre calcul | Utiliser comme bloc un fichier de résultats ou un programme extérieur, trop compliqué pour une formule. | ingénierie |
+| 40 | Meilleur réglage sous contrainte | Chercher le réglage le moins cher qui garde le risque sous une limite. | conception |
+| 41 | Au-delà du pire cas | Donner la perte moyenne quand la limite est dépassée, pas seulement la limite. | banque, assurance |
+| 42 | Et, ou, non | Combiner des conditions avec des blocs clairs, au lieu de passer par minimum et maximum. | sûreté, tous |
+| 43 | Pannes et réparations | Lire la part du temps où un système marche quand on répare ce qui casse. | maintenance |
+| 44 | Essais accélérés | Déduire la durée de vie normale d'essais faits plus chaud ou plus fort. | fiabilité |
+| 45 | Arrêter un essai au bon moment | Regarder les résultats en cours de route sans fausser la conclusion. | médical, tests A/B |
+| 46 | Échanger avec Excel | Importer et exporter des lois pour les utiliser dans un tableur ou un autre logiciel. | tous |
+| 47 | Zone autour d'une position | Dessiner l'ellipse qui contient la vraie position 95 fois sur 100. | GPS, radar, robotique |
+| 48 | Taux d'erreur d'une transmission | Compter les symboles mal reçus selon le bruit, pour chaque type de modulation. | télécoms |
+| 49 | Simulation plus rapide | Mieux répartir les tirages, pour la même précision avec moins de calcul. | tous |
+
 ## Déjà possible
 
 Lois usuelles et mélange de deux lois, import de mesures, comparaison de deux distributions, taille d'échantillon, détection et courbes ROC,
 saturation et quantification, courbe selon une variable, calcul exact quand il existe, blocs réutilisables, partage par lien,
-script Python, images, exemples, fiches des lois et lexique.
+script Python, images, exemples, usages par métier, fiches des lois et lexique.

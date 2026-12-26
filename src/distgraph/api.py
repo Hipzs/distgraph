@@ -112,8 +112,9 @@ def derive(body):
 
 def project(file, graph=None):
     from .examples import EXAMPLES
+    from .usages import PROJECTS, TRADES
     examples = [e | {"graph": e["graph"] or SNR_EXAMPLE} for e in EXAMPLES]
-    return {"file": file, "graph": graph or EXAMPLE, "blocks": catalog(), "examples": examples}
+    return {"file": file, "graph": graph or EXAMPLE, "blocks": catalog(), "examples": examples, "trades": TRADES, "projects": PROJECTS}
 
 
 def handle_json(path, text):

@@ -244,3 +244,4 @@ table.io th, table.io td { text-align: left; vertical-align: top; } table.io th 
 .placer { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; } .placer label { display: grid; gap: 3px; font-size: 12px; color: var(--ink-2); } .placer input { width: 110px; }
 .sketch text { font-size: 9px; fill: var(--ink); } .sketch path { fill: none; stroke-width: 1.8; } .sketch .one { stroke: var(--c1); } .sketch .two { stroke: var(--c2); } .sketch .fill { fill: var(--c1); opacity: .22; } .sketch .floor { stroke: var(--axis); stroke-width: 1; }
 .sketch .mark { stroke: var(--ink); stroke-width: 1; } .sketch .dash { stroke: var(--ink-2); stroke-width: 1; stroke-dasharray: 3 3; } .sketch .stick, .sketch .dot { fill: var(--c1); }
+#learn ul { margin: 0; padding-left: 18px; } #learn li { margin: 4px 0; } #learn .ask-big { font-size: 17px; }
