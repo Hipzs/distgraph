@@ -20,6 +20,8 @@ modification ; un nouveau projet démarre avec un exemple. Le serveur n'écoute 
 - Molette : zoom. Glisser le fond : se déplacer. Suppr, ou clic molette sur un bloc : supprimer. Ctrl+Z : annuler.
 - Plusieurs blocs à la fois : Maj + glisser sur le fond trace un rectangle (ou bouton « Sélectionner », aussi sur téléphone). Glisser
   l'un des blocs choisis les déplace tous ; le bandeau les réunit, les duplique ou les supprime. Ctrl+A : tout choisir. Échap : terminer.
+- Onglets : chaque onglet est un cas à part, avec ses blocs, ses variables et son propre « Annuler ». Cliquer sur l'onglet affiché le renomme.
+  « Copier » puis « Coller » marche d'un onglet à l'autre ; une variable du même nom garde la valeur de l'onglet où l'on colle.
 - Sur téléphone : « + Bloc » ouvre la liste, « Résultat » le détail du bloc choisi. Pincer pour zoomer ; toucher une sortie, puis
   une entrée, pour relier.
 - Ctrl+C puis Ctrl+V : dupliquer le bloc sélectionné, avec ses réglages mais sans ses fils.
@@ -359,8 +361,7 @@ est souvent dix fois plus petite qu'avec le même nombre de tirages libres. L'er
 
 ### Un exemple pour chaque bloc
 
-Choisis un bloc : le « ? » de son en-tête ouvre un exemple qui l'utilise. Ton projet est mis de côté ; « Revenir à mon projet » le
-rouvre, même après un rechargement de la page. Un test vérifie que chaque bloc a son exemple.
+Choisis un bloc : le « ? » de son en-tête ouvre, dans un nouvel onglet, un exemple qui l'utilise. Ton projet ne change pas. Un test vérifie que chaque bloc a son exemple.
 
 ### Assistant : créer des blocs en parlant
 
@@ -397,7 +398,7 @@ formules, la recherche de variable et le script Python marchent aussi à travers
 ### Curseurs, Scope, partage et mesures
 
 - **Curseurs** : un bloc, dans la section « Variables ». Choisis les variables à y mettre ; chacune a son curseur, et
-  tous les résultats suivent le mouvement (simulation réduite pendant le geste, complète au relâchement).
+  tous les résultats suivent le mouvement (simulation réduite pendant le geste, complète au relâchement). « log » rend le curseur logarithmique, de 0,01 à 1 000 par exemple.
 - **Scope** : un bloc qui superpose jusqu'à 8 distributions, réelles, complexes ou vecteurs, ou les cumuls des réelles. Branche-lui les sorties à comparer ;
   chaque fil garde sa couleur. Une loi discrète est en bâtons, une loi continue en courbe. Ensemble, les probabilités sont divisées par l'écart
   entre deux valeurs, pour partager l'échelle des densités.
@@ -418,8 +419,8 @@ formules, la recherche de variable et le script Python marchent aussi à travers
 - **Usages par métier**, dans la palette : pour dix-neuf domaines, une question typique, des projets prêts à ouvrir et ce qui manque encore ;
 - **Exemples** : des projets tout prêts, du lancer de dés à la détection radar, avec ce qu'il faut y regarder ;
 - Ces deux blocs montrent sans calculer : ils n'apparaissent ni dans le script Python ni dans les tirages.
-- **Partager** : tout le projet est dans le lien, rien n'est envoyé à un serveur. Celui qui l'ouvre voit une copie, et
-  son propre projet reste intact tant qu'il ne choisit pas de le remplacer.
+- **Partager** : l'onglet affiché est dans le lien, rien n'est envoyé à un serveur. Celui qui l'ouvre reçoit une copie
+  dans un nouvel onglet ; son propre projet ne change pas.
 - **Mesures (CSV)** : choisis une colonne ; les lois du catalogue sont ajustées (maximum de vraisemblance) et classées
   (critère d'Akaike). « Compatible » veut dire que l'écart maximal entre les cumuls reste sous 1,36/√n. C'est un repère
   indulgent, puisque la loi a été ajustée sur ces mêmes mesures : il écarte les mauvaises lois, il ne prouve pas la bonne.

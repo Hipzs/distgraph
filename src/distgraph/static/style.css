@@ -170,7 +170,7 @@ table.io th, table.io td { text-align: left; vertical-align: top; } table.io th 
 .slider { grid-column: 1 / -1; width: 100%; height: 16px; margin: 0; padding: 0; border: 0; background: none; appearance: none; cursor: ew-resize; touch-action: none; }
 .slider::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: var(--axis); } .slider::-moz-range-track { height: 4px; border-radius: 2px; background: var(--axis); }
 .slider::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%; background: var(--real); } .slider::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: var(--real); }
-.slide { display: grid; grid-template-columns: 1fr 84px auto; align-items: center; gap: 2px 6px; padding: 4px 12px; } .slide > select { grid-column: 1 / -1; } .slide b { overflow: hidden; text-overflow: ellipsis; } .slide + .slide { border-top: 1px solid var(--grid); }
+.slide { display: grid; grid-template-columns: 1fr auto 84px auto; align-items: center; gap: 2px 6px; padding: 4px 12px; } .slide > select { grid-column: 1 / -1; } .slide b { overflow: hidden; text-overflow: ellipsis; } .slide + .slide { border-top: 1px solid var(--grid); }
 .scope-node { width: 360px; } .chart.scope { height: auto; } .bead { fill: var(--series); stroke: var(--surface); stroke-width: 1.5; } .atom { stroke: var(--series); stroke-width: 2; stroke-dasharray: 3 3; }
 .cut { stroke: var(--series); stroke-width: 2.5; } .chart .cut-value { fill: var(--ink); font-weight: 600; paint-order: stroke; stroke: var(--surface); stroke-width: 3px; } .key.bar i { width: 3px; height: 13px; margin: 0 4.5px; }
 .keys { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 4px; } .key { display: flex; align-items: center; gap: 6px; } .key i { flex: none; width: 12px; height: 4px; border-radius: 2px; } #tip .key b { display: inline; font-size: 13px; margin-left: auto; } .scope-node .result p { margin: 4px 0; color: var(--ink-2); }
@@ -181,7 +181,7 @@ table.io th, table.io td { text-align: left; vertical-align: top; } table.io th 
 #over span { flex: 1; } #inside input { flex: 1 1 110px; font-weight: 600; } #inside .help { flex: 2 1 160px; font-weight: 400; }
 .picking .node { cursor: pointer; } .picking .node * { pointer-events: none; } .picking #canvas { cursor: crosshair; }
 #frame { position: absolute; z-index: 3; border: 1.5px solid var(--complex); background: color-mix(in srgb, var(--complex) 12%, transparent); pointer-events: none; }
-#choose[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--surface); }
+#choose[aria-pressed="true"], #choose[aria-pressed="true"]:hover:not(:disabled) { border-color: var(--accent); background: var(--accent); color: var(--surface); }
 .node.picked { outline: 3px solid var(--complex); outline-offset: 2px; }
 #make form { display: grid; gap: 10px; } #make label { display: grid; gap: 4px; } #make .check { display: flex; align-items: center; gap: 8px; } #make p, #share p, #csv p { margin: 0; color: var(--ink-2); } #csv p.error { color: var(--bad); }
 #make .end { display: flex; justify-content: flex-end; gap: 8px; } #share > input { width: 100%; margin: 12px 0; }
@@ -198,7 +198,7 @@ table.io th, table.io td { text-align: left; vertical-align: top; } table.io th 
 @media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
   header { overflow-x: auto; white-space: nowrap; padding: 6px 8px; scrollbar-width: none; }
   header button, header .file { flex: none; padding: 8px 12px; } header > * { order: 2; } #undo, #redo, #fit, #share-it { order: 1; } #file, .grow { display: none; }
-  #status { position: fixed; z-index: 6; top: 56px; left: 50%; transform: translateX(-50%); max-width: 92vw; white-space: normal; padding: 4px 12px;
+  #status { position: fixed; z-index: 6; top: 102px; left: 50%; transform: translateX(-50%); max-width: 92vw; white-space: normal; padding: 4px 12px;
     background: var(--surface); border: 1px solid var(--grid); border-radius: 14px; pointer-events: none; }
   #status:empty { display: none; }
   main { position: relative; }
@@ -268,3 +268,10 @@ table.io th, table.io td { text-align: left; vertical-align: top; } table.io th 
 .vague { display: grid; gap: 6px; margin: 8px 0; } .vague label { display: flex; gap: 6px; align-items: center; } .vague input:not([type=checkbox]) { width: 72px; }
 .map .border { stroke: var(--ink); stroke-width: 1.8; } .map .here { fill: none; stroke: var(--ink); stroke-width: 2; }
 @media (max-width: 760px) { #look { flex-wrap: wrap !important; } #look p { flex: 1 1 calc(100% - 60px); } #look .actions { order: 3; flex: 1 0 100%; flex-direction: row; } }
+#tabs { display: flex; align-items: center; gap: 4px; padding: 4px 12px; overflow-x: auto; background: var(--surface); border-bottom: 1px solid var(--grid); scrollbar-width: thin; }
+#tabs > * { flex: none; } #tabs button { white-space: nowrap; } #tabs > button { border-color: transparent; color: var(--ink-2); } #tabs > .main { color: var(--surface); } .tab .remove { padding: 0 8px; }
+.tab { display: flex; align-items: center; border: 1px solid var(--grid); border-radius: 6px; } .tab.on { border-color: var(--accent); } .tab button { border: 0; background: none; color: var(--ink-2); }
+.tab button:first-child { max-width: 200px; overflow: hidden; text-overflow: ellipsis; } .tab.on button:first-child { color: var(--ink); font-weight: 600; } .tab input { width: 150px; }
+.scale { padding: 1px 6px; font-size: 11px; min-height: 0; } .scale[aria-pressed="true"], .scale[aria-pressed="true"]:hover:not(:disabled) { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+@media (max-width: 760px) { #tabs { padding: 3px 8px; } #tabs button { min-height: 36px; } .tab .remove { min-width: 36px; } .scale { min-height: 32px; min-width: 40px; } }
+.ends { grid-column: 1 / -1; color: var(--ink-2); font-size: 11px; } .ends:empty { display: none; }

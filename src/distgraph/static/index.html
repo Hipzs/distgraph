@@ -21,10 +21,11 @@
   <button id="fit">Tout voir</button>
   <button id="export-open" title="Chiffres, Excel, document LaTeX, code Python">Exporter</button>
 </header>
+<nav id="tabs" aria-label="Onglets"></nav>
 <main>
   <nav id="palette" aria-label="Variables et blocs"><button id="fold-all"></button><section id="edges" hidden></section><section id="variables"></section><section id="mine"></section></nav>
   <div id="canvas" tabindex="-1">
-    <div id="over"><div id="guest" hidden></div><div id="inside" hidden></div><div id="pick" role="status" hidden></div><div id="look" role="status" hidden></div></div>
+    <div id="over"><div id="inside" hidden></div><div id="pick" role="status" hidden></div><div id="look" role="status" hidden></div></div>
     <svg id="wires"><g id="wire-layer"></g></svg>
     <div id="nodes"></div>
     <p id="legend"><span class="t-real"><i></i>réel</span><span class="t-complex"><i></i>complexe</span><span><i class="square"></i>discret</span><span><i class="round"></i>continu</span><span><i class="thick"></i>fil épais : vecteur</span><span class="way by-formula" title="Calculé à partir des formules, sans tirage au hasard">Analytique</span><span class="way by-draws" title="Estimé par des tirages au hasard : le résultat est approché">Monte Carlo</span></p>
@@ -87,7 +88,7 @@
 </dialog>
 <dialog id="examples">
   <h2>Exemples</h2>
-  <p>Un exemple remplace le projet affiché ; « Annuler » le rend. <button type="button" id="by-trade">Voir les usages par métier</button></p>
+  <p>Un exemple s'ouvre dans son propre onglet : ton projet ne change pas. <button type="button" id="by-trade">Voir les usages par métier</button></p>
   <div class="body"></div>
   <form method="dialog"><button>Fermer</button></form>
 </dialog>

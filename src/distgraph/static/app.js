@@ -14,7 +14,7 @@ const canvas = $("#canvas"), layer = $("#nodes"), wires = $("#wire-layer");
 const SVG = "http://www.w3.org/2000/svg";
 
 // `root` est le projet ; `graph` est ce qui est affiché : le projet, ou l'intérieur d'un bloc composé (le dernier de `inside`).
-let root, inside = [], shown = {}, guest = null;
+let root, inside = [], shown = {};
 let graph, blocks, matrices = {}, results = {}, python = "", selected = null, mode = "y";
 let view = { x: 0, y: 0, k: 1 }, asked = {}, draws = { n: 1000, seed: "" };
 let past = [], future = [], snapshot = "";
@@ -103,6 +103,77 @@ function zoomTo(id) {
   applyView();
 }
 
+// --- onglets ------------------------------------------------------------------
+// Un onglet est un cas à part : ses blocs, ses variables et son propre « Annuler ». Celui qu'on regarde vit dans
+// `root`, `past`, `view`… ; park() le range dans son objet, load() en sort un autre.
+let tabs = [], tab = null, closed = null;
+const newTab = (name, g = { nodes: [], edges: [], variables: [] }) => { const root = normalize(g); return { name, root, past: [], future: [], snapshot: JSON.stringify(root), view: null, selected: root.nodes.at(-1)?.id ?? null, inside: [], results: {}, known: {} }; };
+const park = () => tab && Object.assign(tab, { root, past, future, snapshot, view, selected, inside, results, known });
+const blank = () => !root.nodes.length && !root.variables.length;
+function freeTab(name, except) {
+  const base = name.replace(/ \d+$/, "");
+  let i = base === name ? 2 : 1, free = name;
+  while (tabs.some(t => t !== except && t.name === free)) free = `${base} ${i++}`;
+  return free;
+}
+function load(t) {
+  tab = t; evalRun++; clearTimeout(evalTimer);        // un calcul en route pour l'autre onglet est ignoré
+  ({ root, past, future, snapshot, selected, inside, results, known } = t);
+  graph = inside.length ? root.custom[inside.at(-1)] : root;
+  asked = {}; shown = {}; S.forget(); arm(null); for (const k in sweeps) delete sweeps[k]; pick(null); register(); $("#look").hidden = true;
+  $("#undo").disabled = !past.length; $("#redo").disabled = !future.length; $("#empty").hidden = graph.nodes.length > 0;
+  render(); renderTabs();
+  if (t.view) { view = t.view; applyView(); } else fit();
+  schedule();
+}
+function switchTo(t) { if (t === tab) return; park(); if (small.matches) sheet(""); load(t); store(0); }
+function openTab(t) { park(); tabs.splice(tabs.indexOf(tab) + 1, 0, t); switchTo(t); }
+/** Ferme un onglet ; s'il n'était pas vide, un bandeau propose de le rouvrir. */
+function closeTab(t, quiet = false) {
+  park();
+  const at = tabs.indexOf(t), empty = !t.root.nodes.length && !t.root.variables.length;
+  tabs.splice(at, 1);
+  if (t === tab) load(tabs[Math.min(at, tabs.length - 1)]); else renderTabs();
+  store(0);
+  if (quiet || empty) return;
+  closed = { t, at };
+  $("#look").replaceChildren(el("p", {}, `L'onglet « ${t.name} » est fermé.`), el("div", { className: "actions" }, button("Le rouvrir", () => { tabs.splice(closed.at, 0, closed.t); switchTo(closed.t); }, { className: "main" })),
+    button("×", () => { $("#look").hidden = true; }, { "aria-label": "Fermer ce message", className: "remove" }));
+  $("#look").hidden = false;
+}
+function renameTab(t, on) {
+  const field = el("input", { value: t.name, maxLength: 40, "aria-label": "Nom de l'onglet", spellcheck: false });
+  let done = false;
+  const end = keep => { if (done) return; done = true; const name = field.value.trim(); if (keep && name && name !== t.name) { t.name = name; store(0); } on.textContent = on.title = t.name; field.replaceWith(on); };       // sans redessiner la barre : le clic qui quitte le champ peut viser un autre onglet
+  field.onblur = () => end(true); field.onkeydown = e => { if (e.key === "Enter") end(true); if (e.key === "Escape") end(false); };
+  on.replaceWith(field); field.select();
+}
+function renderTabs() {
+  const bar = $("#tabs");
+  bar.replaceChildren(...tabs.map(t => {
+    const b = button(t.name, () => t === tab ? renameTab(t, b) : switchTo(t), { title: t === tab ? "Cliquer pour renommer" : t.name });
+    if (t === tab) b.setAttribute("aria-current", "page");
+    return el("div", { className: "tab" + (t === tab ? " on" : "") }, b, ...(tabs.length > 1 ? [button("×", () => closeTab(t), { className: "remove", title: "Fermer cet onglet", "aria-label": `Fermer l'onglet ${t.name}` })] : []));
+  }), button("+ Onglet", () => openTab(newTab(freeTab("Cas 1"))), { title: "Un nouvel onglet, vide" }),
+    button("Dupliquer l'onglet", () => openTab(Object.assign(newTab(freeTab(tab.name), structuredClone(root)), { view: { ...view } })), { title: "Une copie de cet onglet, pour essayer un autre cas" }),
+    ...(copied ? [button(copied.nodes.length > 1 ? `Coller ${copied.nodes.length} blocs` : "Coller le bloc", paste, { title: "Ctrl+V", className: "main" })] : []));
+  bar.querySelector(".on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+/** Le fichier du projet : l'onglet affiché en premier plan (c'est lui que lit Python), les autres dans `tabs`. */
+function everything() {
+  const now = whole(JSON.parse(snapshot));
+  // Un exemple resté intact est noté comme tel : après un rechargement, l'exemple suivant reprend encore son onglet.
+  const label = t => ({ name: t.name, ...(t.from !== undefined && !(t === tab ? past : t.past).length ? { example: true } : {}) });
+  return tabs.length < 2 && tab.name === "Cas 1" ? now : { ...now, tabs: tabs.map(t => t === tab ? label(t) : { ...label(t), graph: whole(t.root) }) };
+}
+/** Les onglets d'un fichier ; `read` contrôle et complète chaque projet. */
+function tabsOf(file, read, name = "Cas 1") {
+  const { tabs: list, ...front } = file, all = Array.isArray(list) && list.length ? list.slice(0, 50) : [{ name }];
+  let main = null;
+  const made = all.map(t => { const own = !t?.graph && !main, g = own ? front : t?.graph; if (!g) return null; Object.assign(matrices, g.matrices); const n = newTab(String(t.name ?? name).slice(0, 40), read(g)); if (t.example) n.from = null; if (own) main = n; return n; }).filter(Boolean);
+  return { made, main: main ?? made[0] };
+}
+
 // --- modifications, historique, enregistrement -------------------------------
 function changed({ redraw = true, compute = true } = {}) {
   if (inside.length) C.refreshPorts(root, inside.at(-1));
@@ -118,18 +189,21 @@ function after(redraw, compute) {
   if (compute) schedule();
   $("#undo").disabled = !past.length; $("#redo").disabled = !future.length;
   $("#empty").hidden = graph.nodes.length > 0;
+  store();
+}
+function store(wait = 500) {
   clearTimeout(saveTimer);
-  if (guest) return status("Projet reçu, pas encore enregistré");
   status("Modifications en cours…");
-  saveTimer = setTimeout(save, 500);
+  saveTimer = setTimeout(save, wait);
 }
 const whole = g => payload(g, g.custom);
 async function save() {
   const sent = snapshot;
   try {
-    await post("/api/save", { graph: whole(JSON.parse(sent)) });
+    await post("/api/save", { graph: everything() });
     if (sent === snapshot) status(saved);
     if (small.matches) setTimeout(() => $("#status").textContent === saved && status(""), 1500);
+    return true;
   } catch (e) { status("Non enregistré. " + e.message, true); }
 }
 function travel(from, to) {
@@ -218,7 +292,9 @@ async function live() {
 // Un pas « rond » : 0,01, 0,02, 0,05, 0,1…
 const nice = x => { const m = 10 ** Math.floor(Math.log10(x)); return [1, 2, 5, 10].find(k => k * m >= x * .999) * m; };
 // Étendue du curseur : les limites du réglage quand elles sont proches, sinon jusqu'au double de la valeur.
-function span(v, { min, max, int }) {
+function span(v, { min, max, int, log }) {
+  // Logarithmique : chaque pas multiplie la valeur, sur quatre à cinq puissances de 10 autour d'elle.
+  if (log && v > 0) { const d = Math.floor(Math.log10(v)); return { log: true, a: int ? Math.max(0, d - 2) : d - 2, b: d + 3, step: .01 }; }
   if (min > 0 && max <= 1) return { log: true, a: Math.log10(Math.min(1e-6, v)), b: Math.log10(v > .5 ? max : .5) };
   if (min != null && max != null && max - min <= 1) return { a: min, b: max, step: (max - min) / 100 };
   let b = v ? nice(2 * Math.abs(v)) : 5, a = min > 0 && !int ? b / 200 : min ?? -b;
@@ -236,11 +312,12 @@ function slider(field, label, limits, get, set) {
     bar.hidden = typeof v !== "number" || limits.min != null && v < limits.min || limits.max != null && v > limits.max;
     if (bar.hidden) return;
     s = span(v, limits);
-    bar.min = s.a; bar.max = s.b; bar.step = s.log ? .02 : limits.int ? 1 : "any"; bar.value = s.log ? Math.log10(v) : v;
-    bar.title = s.log ? "" : `De ${fmt(s.a)} à ${fmt(s.b)}`;
+    bar.min = s.a; bar.max = s.b; bar.step = s.log ? s.step ?? .02 : limits.int ? 1 : "any"; bar.value = s.log ? Math.log10(v) : v;
+    bar.title = s.log ? s.step ? `De ${fmt(10 ** s.a)} à ${fmt(10 ** s.b)}, échelle logarithmique` : "" : `De ${fmt(s.a)} à ${fmt(s.b)}`;
+    if (limits.ends) limits.ends.textContent = s.step && s.log ? `${fmt(10 ** s.a)} à ${fmt(10 ** s.b)}` : "";
   };
   bar.oninput = () => {
-    const x = s.log ? +(10 ** bar.value).toPrecision(2) : +Math.min(s.b, Math.max(s.a, Math.round(bar.value / s.step) * s.step)).toPrecision(10);
+    const x = s.log ? limits.int ? Math.max(1, Math.round(10 ** bar.value)) : +(10 ** bar.value).toPrecision(s.step ? 3 : 2) : +Math.min(s.b, Math.max(s.a, Math.round(bar.value / s.step) * s.step)).toPrecision(10);
     if (x === get()) return;
     field.value = set(x) ?? x; field.removeAttribute("aria-invalid"); live();
   };
@@ -275,12 +352,16 @@ function sliderRows(n) {
     field.dataset.key = `${n.id}:var:${k}`;
     // Une variable qui sert de nombre de tirages, de faces… reste entière.
     const uses = new RegExp(`\\b${k}\\b`), int = graph.nodes.some(m => blocks[m.type].params.some(p => p.kind === "int" && uses.test(m.params[p.name])));
-    const bar = slider(field, k, int ? { int, min: 1 } : v.value > 0 ? { min: 1e-9 } : {}, () => v.value, x => { v.value = x; return valueText(v); });
+    const logs = n.params.log ?? [], log = logs.includes(k), ends = el("small", { className: "ends" });
+    const bar = slider(field, k, { log, ends, ...(int ? { int, min: 1 } : log ? {} : v.value > 0 ? { min: 1e-9 } : {}) }, () => v.value, x => { v.value = x; return valueText(v); });
     field.oninput = () => { const ok = setValue(v, field.value); field.setAttribute("aria-invalid", !ok); if (ok) { changed({ redraw: false }); renderVariables(); } };
     field.onblur = () => { field.value = valueText(v); field.removeAttribute("aria-invalid"); };
     const drop = el("button", { className: "remove", "aria-label": `Retirer le curseur de ${k}`, title: "Retirer ce curseur ; la variable reste" }, "×");
-    drop.onclick = () => { n.params.vars = list.filter(o => o !== k); changed(); };
-    return el("div", { className: "slide" }, el("b", {}, k), field, drop, bar);
+    drop.onclick = () => { n.params.vars = list.filter(o => o !== k); if (n.params.log) n.params.log = n.params.log.filter(o => o !== k); changed(); };
+    const scale = button("log", () => { n.params.log = log ? logs.filter(o => o !== k) : [...logs, k]; changed(); }, { className: "scale", disabled: !log && !(v.value > 0),
+      title: v.value > 0 ? "Curseur logarithmique : chaque pas multiplie la valeur, pour passer vite de 0,01 à 1 000" : "Un curseur logarithmique demande une valeur positive" });
+    scale.setAttribute("aria-pressed", log); scale.setAttribute("aria-label", "Curseur logarithmique pour " + k);
+    return el("div", { className: "slide" }, el("b", {}, k), scale, field, drop, bar, ends);
   });
   const left = graph.variables.filter(v => !list.includes(v.name));
   const more = el("select", { "aria-label": "Ajouter un curseur" }, el("option", { value: "" }, "Ajouter un curseur…"), ...left.map(v => el("option", { value: "v:" + v.name }, v.name)), el("option", { value: "+" }, inside.length ? "Nouveau réglage" : "Nouvelle variable"));
@@ -912,7 +993,7 @@ function renderVariables() {
       const old = new RegExp(`\\b${v.name}\\b`, "g");
       for (const n of graph.nodes) for (const p of blocks[n.type].params)
         if (["int", "float", "formula"].includes(p.kind) && typeof n.params[p.name] === "string" && !(p.kind === "formula" && graph.edges.some(e => e.to === n.id && "ABCD"[e.port] === v.name))) n.params[p.name] = n.params[p.name].replace(old, to);
-      for (const n of graph.nodes) if (n.type === "sliders") n.params.vars = chosen(n).map(k => k === v.name ? to : k);
+      for (const n of graph.nodes) if (n.type === "sliders") { n.params.vars = chosen(n).map(k => k === v.name ? to : k); if (n.params.log) n.params.log = n.params.log.map(k => k === v.name ? to : k); }
         else if (["curve", "map"].includes(n.type)) for (const k of ["x", "by", "y"]) if (n.params[k] === v.name) n.params[k] = to;
       for (const s of graph.scenarios ?? []) if (v.name in s.values) { s.values[to] = s.values[v.name]; delete s.values[v.name]; }
       for (const k of graph.search?.knobs ?? []) if (k.name === v.name) k.name = to;
@@ -1014,21 +1095,35 @@ function insert(type, base, params, x, y) {
 // Copier-coller : le bloc et ses réglages, sans ses fils.
 let copied = null;
 const chosenIds = () => picked?.size ? [...picked] : selected ? [selected] : [];
-/** Copie les blocs choisis, avec les fils qui les relient entre eux. */
+/** Copie les blocs choisis, avec les fils qui les relient, leurs variables et leurs blocs composés : ils se collent aussi dans un autre onglet. */
 function copy(ids = chosenIds()) {
-  const has = new Set(ids);
-  copied = structuredClone({ nodes: graph.nodes.filter(n => has.has(n.id)), edges: graph.edges.filter(e => has.has(e.from) && has.has(e.to)) });
+  const has = new Set(ids), nodes = graph.nodes.filter(n => has.has(n.id));
+  const read = new Set(nodes.flatMap(n => Object.values(n.params).flat()).flatMap(v => typeof v === "string" ? v.match(/[A-Za-z]\w*/g) ?? [] : []));
+  copied = { tab, ...structuredClone({ nodes, edges: graph.edges.filter(e => has.has(e.from) && has.has(e.to)), variables: graph.variables.filter(v => read.has(v.name)), custom: C.closure(nodes, root.custom) }) };
   const text = ids.length > 1 ? `${ids.length} blocs copiés` : `« ${copied.nodes[0].name} » copié`;
   status(text); setTimeout(() => $("#status").textContent === text && status(""), 2000);
+  renderTabs();
 }
 function paste() {
-  const { nodes, edges } = structuredClone(copied);
-  if (nodes.length === 1) { const n = nodes[0]; return insert(n.type, n.name.replace(/ \d+$/, ""), n.params, n.x + 32, n.y + 32); }
+  const { tab: from, ...rest } = copied, { nodes: all, edges, variables, custom } = structuredClone(rest);
+  const nodes = inside.length ? all : all.filter(n => !["input", "output"].includes(n.type));        // une entrée n'a de sens que dans un bloc composé
+  if (!nodes.length) return status("Une entrée ou une sortie se colle seulement à l'intérieur d'un bloc composé.", true);
+  if (inside.some(p => p in custom)) return status("Un bloc ne peut pas se contenir lui-même.", true);
+  if (from !== tab || Object.keys(custom).some(k => !root.custom[k])) { const to = C.merge({ custom }, root.custom, matrices); for (const n of nodes) n.type = to[n.type] ?? n.type; register(); }
+  // Une variable du même nom garde la valeur de cet onglet ; une variable absente vient avec le bloc.
+  for (const v of variables) if (!graph.variables.some(o => o.name === v.name)) graph.variables.push(v);
+  if (from !== tab) {
+    const mid = (k, size) => (Math.min(...nodes.map(n => n[k])) + Math.max(...nodes.map(n => n[k])) + size) / 2;
+    const dx = Math.round((canvas.clientWidth / 2 - view.x) / view.k - mid("x", 248)), dy = Math.round((canvas.clientHeight / 2 - view.y) / view.k - mid("y", 300));
+    for (const n of nodes) { n.x += dx; n.y += dy; }
+  }
+  if (nodes.length === 1) { const n = nodes[0], d = from === tab ? 32 : 0; return insert(n.type, n.name.replace(/ \d+$/, ""), n.params, n.x + d, n.y + d); }
   let next = 1 + Math.max(0, ...graph.nodes.map(n => +n.id.slice(1) || 0));
-  const ids = {};
-  do for (const n of nodes) { n.x += 32; n.y += 32; } while (nodes.some(n => graph.nodes.some(m => Math.abs(m.x - n.x) < 24 && Math.abs(m.y - n.y) < 24)));
+  const ids = {}, shift = () => { for (const n of nodes) { n.x += 32; n.y += 32; } };
+  if (from === tab) shift();
+  while (nodes.some(n => graph.nodes.some(m => Math.abs(m.x - n.x) < 24 && Math.abs(m.y - n.y) < 24))) shift();
   for (const n of nodes) { n.id = ids[n.id] = "n" + next++; n.name = freeName(n.name.replace(/ \d+$/, "")); graph.nodes.push(n); }
-  for (const e of edges) graph.edges.push({ ...e, from: ids[e.from], to: ids[e.to] });
+  for (const e of edges) if (ids[e.from] && ids[e.to]) graph.edges.push({ ...e, from: ids[e.from], to: ids[e.to] });
   selected = nodes.at(-1).id; pick(Object.values(ids)); changed();
 }
 /** Supprime plusieurs blocs d'un coup : un seul « Annuler » les rend tous. */
@@ -2060,10 +2155,10 @@ function detail() {
     const src = graph.edges.filter(e => e.to === n.id && e.port === i).map(e => node(e.from).name + (e.out ? ` ${blocks[node(e.from).type].outputs[e.out]}` : "") + (typeOf(source(e)) ? ` (${typeName(source(e))})` : ""));
     return inp.name + " ← " + (src.join(" + ") || (b.fallback[i] ? String(n.params[b.fallback[i]] ?? 0) : "rien de branché"));
   });
-  const twin = el("button", { title: "Ctrl+C puis Ctrl+V" }, "Dupliquer"), drop = el("button", { title: "Suppr" }, "Supprimer");
+  const take = button("Copier", () => copy([n.id]), { title: "Ctrl+C ; à coller ici ou dans un autre onglet" }), twin = el("button", { title: "Ctrl+C puis Ctrl+V" }, "Dupliquer"), drop = el("button", { title: "Suppr" }, "Supprimer");
   twin.onclick = () => { copy([n.id]); paste(); if (small.matches) { sheet(""); zoomTo(selected); } };
   drop.onclick = () => { remove(n.id); sheet(""); };
-  const parts = [el("h1", {}, n.name, ...(r && !r.error && !b.panel ? [" ", way(r)] : [])), el("div", { className: "actions" }, twin, drop), el("p", {}, (b.law ? "Loi : " + b.label : b.label) + ". " + b.help),
+  const parts = [el("h1", {}, n.name, ...(r && !r.error && !b.panel ? [" ", way(r)] : [])), el("div", { className: "actions" }, take, twin, drop), el("p", {}, (b.law ? "Loi : " + b.label : b.label) + ". " + b.help),
     el("table", { className: "io" }, io(flows.length > 1 ? "Entrées" : "Entrée", flows), b.outputs?.length > 1 ? io("Sorties", b.outputs) : io("Sortie", [b.output + (typeOf(r) ? " : " + typeName(r) : "")]))];
   if (b.panel) return box.replaceChildren(parts[0], parts[1], el("p", {}, b.help), ...(n.type === "scope" ? inspectScope(n) : n.type === "curve" ? inspectCurve(n) : n.type === "map" ? inspectMap(n) : n.type === "profile" ? inspectProfile(n) : []));
   if (b.custom) parts.splice(2, 0, el("div", { className: "actions" }, button("Voir et modifier l'intérieur", () => enter(n.type)), keeper(n.type)));
@@ -2304,7 +2399,7 @@ function showPicked() {
   if (!picked) return;
   bar.replaceChildren(el("span", {}, n ? `${n} bloc${n > 1 ? "s choisis" : " choisi"}` : "Trace un rectangle sur le fond, ou touche les blocs un par un"),
     ...(n ? [button("Réunir en un bloc", () => make(ids), { disabled: !ids.length, className: "main", title: "Un seul bloc qui contient ceux-ci. Les Scopes et les curseurs restent dehors." }),
-      button("Dupliquer", () => { copy(); paste(); }, { title: "Ctrl+C puis Ctrl+V" }), button("Supprimer", () => removeAll([...picked]), { title: "Suppr" })]
+      button("Copier", () => copy(), { title: "Ctrl+C ; à coller ici ou dans un autre onglet" }), button("Dupliquer", () => { copy(); paste(); }, { title: "Ctrl+C puis Ctrl+V" }), button("Supprimer", () => removeAll([...picked]), { title: "Suppr" })]
       : [button("Partir d'un bloc vide", () => make([]))]), button("Terminer", () => pick(null), { title: "Échap" }));
 }
 $("#choose").onclick = () => { if (small.matches) sheet(""); pick(picked ? null : []); };
@@ -2403,23 +2498,24 @@ async function share() {
   }
   const box = $("#share"), field = box.querySelector("input"), copy = box.querySelector("[type=button]");
   field.value = url; copy.textContent = "Copier";
-  box.querySelector("p").textContent = "Tout le projet est dans ce lien : la personne qui l'ouvre reçoit une copie, et tes prochaines modifications n'y seront pas." + (long ? ` Il est long (${url.length.toLocaleString("fr-FR")} caractères) : certaines messageries peuvent le couper.` : "");
+  box.querySelector("p").textContent = (tabs.length > 1 ? `L'onglet « ${tab.name} » est dans ce lien : ` : "Tout le projet est dans ce lien : ") + "la personne qui l'ouvre reçoit une copie, et tes prochaines modifications n'y seront pas." + (long ? ` Il est long (${url.length.toLocaleString("fr-FR")} caractères) : certaines messageries peuvent le couper.` : "");
   copy.onclick = async () => { try { await navigator.clipboard.writeText(url); } catch { field.select(); document.execCommand("copy"); } copy.textContent = "Copié"; };
   box.showModal(); field.select();
 }
-// Un projet reçu par lien ne remplace celui de la personne que si elle le demande.
+// Un projet reçu par lien s'ouvre dans son onglet : rien n'est remplacé.
 async function receive() {
-  if (!location.hash.startsWith("#p=")) return;
-  const own = snapshot;
+  if (!location.hash.startsWith("#p=")) return {};
   try {
     const g = await C.unpack(location.hash.slice(3)), next = normalize(C.clean(g, simple()));
-    guest = { own, matrices }; matrices = { ...matrices, ...g.matrices }; root = graph = next; register(); snapshot = JSON.stringify(root);
-  } catch { history.replaceState(null, "", location.pathname + location.search); return "Ce lien est incomplet ou abîmé : demande-le à nouveau."; }
-  const end = () => { guest = null; $("#guest").hidden = true; history.replaceState(null, "", location.pathname + location.search); };
-  $("#guest").replaceChildren(el("span", {}, "Projet reçu par un lien"),
-    button("Le garder à la place du mien", () => { past.unshift(own); $("#undo").disabled = false; end(); save(); }, { className: "main" }),
-    button("Revenir au mien", () => { matrices = guest.matrices; root = graph = JSON.parse(own); snapshot = own; inside = []; past = []; future = []; selected = graph.nodes.at(-1)?.id ?? null; register(); end(); $("#undo").disabled = $("#redo").disabled = true; status(""); go(); }));
-  $("#guest").hidden = false;
+    Object.assign(matrices, g.matrices);
+    return { got: newTab(freeTab("Projet reçu"), next) };
+  } catch { return { broken: "Ce lien est incomplet ou abîmé : demande-le à nouveau." }; }
+  finally { history.replaceState(null, "", location.pathname + location.search); }
+}
+function received(t) {
+  $("#look").replaceChildren(el("p", {}, "Projet reçu par un lien, ouvert dans un nouvel onglet. Les autres onglets n'ont pas changé."),
+    el("div", { className: "actions" }, button("Ne pas le garder", () => closeTab(t, true))), button("×", () => { $("#look").hidden = true; }, { title: "Le garder", "aria-label": "Fermer ce message", className: "remove" }));
+  $("#look").hidden = false;
 }
 
 // --- matrice de covariance ------------------------------------------------------
@@ -2488,27 +2584,24 @@ function helpFor(type) {
   const rank = e => (e.graph.nodes.find(n => n.id === e.select)?.type === type ? 0 : 100) + e.graph.nodes.length;
   return [...project.examples, ...project.projects].filter(e => e.graph?.nodes.some(n => n.type === type)).sort((a, b) => rank(a) - rank(b));
 }
-const ASIDE = "distgraph-de-cote";      // le projet quitté pour un exemple : il survit à un rechargement de la page
-let aside = null;
-try { aside = JSON.parse(localStorage.getItem(ASIDE)); } catch { /* stockage refusé : il ne vit que le temps de la visite */ }
-function setAside(g) {
-  aside = g;
-  try { g ? localStorage.setItem(ASIDE, JSON.stringify(g)) : localStorage.removeItem(ASIDE); } catch { /* idem */ }
-}
+const ASIDE = "distgraph-de-cote";      // ancienne façon de garder le projet pendant un exemple : repris en onglet au démarrage
+/** Quitte un exemple : son onglet se ferme s'il n'a pas été modifié. */
 function backToMine() {
-  inside = []; shown = {}; pick(null); root = graph = normalize(aside); results = {}; S.forget(); selected = null; setAside(null); $("#look").hidden = true; changed(); fit();
+  const t = tab, to = tabs.includes(t.from) ? t.from : tabs.find(o => o !== t && o.from === undefined) ?? tabs.find(o => o !== t);
+  if (past.length) switchTo(to); else { switchTo(to); closeTab(t, true); }
 }
-const BACK = () => button("Revenir à mon projet", backToMine, { className: "main" });
 function showExample(type, k = 0) {
   const all = helpFor(type), e = all[k % all.length];
-  if (!aside && root.nodes.length) setAside(structuredClone(root));
   openExample(e, all.length > 1 ? [button("Autre exemple", () => showExample(type, k + 1))] : []);
   select(graph.nodes.find(n => n.id === e.select && n.type === type)?.id ?? graph.nodes.find(n => n.type === type).id);
 }
+/** Un exemple s'ouvre dans son onglet ; un onglet vide, ou un exemple resté intact, est réutilisé. */
 function openExample(e, more = []) {
-  inside = []; shown = {}; pick(null); root = graph = normalize(structuredClone(e.graph)); results = {}; S.forget(); selected = e.select; changed(); fit();
+  const seen = tab.from !== undefined && !past.length, t = Object.assign(newTab(freeTab(e.title.slice(0, 40), seen ? tab : null), structuredClone(e.graph)), { selected: e.select, from: seen ? tab.from : blank() ? null : tab });
+  if (seen || blank()) { tabs[tabs.indexOf(tab)] = t; load(t); store(0); } else openTab(t);
+  const back = tabs.length > 1 ? [button("Revenir à mon projet", backToMine, { className: "main" })] : [];
   $("#look").replaceChildren(el("p", {}, el("b", {}, e.title + (/[?!]$/.test(e.title) ? " " : ". ")), e.look),
-    ...(aside || more.length ? [el("div", { className: "actions" }, ...(aside ? [BACK()] : []), ...more)] : []), button("×", () => { $("#look").hidden = true; setAside(null); }, { title: "Rester sur cet exemple", "aria-label": "Fermer l'explication", className: "remove" }));
+    ...(back.length || more.length ? [el("div", { className: "actions" }, ...back, ...more)] : []), button("×", () => { $("#look").hidden = true; }, { title: "Rester sur cet exemple", "aria-label": "Fermer l'explication", className: "remove" }));
   $("#look").hidden = false;
 }
 $("#by-trade").onclick = () => { $("#examples").close(); teach(trades); };
@@ -2527,7 +2620,7 @@ $("#export-open").onclick = () => {
   const get = kind => async () => {
     say.className = "say"; say.textContent = kind === "tex" ? "Écriture du document… SymPy développe chaque calcul, une demi-minute au plus." : "Préparation du fichier…";
     try {
-      const f = await post("/api/export", { graph: payload(root, root.custom), kind, title: String($("#file").textContent).replace(/\.json$/, "") });
+      const f = await post("/api/export", { graph: payload(root, root.custom), kind, title: tabs.length > 1 ? tab.name : String($("#file").textContent).replace(/\.json$/, "") });
       download(f.data ? Uint8Array.from(atob(f.data), c => c.charCodeAt(0)) : f.text, f.name, f.mime); say.textContent = `${f.name} est téléchargé.`;
     } catch (e) { say.className = "say error"; say.textContent = e.message; }
   };
@@ -2546,13 +2639,17 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => insp
 
 const project = web ? await web.project() : await (await fetch("/api/project")).json();
 matrices = project.graph.matrices ?? {};
-root = graph = normalize(project.graph);
+const opened = tabsOf(project.graph, g => g);
+tabs = opened.made; ({ root } = opened.main); graph = root;
 const simple = () => ({ ...Object.fromEntries(project.blocks.map(b => [b.type, b])), ...PANELS });
 blocks = simple();
 units.setTable(project.units);
 register();
-snapshot = JSON.stringify(root);
-const broken = await receive();
+let first = opened.main, aside = null;
+try { aside = JSON.parse(localStorage.getItem(ASIDE)); } catch { /* stockage refusé */ }
+if (aside) tabs.unshift(first = newTab(freeTab("Mon projet"), aside));
+const { got, broken } = await receive();
+if (got) tabs.push(first = got);
 addEventListener("hashchange", () => location.hash.startsWith("#p=") && location.reload());
 for (const group of new Set(project.examples.map(e => e.group)))
   $("#examples .body").append(el("h3", {}, group), el("div", { className: "cards" }, ...project.examples.filter(e => e.group === group).map(e => {
@@ -2575,24 +2672,24 @@ for (const g of new Set(project.blocks.filter(b => !b.old).map(b => b.group))) {
   $("#palette").append(folding(g, ...items));
 }
 foldLabel();
-if (aside) { $("#look").replaceChildren(el("p", {}, "Ton projet est de côté pendant que tu regardes un exemple."), el("div", { className: "actions" }, BACK()), button("×", () => { $("#look").hidden = true; setAside(null); }, { title: "Rester sur cet exemple", "aria-label": "Fermer", className: "remove" })); $("#look").hidden = false; }
-$("#undo").disabled = $("#redo").disabled = true;
-$("#empty").hidden = graph.nodes.length > 0;
-selected = graph.nodes.at(-1)?.id ?? null;
 if (web) {
   $("#web").hidden = false;
-  $("#save-file").onclick = () => download(JSON.stringify(whole(root), null, 2), "projet.json", "application/json");
+  $("#save-file").onclick = () => download(JSON.stringify(everything(), null, 2), "projet.json", "application/json");
   $("#open-file").onchange = async e => {
     const file = e.target.files[0]; e.target.value = "";
     if (!file) return;
     try {
-      const g = JSON.parse(await file.text());
-      const next = normalize(C.clean(g, simple()));
-      Object.assign(matrices, g.matrices);
-      inside = []; shown = {}; pick(null); root = graph = next; results = {}; computing = true; S.forget(); selected = null; changed(); fit();
+      const { made, main } = tabsOf(JSON.parse(await file.text()), g => C.clean(g, simple()), file.name.replace(/\.json$/i, ""));
+      const old = blank() ? tab : null;
+      for (const t of made) { t.name = freeTab(t.name); tabs.push(t); }
+      switchTo(main); if (old) closeTab(old, true);
     } catch { status("Ce fichier n'est pas un projet distgraph.", true); }
   };
   web.onProgress(text => status(text));
 }
 assistant();
-render(); fit(); await compute(); if (broken) status(broken, true); else if (web) status(""); fit();
+load(first);
+if (got) received(got);
+if (got || aside) save().then(ok => { if (ok) try { localStorage.removeItem(ASIDE); } catch { /* idem */ } });
+clearTimeout(evalTimer); await compute(); if (broken) status(broken, true); else if (web) status("");
+if (tab === first && !first.past.length) fit();

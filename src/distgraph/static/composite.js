@@ -129,14 +129,16 @@ export function bundle(id, custom, matrices) {
 }
 /** Ajoute un bloc de la librairie au projet. Une définition différente sous le même nom de code n'est jamais écrasée. */
 export function bring(pack, custom, matrices) {
-  let text = JSON.stringify(pack.custom), id = pack.id;
-  const clash = Object.keys(pack.custom).some(k => custom[k] && JSON.stringify(custom[k]) !== JSON.stringify(pack.custom[k]));
-  if (clash) for (const k of Object.keys(pack.custom)) { const to = newId(); text = text.replaceAll(JSON.stringify(k), JSON.stringify(to)); if (k === pack.id) id = to; }
-  Object.assign(custom, JSON.parse(text)); Object.assign(matrices, pack.matrices);
-  return id;
+  return merge(pack, custom, matrices)[pack.id] ?? pack.id;
 }
-
-/** Remet un projet lu dans un fichier ou un lien en forme ; erreur s'il contient autre chose que des blocs connus. */
+/** Ajoute des définitions à un projet ; en cas de conflit elles prennent de nouveaux identifiants, donnés par la réponse. */
+export function merge(pack, custom, matrices) {
+  let text = JSON.stringify(pack.custom);
+  const to = {}, clash = Object.keys(pack.custom).some(k => custom[k] && JSON.stringify(custom[k]) !== JSON.stringify(pack.custom[k]));
+  if (clash) for (const k of Object.keys(pack.custom)) text = text.replaceAll(JSON.stringify(k), JSON.stringify(to[k] = newId()));
+  Object.assign(custom, JSON.parse(text)); Object.assign(matrices, pack.matrices);
+  return to;
+}
 export function clean(g, known) {
   const part = d => {
     if (!Array.isArray(d?.nodes)) throw new Error("projet illisible");

@@ -79,3 +79,12 @@ def test_examples_follow_the_chapters_of_the_blocks():
     groups = list(dict.fromkeys(e["group"] for e in EXAMPLES))
     assert groups == [c for c in order if c in groups]
     assert len({e["id"] for e in EXAMPLES}) == len(EXAMPLES) == 31
+
+
+def test_a_file_with_tabs_opens_on_the_visible_one(tmp_path):
+    import json
+    from distgraph.graph import Graph
+    front, other = (next(e["graph"] for e in EXAMPLES if e["id"] == i) for i in ("deux-des", "meteo"))
+    path = tmp_path / "p.json"
+    path.write_text(json.dumps({**front, "tabs": [{"name": "Météo", "graph": other}, {"name": "Dés"}]}), "utf-8")
+    assert "Dé rouge" in Graph.load(path).names()
