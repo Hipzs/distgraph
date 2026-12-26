@@ -57,9 +57,19 @@ Déjà là : le menu « Exemples », treize projets tout prêts avec une explica
 - [ ] **Queues et événements rares** : estimer des probabilités très faibles, que la simulation simple rate.
 - [ ] **Processus dans le temps** : marche aléatoire, bruit corrélé, chaîne de Markov.
 - [ ] **Bloc « Courbe », la suite** : carte en couleurs selon deux variables, et un résultat tracé contre un autre (Pd contre Pfa).
+- [ ] **Mélange de lois** : par exemple 90 % de bruit normal et 10 % de pics, avec les proportions réglables.
+- [ ] **Saturation et quantification** : l'effet d'un convertisseur analogique-numérique sur un signal.
+- [ ] **Loi dessinée au doigt** : tracer la courbe, qui devient une source.
+- [ ] **D'où vient l'incertitude** : la part de chaque entrée dans la variation du résultat.
+- [ ] **Calcul à l'envers** : trouver l'entrée qui donne la sortie voulue.
+- [ ] **Décision avec des coûts** : le meilleur seuil quand une fausse alarme et un raté ne coûtent pas pareil.
+- [ ] **Seuil adaptatif (CFAR)** : un seuil radar qui suit le bruit voisin.
+- [ ] **Fiabilité** : durée de vie d'un système dont les pièces sont en série ou en parallèle.
 
 ## Fait
 
+- [x] Bloc « Scope d'une loi » : PDF, CDF, queue, quantiles, taux de risque et nombres clés.
+- [x] Photo du projet et image de chaque graphique.
 - [x] Bloc « Deux variables ensemble » : nuage, corrélation, part expliquée.
 - [x] Lois de Student, Weibull, Rayleigh, Rice, Nakagami et K.
 - [x] Bloc « Courbe » : un résultat selon une variable, avec une courbe par valeur d'une deuxième.
