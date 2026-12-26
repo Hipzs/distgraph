@@ -3,7 +3,7 @@
 
 // Le modèle parle français : blocs, réglages et choix portent pour lui les mots de l'interface, ou ceux-ci quand
 // ils sont plus proches de ce que les gens disent. Un petit modèle confond `abs2` et `square`, pas leurs noms.
-const TYPES = { bernoulli: "oui ou non", constant: "constante", modulus: "signal tournant", component: "élément", reduce: "résumer", repeat: "répéter", affine: "multiplier et ajouter", where: "si", db: "décibels", detect: "détection", distance: "écart", roc: "séparabilité", qq: "quantiles", likelihood: "vraisemblance", power: "puissance", joint: "lien" };
+const TYPES = { bernoulli: "oui ou non", constant: "constante", modulus: "signal tournant", component: "élément", reduce: "résumer", repeat: "répéter", affine: "multiplier et ajouter", where: "si", db: "décibels", convert: "convertisseur", detect: "détection", distance: "écart", roc: "séparabilité", qq: "quantiles", likelihood: "vraisemblance", power: "puissance", joint: "lien" };
 const SYNONYMS = { normal: ["gaussienne"], die: ["dés"], bernoulli: ["pile ou face"], exponential: ["exponentiel"] };
 const PARAMS = {
   modulus: { radius: "module", m: "phases" }, complex_normal: { var: "variance", re: "partie réelle", im: "partie imaginaire" }, compare: { value: "valeur" }, affine: { a: "facteur", b: "ajout" },

@@ -67,6 +67,13 @@ Les complexes n'étant pas ordonnés, maximum et k-ième élément demandent d'a
 `z.abs2()`, `z.real()`, `z.imag()` ou `z.phase()` (bloc « Fonction »).
 Dans l'interface, « Tirer des points » télécharge un CSV, pour un bloc ou pour tous à la fois.
 
+## Saturation et quantification
+
+Le bloc du même nom, ou `x.convert(A, bits)` en Python, fait ce que fait un convertisseur analogique-numérique : bloquer la valeur
+entre −A et A, puis l'arrondir au milieu d'une des 2^bits tranches. Sans `bits`, il sature seulement. Un complexe est converti partie
+par partie. La loi quantifiée d'une loi réelle exacte est exacte. Le panneau donne la part saturée, l'erreur efficace, le rapport
+signal sur erreur et la pleine échelle qui le rend le meilleur.
+
 ## Décibels
 
 `x.db()` vaut 10·log₁₀(x), pour une puissance ; `x.db("amplitude")` vaut 20·log₁₀|x| et accepte un complexe

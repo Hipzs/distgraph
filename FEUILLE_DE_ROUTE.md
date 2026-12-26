@@ -1,97 +1,77 @@
 # Feuille de route
 
-## But
-
 > distgraph rend le calcul de probabilités visuel et exact : assez simple pour apprendre,
 > assez puissant pour les usages professionnels.
 
-Le projet cherche l'équilibre entre l'enseignement et l'usage professionnel, pour le plus grand nombre.
-Les domaines particuliers, comme la détection, servent d'exemples et n'apparaissent pas dans la description.
+Chaque action a un numéro, qui ne change pas : « fais la 12 » suffit. Une action terminée est retirée de la liste.
+Les notes sur 10 sont celles du propriétaire du projet ; sans note, l'ordre n'est pas décidé.
 
 ## Priorités
 
-| Ordre | Chantier | Note |
+| N° | Action | En une phrase | Note |
+|---|---|---|---|
+| 1 | Calcul à l'envers | Tu donnes le résultat voulu (une probabilité, un quantile, une moyenne) et l'outil trouve les réglages qui y mènent. | 9/10 |
+| 2 | Apprendre des mesures (bayésien) | Tu pars d'une idée de départ, tu ajoutes des mesures, et la loi se corrige toute seule. | 9/10 |
+| 3 | Document explicatif | Un document LaTeX, écrit à partir du projet, explique chaque bloc, ses formules et ses calculs. | 8/10 |
+| 4 | Exporter les chiffres | Moyennes, quantiles et probabilités de tous les blocs partent dans un tableau CSV ou en Python. | 7/10 |
+
+Déjà là pour la 1 : « Trouver une variable », qui règle une seule variable pour une moyenne ou une Pd voulue.
+
+## Découvrir : pour les débutants
+
+| N° | Action | En une phrase | Note |
+|---|---|---|---|
+| 5 | Tirer au hasard sous les yeux | Un bouton fait tomber les valeurs une par une, et leur tas prend peu à peu la forme de la courbe. | |
+| 6 | Le résultat en français | À côté des chiffres, une phrase : « environ 2 fois sur 3, tu obtiens entre 5 et 9 ». | |
+| 7 | Deviner avant de voir | L'outil demande ton avis, puis montre la réponse à côté. | |
+| 8 | Leçons d'une minute | Le site montre quoi toucher, attend que ce soit fait, puis explique ; du dé aux cas avancés. | 5/10 |
+| 9 | Défis | Un but à atteindre, par exemple « dépasser 10 une fois sur quatre », vérifié automatiquement. | |
+| 10 | Page d'accueil | Une première page dit en une phrase à quoi sert l'outil et propose par où commencer. | 2/10 |
+| 11 | Mode simple | Un bouton cache les blocs et les réglages avancés. | 2/10 |
+
+## Professionnels : tous les métiers (7/10 pour l'ensemble)
+
+| N° | Action | En une phrase | Pour qui |
+|---|---|---|---|
+| 12 | D'où vient l'incertitude | Un classement montre quelle entrée fait le plus varier le résultat, donc quoi améliorer d'abord. | tous |
+| 13 | Formule libre | Un bloc où tu écris ta propre formule, par exemple `P*V/(R*T)`, au lieu d'enchaîner dix blocs. | tous |
+| 14 | Lier des entrées | Dire que deux sources varient ensemble, quelle que soit leur loi, au lieu de les croire indépendantes. | finance, structures, météo |
+| 15 | Avis d'expert | Créer une loi à partir de trois valeurs : pessimiste, probable, optimiste. | projets, énergie, risque |
+| 16 | Événements très rares | Estimer des chances comme une sur un milliard, que la simulation simple ne voit jamais. | sûreté, puces, radar |
+| 17 | Hasard ou ignorance | Séparer ce qui varie vraiment de ce qu'on connaît mal, et montrer les deux sur la courbe. | nucléaire, spatial, risque |
+| 18 | Précision d'une estimation | Dire à combien près on connaît un paramètre après n mesures, et combien il en faut. | essais, laboratoires |
+| 19 | Comparer des scénarios | Garder plusieurs jeux de réglages d'un même projet et lire leurs résultats côte à côte. | tous |
+| 20 | Preuve du calcul | Noter la version, la graine et le nombre de tirages, et dire si la simulation a assez tourné. | métiers réglementés |
+| 21 | Unités | Écrire 5 mV ou 3 km, et refuser d'additionner des volts et des mètres. | ingénierie |
+
+## Professionnels : par métier
+
+| N° | Action | En une phrase | Pour qui |
+|---|---|---|---|
+| 22 | Tolérances de fabrication | Donner une limite basse et une limite haute, et lire le taux de rebut et l'indice Cpk. | industrie |
+| 23 | Budget d'incertitude de mesure | Un tableau dit ce que chaque source d'erreur apporte, avec l'intervalle à 95 % demandé par la norme GUM. | métrologie |
+| 24 | Panne d'un système | Mettre des pièces en série, en parallèle ou « 2 sur 3 », et lire la durée de vie de l'ensemble. | fiabilité |
+| 25 | Durées de vie incomplètes | Trouver la loi des pannes même quand certaines pièces marchent encore à la fin de l'essai. | fiabilité, médical |
+| 26 | Résistance contre charge | Comparer ce qu'un ouvrage supporte à ce qu'il subit, et lire l'indice de sûreté β. | génie civil |
+| 27 | La crue du siècle | Estimer, à partir de relevés, la valeur dépassée une fois tous les cent ans. | hydrologie, vent, mer |
+| 28 | Pertes cumulées | Additionner un nombre inconnu de sinistres de taille inconnue, et lire la perte du pire cas. | assurance, banque |
+| 29 | Décider avec des coûts | Trouver le meilleur choix quand se tromper dans un sens coûte plus cher que dans l'autre. | stocks, détection, médical |
+| 30 | Durée et coût d'un projet | Enchaîner des tâches incertaines et lire la date et le budget tenus 8 fois sur 10. | gestion de projet |
+| 31 | File d'attente | Prévoir l'attente quand les demandes arrivent au hasard sur un nombre limité de serveurs. | informatique, services |
+| 32 | Cibles qui scintillent | Calculer la détection quand l'écho varie (modèles de Swerling) et qu'on cumule plusieurs impulsions. | radar |
+| 33 | Seuil qui suit le bruit | Régler le seuil d'après les cases voisines (CFAR), et mesurer ce que cela fait perdre. | radar |
+
+## Outils
+
+| N° | Action | En une phrase |
 |---|---|---|
-| 1 | Fiche explicative générée depuis le graphe | 8/10 |
-| 2 | Blocs professionnels et export | 7/10 |
-| 3 | Exemples guidés | 5/10 |
-| 4 | Page d'accueil et mode simple | 2/10 |
+| 34 | Évolution dans le temps | Suivre une quantité pas à pas : marche au hasard, bruit qui a de la mémoire, états qui s'enchaînent. |
+| 35 | Carte en couleurs | Montrer un résultat selon deux variables à la fois, ou un résultat contre un autre. |
+| 36 | Loi dessinée au doigt | Tracer une courbe à la main, qui devient une source. |
+| 37 | Fils colorés dès le départ | Donner leur couleur aux fils sans attendre le premier calcul (à décider). |
 
-### 1. Fiche explicative générée depuis le graphe (8/10)
+## Déjà possible
 
-Expliquer ce que fait un graphe, dans un document LaTeX compilable.
-
-- [ ] Résumé : les grandes entrées et les grandes sorties du graphe.
-- [ ] Explication de tous les blocs, des entrées vers les sorties.
-- [ ] Formules de probabilité de chaque bloc.
-- [ ] Développement des calculs, étape par étape.
-
-Déjà là : la formule et l'espérance en LaTeX des résultats exacts (`x.formula()`, `x.mean_formula()`),
-et l'ordre des blocs (`Graph.order()`). Les développements et l'assemblage en document sont à écrire.
-À prévoir : un bloc simulé n'a pas de formule exacte, la fiche doit le dire.
-
-### 2. Blocs professionnels et export (7/10)
-
-- [ ] Blocs prêts à l'emploi : lois usuelles, seuils, probabilités de dépassement.
-- [ ] Export des résultats en Python ou en CSV.
-
-Déjà là : 15 lois dans le bloc « Source », les blocs « Seuil », « Comparer » et « Test de détection »,
-le script Python équivalent au graphe et le CSV des tirages.
-À préciser : les blocs qui manquent, et l'export des résultats eux-mêmes (moyennes, quantiles, probabilités).
-
-### 3. Exemples guidés (5/10)
-
-- [ ] Parcours pas à pas, du lancer de dés aux cas avancés.
-
-Déjà là : le menu « Exemples », treize projets tout prêts avec une explication chacun.
-
-### 4. Page d'accueil et mode simple (2/10)
-
-- [ ] Page d'accueil claire, avec la phrase du but.
-- [ ] Mode simple qui masque les options avancées.
-
-## Découvrir
-
-Aider un débutant à comprendre les distributions.
-
-- [ ] **Lancer pour de vrai** : un bouton « Tirer » ; les valeurs tombent une par une et l'histogramme se rapproche de la courbe.
-- [ ] **Le résultat en phrase** : « environ 2 fois sur 3, tu obtiens entre 5 et 9 », à côté des chiffres.
-- [ ] **Devine d'abord** : répondre avant de voir le résultat, puis comparer.
-- [ ] **Leçons courtes** : 5 à 8 étapes d'une minute, où le site montre quoi toucher et attend que ce soit fait.
-- [ ] **Défis** : « règle le dé pour dépasser 10 une fois sur quatre », avec validation automatique.
-- [x] **Quelle loi choisir ?** : quelques questions simples qui mènent à la bonne loi.
-- [x] **Fiche de chaque loi** : un exemple courant, l'effet de chaque réglage, les lois voisines.
-- [x] **Lexique** : les mots du panneau de détail s'expliquent d'un toucher.
-
-## Pour plus tard
-
-- [ ] **Mise à jour bayésienne** : partir d'une loi a priori, ajouter des mesures, obtenir la loi a posteriori.
-- [ ] **Estimation** : à partir de n mesures, l'intervalle de confiance d'un paramètre et la précision atteignable.
-- [ ] **Queues et événements rares** : estimer des probabilités très faibles, que la simulation simple rate.
-- [ ] **Processus dans le temps** : marche aléatoire, bruit corrélé, chaîne de Markov.
-- [ ] **Bloc « Courbe », la suite** : carte en couleurs selon deux variables, et un résultat tracé contre un autre (Pd contre Pfa).
-- [ ] **Mélange de lois** : par exemple 90 % de bruit normal et 10 % de pics, avec les proportions réglables.
-- [ ] **Saturation et quantification** : l'effet d'un convertisseur analogique-numérique sur un signal.
-- [ ] **Loi dessinée au doigt** : tracer la courbe, qui devient une source.
-- [ ] **D'où vient l'incertitude** : la part de chaque entrée dans la variation du résultat.
-- [ ] **Calcul à l'envers** : trouver l'entrée qui donne la sortie voulue.
-- [ ] **Décision avec des coûts** : le meilleur seuil quand une fausse alarme et un raté ne coûtent pas pareil.
-- [ ] **Seuil adaptatif (CFAR)** : un seuil radar qui suit le bruit voisin.
-- [ ] **Fiabilité** : durée de vie d'un système dont les pièces sont en série ou en parallèle.
-
-## Fait
-
-- [x] Bloc « Scope d'une loi » : PDF, CDF, queue, quantiles, taux de risque et nombres clés.
-- [x] Photo du projet et image de chaque graphique.
-- [x] Bloc « Deux variables ensemble » : nuage, corrélation, part expliquée.
-- [x] Lois de Student, Weibull, Rayleigh, Rice, Nakagami et K.
-- [x] Bloc « Courbe » : un résultat selon une variable, avec une courbe par valeur d'une deuxième.
-- [x] Blocs composés : entrées, sorties, réglages, librairie personnelle.
-- [x] Partage d'un projet par un simple lien.
-- [x] Bloc « Curseurs » pour les variables choisies, avec les courbes qui suivent.
-- [x] Bloc « Scope » : plusieurs distributions sur le même graphique.
-- [x] Import de mesures (CSV) et recherche de la loi qui leur ressemble.
-
-## À décider
-
-- Colorer les fils dès le lancement, au lieu de les afficher gris jusqu'au premier calcul (pas encore noté).
+Lois usuelles et mélange de deux lois, import de mesures, comparaison de deux distributions, taille d'échantillon, détection et courbes ROC,
+saturation et quantification, courbe selon une variable, calcul exact quand il existe, blocs réutilisables, partage par lien,
+script Python, images, exemples, fiches des lois et lexique.

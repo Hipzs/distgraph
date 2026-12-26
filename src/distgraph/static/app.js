@@ -999,6 +999,7 @@ function renderNode(n) {
     const row = el("label", { className: "param" + (p.kind === "text" || p.name === "agg" || n.type === "apply" || ["scope", "profile"].includes(n.type) ? " wide" : "") }, el("span", {}, p.label), input);
     if (n.type === "likelihood" && p.name === "im" || ["qq", "joint", "profile"].includes(n.type) && p.name === "part") row.dataset.plane = "";      // seulement entre complexes, voir showResult
     if (n.type === "profile" && p.name === "element") row.dataset.many = "";
+    if (n.type === "convert" && p.name === "bits") row.dataset.bits = "";
     box.append(row);
   }
   const ring = svg("svg", { class: "ring", "aria-hidden": "true" });
@@ -1018,6 +1019,7 @@ function showResult(n) {
   showPorts(n);
   for (const row of card.querySelectorAll("[data-plane]")) row.hidden = !graph.edges.some(e => e.to === n.id && source(e)?.complex);
   for (const row of card.querySelectorAll("[data-many]")) row.hidden = !graph.edges.some(e => e.to === n.id && source(e)?.vector);
+  for (const row of card.querySelectorAll("[data-bits]")) row.hidden = n.params.mode === "clip";
   if (n.type === "profile") return showProfile(n, box);
   if (n.type === "scope") return showScope(n, box);
   if (n.type === "curve") return showCurve(n, box);
@@ -1758,6 +1760,19 @@ function snapshotAll() {
   Object.assign(box.style, { width: w + "px", height: h + "px", flex: "none" });
   return shoot(() => photo.draw(box, w, h, Math.min(2, 8000 / Math.max(w, h))), root.name ?? $("#file").textContent.replace(/\.json$/, ""));
 }
+/** Ce que la conversion coûte au signal (adc.py). */
+function converted(d) {
+  const stat = (l, v) => el("div", {}, el("span", {}, l), el("b", {}, v)), db = v => v === null ? "—" : fmt(v, 3) + " dB";
+  const out = [el("div", { className: "stats" }, stat("Saturé", pct(d.clipped)), stat("Erreur efficace", d.error === null ? "—" : fmt(d.error, 3)), stat("Signal / erreur", db(d.ratio)))];
+  if (d.complex) out.push(el("p", {}, "Chaque partie, réelle et imaginaire, passe dans son propre convertisseur. « Saturé » : en moyenne sur les deux."));
+  if (d.step) out.push(el("p", {}, `${(2 ** d.bits).toLocaleString("fr-FR")} niveaux, séparés de ${fmt(d.step, 3)}.`));
+  if (d.scales) {
+    const [x, y] = d.scales, near = d.full >= x[0] && d.full <= x.at(-1);
+    out.push(el("h2", {}, "Bien choisir la pleine échelle"), curveChart({ x, y, log: true, at: near ? d.full : undefined, label: "Rapport signal sur erreur selon la pleine échelle", xlab: "Pleine échelle A (en hauteur : signal / erreur, en dB)", ticksX: true, say: i => [db(y[i]), `A = ${fmt(x[i], 3)}`] }, false),
+      el("p", {}, `Trop petite, elle sature ; trop grande, elle arrondit grossièrement. Avec ${d.bits} bit${d.bits > 1 ? "s" : ""}, le mieux est vers A = ${fmt(d.best, 2)}.`));
+  }
+  return out;
+}
 function inspect() {
   detail();
   explain($("#inspector"));
@@ -1895,7 +1910,7 @@ function detail() {
       el("p", {}, "Le test déclare une détection quand la valeur dépasse le seuil. La sortie vaut 1 dans ce cas, avec les valeurs de H1."));
   } else if (r?.complex) {
     const stat = (l, v) => el("div", {}, el("span", {}, l), el("b", {}, v));
-    parts.push(el("div", { className: "stats two" }, stat("𝔼", mean(r)), stat("Écart-type √E|z − μ|²", fmt(r.std))), ...formulas, cloud(r.plot),
+    parts.push(el("div", { className: "stats two" }, stat("𝔼", mean(r)), stat("Écart-type √E|z − μ|²", fmt(r.std))), ...(r.adc ? converted(r.adc) : []), ...formulas, cloud(r.plot),
       el("p", {}, `${r.plot.x.length} points tirés. ` + (r.exact ? "𝔼 et écart-type exacts." : `𝔼 et écart-type simulés sur ${r.n.toLocaleString("fr-FR")} tirages.`)),
       el("p", {}, "Pour une courbe, un maximum ou un k-ième élément, ajoute un bloc « Fonction » : module, module carré, partie réelle…"),
       ...sampling(n),
@@ -1903,7 +1918,7 @@ function detail() {
         el("div", { className: "scroll" }, table(["Re", "Im", "Module"], r.plot.x.map((x, i) => [fmt(x), fmt(r.plot.y[i]), fmt(Math.hypot(x, r.plot.y[i]))])))));
   } else if (r) {
     const stat = (l, v) => el("div", {}, el("span", {}, l), el("b", {}, fmt(v)));
-    parts.push(el("div", { className: "stats" }, stat("𝔼", r.mean), stat("Écart-type", r.std), stat("Médiane", r.quantiles[2][1])), ...formulas);
+    parts.push(el("div", { className: "stats" }, stat("𝔼", r.mean), stat("Écart-type", r.std), stat("Médiane", r.quantiles[2][1])), ...(r.adc ? converted(r.adc) : []), ...formulas);
     const btn = (m, l) => { const x = el("button", { "aria-pressed": mode === m }, l); x.onclick = () => { mode = m; inspect(); }; return x; };
     parts.push(el("div", { className: "modes" }, btn("y", r.plot.kind === "bars" ? "Probabilités" : "Densité"), btn("cdf", "Cumul")), chart(r.plot));
     if (r.plot.atoms?.length) parts.push(el("h2", {}, "Masses ponctuelles, hors courbe"),

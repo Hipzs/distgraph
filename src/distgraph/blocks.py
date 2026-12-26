@@ -283,6 +283,12 @@ BLOCKS = {b.type: b for b in [
     Block("db", "Décibels", TRANSFORM, lambda i, p: f"{i[0]}.db({p['kind']!r})",
           [Param("kind", "X est une", "power", "choice", choices=[("power", "puissance"), ("amplitude", "amplitude")])],
           inputs=[("X", ANY)], output="dB", help="Puissance : 10·log₁₀(X). Amplitude : 20·log₁₀|X|."),
+    Block("convert", "Saturation et quantification", TRANSFORM,
+          lambda i, p: f"{i[0]}.convert({p['full']!r}{'' if p['mode'] == 'clip' else ', ' + repr(p['bits'])})",
+          [Param("mode", "Effet", "both", "choice", choices=[("both", "saturer et quantifier"), ("clip", "saturer seulement")]),
+           Param("full", "Pleine échelle A", 3, min=1e-6), Param("bits", "Bits", 3, "int", 1, 16)],
+          inputs=[("X", ANY)],
+          help="Comme un convertisseur analogique-numérique : bloque X entre −A et A, puis l'arrondit à 2^bits niveaux."),
     Block("fresh", "Nouveau tirage", TRANSFORM, lambda i, p: f"{i[0]}.fresh()", inputs=[("X", ANY)], output="X′",
           help="Copie indépendante de X : même loi, autre tirage."),
 

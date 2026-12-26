@@ -17,7 +17,7 @@ import numpy as np
 from scipy import stats
 from scipy.special import bdtr
 
-from . import rules, joint, versus
+from . import adc, rules, joint, versus
 from .formulas import describe, expectation
 from .laws import (Circle, ComplexLaw, ComplexNormal, ComplexSamples, Continuous, Discrete, IidVector, Law, NoisyCircle, Samples, VectorNormal,
                    VectorSamples)
@@ -114,6 +114,15 @@ class RV:
         if kind not in ("power", "amplitude"):
             raise ValueError('Décibels : choisis "power" ou "amplitude".')
         return self.apply("db" if kind == "power" else "db20")
+
+    def convert(self, full=1, bits=None):
+        """Saturation à ±full, puis quantification sur `bits` bits si on les donne ; voir adc.py."""
+        full = float(full)
+        if not (math.isfinite(full) and full > 0):
+            raise ValueError("La pleine échelle doit être positive.")
+        if bits is not None and not (bits == int(bits) and 1 <= bits <= adc.MOST_BITS):
+            raise ValueError(f"Nombre de bits : un entier de 1 à {adc.MOST_BITS}.")
+        return RV("convert", (self,), full=full, bits=None if bits is None else int(bits))
 
     def abs2(self): return self.apply("abs2")
     def real(self): return self.apply("real")
@@ -811,6 +820,9 @@ class ExactSolver:
             if self.iid(node):
                 return IidVector(self.law(node[0]), node.dim)
             raise NotExact
+        if node.op == "apply" and node.inputs[0].op == "convert" and node.inputs[0].is_complex and node.params["f"] in ("real", "imag"):
+            x = node.inputs[0]          # chaque partie passe dans son propre convertisseur
+            return self.law(x.inputs[0].apply(node.params["f"]).convert(**x.params), env)
         shared = self._shared(node, env)
         if shared is None:
             return _combine(node, [self.law(i, env) for i in node.inputs])
@@ -1493,6 +1505,11 @@ def _combine(node, laws):
         return _compare(op, *laws)
     if op == "kth":
         return _order(laws, node.params["k"])
+    if op == "convert":
+        out = adc.law(laws[0], **node.params)
+        if out is None:
+            raise NotExact
+        return out
     if op == "apply":
         return _apply(node.params["f"], laws[0])
     if op == "where":
@@ -1644,6 +1661,8 @@ class Sampler:
             return np.partition(np.stack(np.broadcast_arrays(*xs)), len(xs) - k, axis=0)[len(xs) - k]
         if node.op == "apply":
             return _safe(FUNCTIONS[node.params["f"]], xs[0])
+        if node.op == "convert":
+            return adc.convert(xs[0], **node.params)
         if node.op == "where":
             return np.where(xs[0] != 0, xs[1], xs[2])
         out = xs[0]

@@ -66,6 +66,10 @@ class Nature:
             return "point"
         if op in ("gt", "ge", "eq", "detect") or op == "apply" and node.params["f"] in STEPS:
             return "discrete"
+        if op == "convert":
+            if node.params["bits"] or self._node(node.inputs[0]) in FIXED:
+                return "discrete"
+            return "continuous" if isinstance(self._law(node), Continuous) else "mixed"
         if op == "source":
             return "continuous"
         kinds = [self._node(i) for i in (node.inputs[1:] if op == "where" else node.inputs[:1] if op == "given" else node.inputs)]

@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 from scipy import stats
 
-from . import engine, versus
+from . import adc, engine, versus
 from .blocks import BLOCKS
 from .composite import Flat, is_custom, without_panels
 from .formulas import describe, describe_component, expectation, given_probability
@@ -200,7 +200,7 @@ class Graph:
         shown = set(self.nodes)
         if self.ports:          # le contenu d'un bloc composé n'est pas affiché : on ne calcule que ses sorties
             shown = {self.real(i) for i in [*self.top, *self.ports]}
-            shown |= {s for i in shown if self.nodes[i]["type"] in ("given", "detect", "compare") for ss in self.wires[i].values() for s in ss}
+            shown |= {s for i in shown if self.nodes[i]["type"] in ("given", "detect", "compare", "convert") for ss in self.wires[i].values() for s in ss}
         ok = {i: v for i, v in self._built.items() if i in shown and not isinstance(v, ValueError)}
         self.solver = engine.ExactSolver()
         laws = dict(zip(ok, engine.evaluate(ok.values(), solver=self.solver, **options)))
@@ -234,6 +234,8 @@ class Graph:
                     out[i]["learn"] = {"key": form[0], "values": form[1]}
                 if literal and law.exact:
                     out[i]["literal"] = describe_literal(self._built[i], literal)
+                if self._built[i].op == "convert" and not self._built[i].dim:
+                    out[i]["adc"] = adc.report(self.laws[self.wires[i][0][0]], **self._built[i].params)
                 if self.nodes[i]["type"] == "given":
                     c = self.laws[self.wires[i][1][0]]
                     out[i]["given"] = given_probability(self._built[i], self.solver) if c.exact else float(np.mean(c.samples != 0))

@@ -503,6 +503,14 @@ def _operation(node, laws, law):
         p = float(laws[0].probs[laws[0].values != 0].sum())
         return [rf"F(x) = {num(p)} \, F_A(x) + {num(1 - p)} \, F_B(x)"] \
             + _where(laws[1], "A") + _where(laws[2], "B")
+    if op == "convert":
+        full, bits = node.params["full"], node.params["bits"]
+        if not bits:
+            return [r"Y = X"] + inputs()
+        d = 2 * full / 2 ** bits
+        return [rf"Y = \Delta \left(k+\frac{{1}}{{2}}\right), \; k = \lfloor X/\Delta \rfloor",
+                rf"\Delta = \frac{{2A}}{{2^{{{bits}}}}} = {num(d)}, \; |Y| \le {num(full - d / 2)}",
+                r"P(Y=y) = F_X\left(y+\frac{\Delta}{2}\right)-F_X\left(y-\frac{\Delta}{2}\right)"] + inputs()
     f = node.params["f"]
     if discrete[0]:
         g = {"abs": "|x|", "square": "x^2", "abs2": "|x|^2", "sqrt": r"\sqrt{x}", "exp": "e^x",
