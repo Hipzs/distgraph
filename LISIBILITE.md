@@ -7,7 +7,7 @@ chaque nouveau retour y ajoute une ligne. Les règles marquées ✔ sont vérifi
 
 | Règle | Pas clair | Clair |
 |---|---|---|
-| Le nom est le terme du domaine, celui d'un cours de probabilités et statistiques | Rendre des lois dépendantes, États qui s'enchaînent | Copule, Chaîne de Markov |
+| Le nom est le terme du domaine, celui d'un cours de probabilités et statistiques | Rendre des lois dépendantes, Carte en couleurs | Copule, Surface de réponse |
 | Le groupe est un chapitre du domaine, pas une mécanique | Combiner, Transformer | Opérations sur les variables, Événements et conditionnement |
 | ✔ Pas un nom fait de mots de liaison | Et, ou, non ; Si / sinon | Intersection, union ; Valeur selon un événement |
 | ✔ Un mot abstrait seul ne suffit pas : dire de quoi, ou sur quoi | Fonction, Mélange | Fonction d'une variable f(X), Mélange de deux lois |

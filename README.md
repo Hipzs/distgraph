@@ -408,7 +408,7 @@ formules, la recherche de variable et le script Python marchent aussi à travers
   Dans le plan complexe, c'est un **module** : un cercle autour de zéro. Une constante donne directement le module ; le
   seuil d'un test sur |z|² est converti. Les cases de la légende choisissent ce qui s'affiche,
   élément par élément pour un vecteur.
-- **Courbe** : un bloc qui trace un résultat selon une variable, par exemple Pd selon le SNR. Une deuxième variable donne
+- **Courbe de réponse** : un bloc qui trace un résultat selon une variable, par exemple Pd selon le SNR. Une deuxième variable donne
   une courbe par valeur. Traits pleins : calcul exact ; tirets et bande : simulation et sa marge d'erreur. Touche le graphique
   à une hauteur pour lire la valeur de la variable qui y mène. L'exemple « Détecter un signal dans le bruit » en contient une ;
 - **Scope d'une loi** : tout sur une seule distribution. Densité, répartition, queue en échelle log, quantiles, taux de risque, puis
@@ -447,7 +447,7 @@ Le bouton **Étudier** ouvre trois pages :
   comparés avec les mêmes tirages, donc leurs différences ne sont pas brouillées par le hasard.
 - **Preuve du calcul** : versions, graine, nombre de tirages, empreinte du projet, et pour chaque bloc si la simulation a assez tourné.
 
-Le bloc **Carte en couleurs** colore un résultat selon deux variables, et trace la frontière d'une valeur voulue.
+Le bloc **Surface de réponse** colore un résultat selon deux variables, et trace la frontière d'une valeur voulue.
 
 ```python
 from distgraph import Graph

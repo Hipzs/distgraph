@@ -337,8 +337,8 @@ const PANELS = {
     params: [{ name: "view", label: "Affichage", default: "pdf", kind: "choice", min: null, max: null, choices: [["pdf", "densité (PDF)"], ["cdf", "répartition (CDF)"], ["tail", "queue 1 − F, échelle log"], ["quantiles", "quantiles"], ["hazard", "taux de risque"]] },
       { name: "part", label: "Regarder", default: "abs", kind: "choice", min: null, max: null, choices: [["abs", "module"], ["real", "partie réelle"], ["imag", "partie imaginaire"], ["phase", "phase"]] },
       { name: "element", label: "Élément", default: 1, kind: "int", min: 1, max: 256, choices: [] }] },
-  curve: { label: "Courbe selon une variable", inputs: [{ name: "résultats", accepts: "réel" }], variadic: true, help: "Recalcule les blocs branchés pour chaque valeur d'une variable, et trace leur résultat." },
-  map: { label: "Carte en couleurs", inputs: [{ name: "résultat", accepts: "réel" }], help: "Colore un résultat selon deux variables : tu vois d'un coup d'œil la zone qui marche." },
+  curve: { label: "Courbe de réponse", inputs: [{ name: "résultats", accepts: "réel" }], variadic: true, help: "Trace un résultat selon une variable : les blocs branchés sont recalculés pour chacune de ses valeurs." },
+  map: { label: "Surface de réponse", inputs: [{ name: "résultat", accepts: "réel" }], help: "Trace un résultat selon deux variables, en couleurs : tu vois d'un coup d'œil la zone qui marche." },
 };
 for (const [type, p] of Object.entries(PANELS)) Object.assign(p, { type, group: "Affichage", panel: true, output: "", outputs: [], fallback: {}, variadic: !!p.variadic, law: null, params: p.params ?? [] });
 const isPanel = n => !!blocks[n.type].panel;
@@ -657,7 +657,7 @@ const isChance = e => blocks[node(e.from).type].percent || ["logic", "tolerance"
 const isNumber = e => isChance(e) || source(e)?.metric !== undefined || ["threshold", "distance", "qq", "joint"].includes(node(e.from).type);
 const statOf = n => wiredTo(n).every(isNumber) ? "mean" : n.params.stat ?? "mean";
 
-/** Les champs d'un bloc « Courbe » ou « Carte ». */
+/** Les champs d'un bloc « Courbe de réponse » ou « Surface de réponse ». */
 function fieldsOf(n) {
   const p = n.params, row = (label, ...inputs) => el("label", { className: "param wide" }, el("span", {}, label), ...inputs);
   const choose = (key, label, options, value, set) => {
@@ -733,7 +733,7 @@ function mapParts(n, big) {
   if (plan.problem) return [el("div", { className: "error" }, plan.problem)];
   const s = sweeps[n.id], stat = statOf(n), id = plan.nodes[0], live = s?.key === plan.key ? s : null;
   const got = live ? [...live.rows].map(([k, row]) => { const cut = k.lastIndexOf("|"); return [+k.slice(0, cut), +k.slice(cut + 1), row[id]]; }) : [], good = got.filter(([, , r]) => r && !r.error && r[stat] !== null);
-  if (!good.length) return [got.length && live.done ? el("div", { className: "error" }, got[0][2].error ?? "Rien à colorer.") : el("p", {}, "Calcul de la carte…")];
+  if (!good.length) return [got.length && live.done ? el("div", { className: "error" }, got[0][2].error ?? "Rien à colorer.") : el("p", {}, "Calcul de la surface…")];
   const { xs, ys } = plan, W = 348, H = 290, L = 50, B = 38, T = 6, w = (W - L - 6) / xs.length, h = (H - B - T) / ys.length;
   const values = good.map(g => g[2][stat]), share = isChance(plan.wires[0]), lo = Math.min(...values), hi = Math.max(...values), show = v => share ? pct(v) : fmt(v, 3), at = new Map(good.map(([z, x, r]) => [spot(z, x), r[stat]]));
   const step = live.done || got.length > 40 ? 1 : 5, near = (i, l) => Math.min(l.length - 1, Math.round(i / 5) * 5), cell = (i, j) => at.get(spot(ys[j], xs[i])) ?? at.get(spot(ys[near(j, ys)], xs[near(i, xs)]));
@@ -769,7 +769,7 @@ function inspectMap(n) {
   goal.onchange = () => { const v = numeric(goal.value); if (v === "" || typeof v !== "number") delete n.params.goal; else n.params.goal = v; changed({ compute: false }); inspect(); };
   const s = sweeps[n.id], plan = mapPlan(n);
   return [...mapParts(n, true), el("h2", {}, "Tracer une frontière"), el("div", { className: "ask" }, el("label", {}, "Résultat voulu ", goal)), el("p", {}, "La ligne sépare les réglages qui l'atteignent des autres."),
-    ...(s?.done && plan?.key === s.key ? [el("div", { className: "actions" }, button("Télécharger la carte (CSV)", () => download([`${n.params.x},${n.params.y},resultat`, ...[...s.rows].map(([k, r]) => { const cut = k.lastIndexOf("|"); return [k.slice(cut + 1), k.slice(0, cut), r[plan.nodes[0]]?.[statOf(n)] ?? ""].join(","); })].join("\n") + "\n", n.name + ".csv", "text/csv")))] : [])];
+    ...(s?.done && plan?.key === s.key ? [el("div", { className: "actions" }, button("Télécharger la surface (CSV)", () => download([`${n.params.x},${n.params.y},resultat`, ...[...s.rows].map(([k, r]) => { const cut = k.lastIndexOf("|"); return [k.slice(cut + 1), k.slice(0, cut), r[plan.nodes[0]]?.[statOf(n)] ?? ""].join(","); })].join("\n") + "\n", n.name + ".csv", "text/csv")))] : [])];
 }
 
 const COUNT = 40, EXTRA = 24;

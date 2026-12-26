@@ -23,7 +23,7 @@ Les notes sur 10 sont celles du propriétaire du projet ; sans note, l'ordre n'e
 | Chapitre | Ce que l'outil sait faire |
 |---|---|
 | Lois de probabilité | Lois usuelles, avis d'expert, loi dessinée au doigt, vecteurs ; fiches des lois et lexique |
-| Analyse de sensibilité | Courbe selon une variable, carte en couleurs, origine de l'incertitude et budget GUM, hasard séparé de l'ignorance |
+| Analyse de sensibilité | Courbe et surface de réponse, origine de l'incertitude et budget GUM, hasard séparé de l'ignorance |
 | Opérations sur les variables | Somme, produit, formule libre, fonctions ; unités (5 mV, 3 km) ; espérance avec les symboles |
 | Échantillons et ordre | n tirages, maximum, minimum, k-ième ; taille d'échantillon |
 | Événements et conditionnement | Comparer, et / ou / non, loi conditionnelle, mélange de deux lois |

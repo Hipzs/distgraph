@@ -1,4 +1,4 @@
-"""Un résultat selon une variable : ce que trace le bloc « Courbe ».
+"""Un résultat selon une variable : ce que trace le bloc « Courbe de réponse ».
 
 L'interface demande des points par petits paquets. Chaque appel rend ce qu'il a eu le temps de calculer,
 pour que la courbe se dessine au fur et à mesure et que le reste du projet garde la main.

@@ -178,8 +178,8 @@ EXAMPLES = [
      "look": "Les deux moyennes sont égales, et pourtant l'écart n'est pas nul : la deuxième chaîne est moins régulière. Les points des quantiles quittent la diagonale aux deux bouts.",
      "graph": _graph([("a", "normal", "Chaîne 1 (mm)", 0, 0, {"mu": 20, "sigma": 1}), ("b", "normal", "Chaîne 2 (mm)", 0, 400, {"mu": 20, "sigma": 2}), ("d", "distance", "Écart entre les chaînes", 320, 0, {}), ("q", "qq", "Où elles diffèrent", 320, 420, {})], "a>d:0 b>d:1 a>q:0 b>q:1")},
     {"id": "zone-qui-marche", "title": "Quels réglages donnent peu de rebuts ?", "select": "m",
-     "text": "Deux réglages à la fois, sur une carte en couleurs.",
-     "look": "Chaque point de la carte est un couple de réglages, et sa couleur la part de pièces hors limites. La bonne zone est au milieu en largeur, et en bas : machine centrée et régulière.",
+     "text": "Deux réglages à la fois, sur une surface de réponse en couleurs.",
+     "look": "Chaque point de la surface est un couple de réglages, et sa couleur la part de pièces hors limites. La bonne zone est au milieu en largeur, et en bas : machine centrée et régulière.",
      "graph": _graph([("x", "normal", "Cote de la pièce (mm)", 0, 0, {"mu": "centre", "sigma": "dispersion"}), ("t", "tolerance", "Pièce refusée", 320, 0, {"low": 9, "high": 11}), ("m", "map", "La zone qui marche", 640, 0, {"x": "centre", "from": 9, "to": 11, "y": "dispersion", "low": 0.1, "high": 1})],
                      "x>t t>m", centre=10, dispersion=0.4)},
 ]
