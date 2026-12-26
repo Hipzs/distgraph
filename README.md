@@ -18,6 +18,8 @@ modification ; un nouveau projet démarre avec un exemple. Le serveur n'écoute 
 - Toutes les lois sont dans le bloc « Variable aléatoire » : choisis-la dans la liste en haut du bloc. En changer garde les fils.
 - Tirer d'un rond à un bloc : relier. Clic sur un fil : débrancher.
 - Molette : zoom. Glisser le fond : se déplacer. Suppr, ou clic molette sur un bloc : supprimer. Ctrl+Z : annuler.
+- Plusieurs blocs à la fois : Maj + glisser sur le fond trace un rectangle (ou bouton « Sélectionner », aussi sur téléphone). Glisser
+  l'un des blocs choisis les déplace tous ; le bandeau les réunit, les duplique ou les supprime. Ctrl+A : tout choisir. Échap : terminer.
 - Sur téléphone : « + Bloc » ouvre la liste, « Résultat » le détail du bloc choisi. Pincer pour zoomer ; toucher une sortie, puis
   une entrée, pour relier.
 - Ctrl+C puis Ctrl+V : dupliquer le bloc sélectionné, avec ses réglages mais sans ses fils.
@@ -380,7 +382,7 @@ regarde si ça dépasse 12 ». Un petit modèle d'IA (Qwen3.5, par WebLLM) crée
 
 ### Blocs composés : fabriquer ses propres blocs
 
-Dans « Mes blocs », **Créer un bloc** : touche les blocs à réunir (ou Maj+clic), puis « Réunir ». Ce qui entrait
+Dans « Mes blocs », **Créer un bloc** : choisis les blocs (rectangle, ou un par un), puis « Réunir en un bloc ». Ce qui entrait
 dans ces blocs devient ses **entrées**, ce qui en sortait ses **sorties**, et les variables utilisées ses **réglages**.
 Les résultats ne changent pas : avant le calcul, le bloc est remplacé par son contenu, donc le calcul exact, les
 formules, la recherche de variable et le script Python marchent aussi à travers lui.

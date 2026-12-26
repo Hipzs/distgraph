@@ -1013,15 +1013,31 @@ function insert(type, base, params, x, y) {
 }
 // Copier-coller : le bloc et ses réglages, sans ses fils.
 let copied = null;
-function copy() {
-  const n = node(selected);
-  copied = structuredClone({ type: n.type, name: n.name.replace(/ \d+$/, ""), params: n.params, x: n.x, y: n.y });
-  const text = `« ${n.name} » copié`;
+const chosenIds = () => picked?.size ? [...picked] : selected ? [selected] : [];
+/** Copie les blocs choisis, avec les fils qui les relient entre eux. */
+function copy(ids = chosenIds()) {
+  const has = new Set(ids);
+  copied = structuredClone({ nodes: graph.nodes.filter(n => has.has(n.id)), edges: graph.edges.filter(e => has.has(e.from) && has.has(e.to)) });
+  const text = ids.length > 1 ? `${ids.length} blocs copiés` : `« ${copied.nodes[0].name} » copié`;
   status(text); setTimeout(() => $("#status").textContent === text && status(""), 2000);
 }
 function paste() {
-  const { type, name, params, x, y } = structuredClone(copied);
-  insert(type, name, params, x + 32, y + 32);
+  const { nodes, edges } = structuredClone(copied);
+  if (nodes.length === 1) { const n = nodes[0]; return insert(n.type, n.name.replace(/ \d+$/, ""), n.params, n.x + 32, n.y + 32); }
+  let next = 1 + Math.max(0, ...graph.nodes.map(n => +n.id.slice(1) || 0));
+  const ids = {};
+  do for (const n of nodes) { n.x += 32; n.y += 32; } while (nodes.some(n => graph.nodes.some(m => Math.abs(m.x - n.x) < 24 && Math.abs(m.y - n.y) < 24)));
+  for (const n of nodes) { n.id = ids[n.id] = "n" + next++; n.name = freeName(n.name.replace(/ \d+$/, "")); graph.nodes.push(n); }
+  for (const e of edges) graph.edges.push({ ...e, from: ids[e.from], to: ids[e.to] });
+  selected = nodes.at(-1).id; pick(Object.values(ids)); changed();
+}
+/** Supprime plusieurs blocs d'un coup : un seul « Annuler » les rend tous. */
+function removeAll(ids) {
+  const gone = new Set(ids);
+  graph.nodes = graph.nodes.filter(n => !gone.has(n.id));
+  graph.edges = graph.edges.filter(e => !gone.has(e.from) && !gone.has(e.to));
+  if (gone.has(selected)) selected = null;
+  pick(null); changed(); inspect();
 }
 function remove(id) {
   graph.nodes = graph.nodes.filter(n => n.id !== id);
@@ -1062,6 +1078,7 @@ function render() {
   layer.replaceChildren(...graph.nodes.map(renderNode));
   graph.nodes.forEach(showResult); showBusy();
   renderVariables(); renderMine(); drawWires(); inspect();
+  if (picked) showPicked();
   if (active) document.querySelector(`[data-key="${CSS.escape(active)}"]`)?.focus();
 }
 // Réglages qui ne servent que pour certains choix.
@@ -1321,7 +1338,7 @@ canvas.addEventListener("pointerdown", e => {
   if (box && (picked || e.shiftKey && !port && !e.target.closest("input, select, button"))) {
     e.preventDefault();
     if (!picked) pick(selected ? [selected] : []);
-    return toggle(box.dataset.id);
+    return moveChosen(e, box.dataset.id);
   }
   if (port) return wire(e, box.dataset.id, port);
   if (box) {
@@ -1343,11 +1360,47 @@ canvas.addEventListener("pointerdown", e => {
     });
   }
   document.activeElement?.blur();
+  if (picked || e.shiftKey) return frame(e);
   const start = [e.clientX - view.x, e.clientY - view.y]; let moved = false;
   canvas.classList.add("panning");
   drag(e, ev => { moved ||= Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) > 5; view.x = ev.clientX - start[0]; view.y = ev.clientY - start[1]; applyView(); },
     ev => { canvas.classList.remove("panning"); if (!moved && ev.type === "pointerup") { arm(null); sheet(""); select(null); } });
 });
+/** Blocs choisis : glisser l'un d'eux les déplace tous, le toucher l'ajoute ou le retire. */
+function moveChosen(e, id) {
+  let from = null;
+  drag(e, ev => {
+    const dx = ev.clientX - e.clientX, dy = ev.clientY - e.clientY;
+    if (!from) {
+      if (Math.hypot(dx, dy) < 6) return;
+      if (!picked.has(id)) { picked.add(id); showPicked(); }
+      from = [...picked].map(i => [node(i), layer.querySelector(`[data-id="${i}"]`), node(i).x, node(i).y]);
+    }
+    for (const [n, box, x, y] of from) {
+      n.x = Math.round(x + dx / view.k); n.y = Math.round(y + dy / view.k);
+      box.style.left = n.x + "px"; box.style.top = n.y + "px";
+    }
+    drawWires();
+  }, ev => { if (from) changed({ redraw: false, compute: false }); else if (ev.type === "pointerup") toggle(id); });
+}
+/** Un rectangle sur le fond choisit tous les blocs qu'il touche, en plus de ceux déjà choisis. */
+function frame(e) {
+  e.preventDefault();
+  const c = canvas.getBoundingClientRect(), before = [...picked ?? []], box = el("div", { id: "frame" });
+  const nodes = [...layer.querySelectorAll(".node")].map(n => [n.dataset.id, n.getBoundingClientRect()]);
+  let moved = false;
+  drag(e, ev => {
+    if (!moved && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 6) return;
+    if (!moved) { moved = true; canvas.append(box); }
+    const [x0, x1] = [e.clientX, ev.clientX].sort((a, b) => a - b), [y0, y1] = [e.clientY, ev.clientY].sort((a, b) => a - b);
+    Object.assign(box.style, { left: x0 - c.x + "px", top: y0 - c.y + "px", width: x1 - x0 + "px", height: y1 - y0 + "px" });
+    pick([...before, ...nodes.filter(([, r]) => r.left < x1 && r.right > x0 && r.top < y1 && r.bottom > y0).map(([id]) => id)]);
+  }, ev => {
+    box.remove();
+    if (ev.type === "pointercancel") return pick(before.length ? before : null);         // un deuxième doigt : on zoome
+    if (moved ? !picked.size : ev.pointerType === "mouse") pick(null);          // un clic dans le vide quitte la sélection
+  });
+}
 function wire(e, id, port) {
   e.preventDefault();
   const out = port.classList.contains("out"), c = canvas.getBoundingClientRect();
@@ -1386,14 +1439,15 @@ canvas.addEventListener("wheel", e => {
 addEventListener("keydown", e => {
   if (e.key === "Escape" && picked && !e.target.closest("dialog")) return pick(null);
   // Un texte sélectionné garde le copier habituel ; sinon Ctrl+C copie le bloc, même depuis un de ses champs.
-  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "c" && selected && !e.target.closest("dialog, #palette, #inspector")) {
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "c" && chosenIds().length && !e.target.closest("dialog, #palette, #inspector")) {
     const f = e.target, inField = f.matches("input") && f.selectionStart !== f.selectionEnd;
     if (inField || String(getSelection())) return;
     e.preventDefault(); if (f !== document.body) f.blur();
     return copy();
   }
   if (e.target.closest("input, select, dialog")) return;
-  if ((e.key === "Delete" || e.key === "Backspace") && selected) { e.preventDefault(); remove(selected); }
+  if ((e.key === "Delete" || e.key === "Backspace") && chosenIds().length) { e.preventDefault(); picked?.size ? removeAll(chosenIds()) : remove(selected); }
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "a" && graph.nodes.length) { e.preventDefault(); pick(graph.nodes.map(n => n.id)); }
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "v" && copied) { e.preventDefault(); paste(); }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? travel(future, past) : travel(past, future); }
 });
@@ -2007,7 +2061,7 @@ function detail() {
     return inp.name + " ← " + (src.join(" + ") || (b.fallback[i] ? String(n.params[b.fallback[i]] ?? 0) : "rien de branché"));
   });
   const twin = el("button", { title: "Ctrl+C puis Ctrl+V" }, "Dupliquer"), drop = el("button", { title: "Suppr" }, "Supprimer");
-  twin.onclick = () => { copy(); paste(); if (small.matches) { sheet(""); zoomTo(selected); } };
+  twin.onclick = () => { copy([n.id]); paste(); if (small.matches) { sheet(""); zoomTo(selected); } };
   drop.onclick = () => { remove(n.id); sheet(""); };
   const parts = [el("h1", {}, n.name, ...(r && !r.error && !b.panel ? [" ", way(r)] : [])), el("div", { className: "actions" }, twin, drop), el("p", {}, (b.law ? "Loi : " + b.label : b.label) + ". " + b.help),
     el("table", { className: "io" }, io(flows.length > 1 ? "Entrées" : "Entrée", flows), b.outputs?.length > 1 ? io("Sorties", b.outputs) : io("Sortie", [b.output + (typeOf(r) ? " : " + typeName(r) : "")]))];
@@ -2233,23 +2287,27 @@ function leave() {
   graph = inside.length ? root.custom[inside.at(-1)] : root;
   selected = graph.nodes.find(n => n.type === id)?.id ?? null; go();
 }
-// Choisir les blocs à réunir : on les touche un par un.
+// Choisir plusieurs blocs, avec un rectangle ou un par un : les déplacer, les copier, les supprimer ou les réunir.
+const joinable = id => !["input", "output", ...Object.keys(PANELS)].includes(node(id).type);
 function pick(ids) {
-  picked = ids && new Set(ids.filter(id => node(id) && !["input", "output", ...Object.keys(PANELS)].includes(node(id).type)));
+  picked = ids && new Set(ids.filter(node));
   document.body.classList.toggle("picking", !!picked);
+  $("#choose").setAttribute("aria-pressed", !!picked);
   showPicked();
 }
-function toggle(id) {
-  if (["input", "output", ...Object.keys(PANELS)].includes(node(id).type)) return;
-  picked.delete(id) || picked.add(id); showPicked();
-}
+function toggle(id) { picked.delete(id) || picked.add(id); showPicked(); }
 function showPicked() {
+  for (const id of picked ?? []) if (!node(id)) picked.delete(id);
   layer.querySelectorAll(".node").forEach(e => e.classList.toggle("picked", !!picked?.has(e.dataset.id)));
-  const bar = $("#pick"), n = picked?.size ?? 0;
+  const bar = $("#pick"), n = picked?.size ?? 0, ids = [...picked ?? []].filter(joinable);
   bar.hidden = !picked;
-  if (picked) bar.replaceChildren(el("span", {}, n ? `${n} bloc${n > 1 ? "s" : ""} à réunir` : "Touche les blocs à réunir en un seul"),
-    button("Réunir", () => make([...picked]), { disabled: !n, className: "main" }), button("Partir d'un bloc vide", () => make([])), button("Annuler", () => pick(null)));
+  if (!picked) return;
+  bar.replaceChildren(el("span", {}, n ? `${n} bloc${n > 1 ? "s choisis" : " choisi"}` : "Trace un rectangle sur le fond, ou touche les blocs un par un"),
+    ...(n ? [button("Réunir en un bloc", () => make(ids), { disabled: !ids.length, className: "main", title: "Un seul bloc qui contient ceux-ci. Les Scopes et les curseurs restent dehors." }),
+      button("Dupliquer", () => { copy(); paste(); }, { title: "Ctrl+C puis Ctrl+V" }), button("Supprimer", () => removeAll([...picked]), { title: "Suppr" })]
+      : [button("Partir d'un bloc vide", () => make([]))]), button("Terminer", () => pick(null), { title: "Échap" }));
 }
+$("#choose").onclick = () => { if (small.matches) sheet(""); pick(picked ? null : []); };
 function make(ids) {
   const box = $("#make"), [name, help] = box.querySelectorAll("input:not([type])"), shelf = box.querySelector("[type=checkbox]");
   name.value = "Mon bloc"; help.value = "";

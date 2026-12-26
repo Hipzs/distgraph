@@ -179,7 +179,10 @@ table.io th, table.io td { text-align: left; vertical-align: top; } table.io th 
 #over { position: absolute; z-index: 4; inset: 0 0 auto; display: grid; cursor: default; }
 #over > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; background: var(--surface); border-bottom: 1px solid var(--grid); }
 #over span { flex: 1; } #inside input { flex: 1 1 110px; font-weight: 600; } #inside .help { flex: 2 1 160px; font-weight: 400; }
-.picking .node { cursor: pointer; } .picking .node * { pointer-events: none; } .node.picked { outline: 3px solid var(--complex); outline-offset: 2px; }
+.picking .node { cursor: pointer; } .picking .node * { pointer-events: none; } .picking #canvas { cursor: crosshair; }
+#frame { position: absolute; z-index: 3; border: 1.5px solid var(--complex); background: color-mix(in srgb, var(--complex) 12%, transparent); pointer-events: none; }
+#choose[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--surface); }
+.node.picked { outline: 3px solid var(--complex); outline-offset: 2px; }
 #make form { display: grid; gap: 10px; } #make label { display: grid; gap: 4px; } #make .check { display: flex; align-items: center; gap: 8px; } #make p, #share p, #csv p { margin: 0; color: var(--ink-2); } #csv p.error { color: var(--bad); }
 #make .end { display: flex; justify-content: flex-end; gap: 8px; } #share > input { width: 100%; margin: 12px 0; }
 #csv .body { display: grid; gap: 8px; margin-bottom: 12px; } #csv .file { white-space: nowrap; } .measure { fill: var(--axis); }
