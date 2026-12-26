@@ -24,3 +24,11 @@ def test_names_speak_for_themselves(b):
 def test_names_are_unique():
     labels = [b["label"].lower() for b in BLOCKS]
     assert len(labels) == len(set(labels))
+
+
+def test_every_block_has_an_icon():
+    from pathlib import Path
+    import re
+    text = (Path(__file__).parent.parent / "src/distgraph/static/icons.js").read_text("utf-8")
+    drawn = set(re.findall(r"(?:^  |, )(\w+): ", text, re.M))
+    assert {b["type"] for b in catalog() if not b["old"]} | {"scope", "profile", "curve", "map"} <= drawn

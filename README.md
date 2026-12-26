@@ -20,6 +20,8 @@ modification ; un nouveau projet démarre avec un exemple. Le serveur n'écoute 
 - Molette : zoom. Glisser le fond : se déplacer. Suppr, ou clic molette sur un bloc : supprimer. Ctrl+Z : annuler.
 - Plusieurs blocs à la fois : Maj + glisser sur le fond trace un rectangle (ou bouton « Sélectionner », aussi sur téléphone). Glisser
   l'un des blocs choisis les déplace tous ; le bandeau les réunit, les duplique ou les supprime. Ctrl+A : tout choisir. Échap : terminer.
+- Ruban (grand écran) : quatre thèmes, des groupes d'icônes, et un menu ▾ par groupe avec tous ses blocs. Cliquer ajoute le bloc, glisser le
+  pose où tu veux. Sur téléphone, les mêmes blocs sont dans « + Bloc ».
 - Onglets : chaque onglet est un cas à part, avec ses blocs, ses variables et son propre « Annuler ». Cliquer sur l'onglet affiché le renomme.
   « Copier » puis « Coller » marche d'un onglet à l'autre ; une variable du même nom garde la valeur de l'onglet où l'on colle.
 - Sur téléphone : « + Bloc » ouvre la liste, « Résultat » le détail du bloc choisi. Pincer pour zoomer ; toucher une sortie, puis
@@ -505,6 +507,7 @@ quantiles (première colonne « Probabilité », puis une loi par colonne, repro
 - `composite.py`, `static/composite.js` : blocs composés (calcul ; création, librairie et lien) ; `fit.py` : lois ajustées à des mesures
 - `api.py` : réponses à l'interface, communes au serveur local et au site web
 - `static/assistant.js` : consignes du modèle, contrôle de ses actions ; `static/llm.js`, `static/llm.worker.js` : modèle dans le navigateur
+- `static/ribbon.js`, `static/icons.js` : le ruban et ses icônes ; un nouveau bloc a besoin d'une icône
 - `server.py`, `static/` : serveur local et interface, sans étape de compilation
 
 Tests : `pytest`

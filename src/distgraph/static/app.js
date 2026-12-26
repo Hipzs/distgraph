@@ -8,6 +8,8 @@ import * as L from "./learn.js";
 import reports, { pad } from "./report.js";
 import studies from "./study.js";
 import * as units from "./units.js";
+import ribbon from "./ribbon.js";
+import { icon } from "./icons.js";
 
 const $ = s => document.querySelector(s);
 const canvas = $("#canvas"), layer = $("#nodes"), wires = $("#wire-layer");
@@ -1045,8 +1047,8 @@ $("#fold-all").onclick = () => {
   keepFolds();
 };
 // Entrée de la palette : un clic ajoute au centre, un glissement pose le bloc où on le lâche.
-function paletteItem(type, label, title, made = false) {
-  const b = el("button", { className: "item", title: title + (made ? ` ${PUZZLE} : bloc fait de calculs plus simples.` : "") + " Clique, ou glisse vers le graphe." }, label, ...(made ? [el("span", { className: "puzzle", "aria-label": "bloc composé" }, " " + PUZZLE)] : []));
+function paletteItem(type, label, title, made = false, inner = null) {
+  const b = el("button", { className: "item", title: title + (made ? ` ${PUZZLE} : bloc fait de calculs plus simples.` : "") + " Clique, ou glisse vers le graphe." }, ...(inner ?? [label, ...(made ? [el("span", { className: "puzzle", "aria-label": "bloc composé" }, " " + PUZZLE)] : [])]));
   let dragged = false;
   b.onclick = () => { if (!dragged) add(type); };
   b.onpointerdown = e => {
@@ -1056,7 +1058,7 @@ function paletteItem(type, label, title, made = false) {
     const over = ev => canvas.contains(document.elementFromPoint(ev.clientX, ev.clientY));
     drag(e, ev => {
       if (!ghost && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 6) return;
-      if (!ghost) { dragged = true; ghost = el("div", { id: "ghost" }, label); document.body.append(ghost); }
+      if (!ghost) { dragged = true; $("#menu").hidden = true; ghost = el("div", { id: "ghost" }, label); document.body.append(ghost); }
       ghost.style.left = ev.clientX + "px"; ghost.style.top = ev.clientY + "px";
       ghost.classList.toggle("ok", over(ev));
     }, ev => {
@@ -2673,19 +2675,36 @@ for (const group of new Set(project.examples.map(e => e.group)))
     return b;
   })));
 $("#file").textContent = project.file; document.title = project.file + " · distgraph";
-$("#palette").append(folding("Apprendre", button("Usages par métier", () => teach(trades)), button("Quelle loi choisir ?", () => teach(() => guide("start"))), button("Fiches des lois", () => teach(sheets)), button("Lexique", () => teach(lexicon))));
-const panels = { "Représentation des lois": ["scope", "profile"], "Analyse de sensibilité": ["curve", "map"] };
-for (const g of new Set(project.blocks.filter(b => !b.old).map(b => b.group))) {
-  const items = project.blocks.filter(b => b.group === g && !b.old).map(b => paletteItem(b.type, b.label, b.help, !!b.made));
-  if (g === "Entrées et sorties") { $("#edges").append(folding(g, ...items)); continue; }
-  if (g === "Lois de probabilité") {
-    $("#palette").append(folding(g, paletteItem("normal", "Variable aléatoire", "Une valeur au hasard, ou un vecteur ; sa loi se choisit dans le bloc.")));
-    for (const [title, types] of Object.entries(panels)) $("#palette").append(folding(title, ...types.map(t => paletteItem(t, PANELS[t].label, PANELS[t].help))));
+// Les mêmes blocs à deux endroits : le ruban sur un grand écran, la liste « + Bloc » sur un téléphone.
+const asBlock = (type, label, help, made = false, family) => ({ id: type, label, help, made, family, make: inner => paletteItem(type, label, help, made, inner) });
+const asAction = (id, label, help, run) => ({ id, label, help, make: inner => { const b = button("", run, { title: help }); b.append(...inner); return b; } });
+const LEARN = [asAction("example", "Exemples", "Des projets tout prêts pour découvrir.", () => $("#example").click()), asAction("trades", "Usages par métier", "Une question typique de ton métier, et un projet prêt à ouvrir.", () => teach(trades)),
+  asAction("guide", "Quelle loi choisir ?", "Quelques questions pour trouver la bonne loi.", () => teach(() => guide("start"))), asAction("sheets", "Fiches des lois", "Chaque loi dans la vie courante, et l'effet de ses réglages.", () => teach(sheets)), asAction("lexicon", "Lexique", "Les mots des probabilités, en une phrase et un dessin.", () => teach(lexicon))];
+const tools = { "Apprendre": LEARN };
+for (const b of project.blocks) if (!b.old) (tools[b.group] ??= []).push(asBlock(b.type, b.label, b.help, !!b.made, b.law ?? undefined));
+const FIRST = ["normal", "uniform", "die", "binomial", "exponential", "poisson"], rank = b => (FIRST.indexOf(b.id) + 1 || 99);
+tools["Lois de probabilité"] = tools["Lois de probabilité"].map(b => rank(b) < 99 ? { ...b, family: "Les plus courantes" } : b).sort((a, b) => rank(a) - rank(b));
+tools["Estimation et inférence"].unshift(asAction("measures", "Ajuster une loi à des mesures", "Importe tes mesures (CSV, Excel) et trouve la loi qui leur ressemble.", measures));
+const views = Object.fromEntries(["scope", "profile", "curve", "map"].map(t => [t, asBlock(t, PANELS[t].label, PANELS[t].help)]));
+const listed = (title, items) => { const f = folding(title, ...items.map(i => i.make([i.label, ...(i.made ? [el("span", { className: "puzzle" }, " " + PUZZLE)] : [])]))); f.classList.add("in-ribbon"); return f; };
+for (const [title, items] of Object.entries(tools)) {
+  if (title === "Entrées et sorties") { $("#edges").append(folding(title, ...items.map(i => i.make([i.label])))); continue; }
+  if (title === "Lois de probabilité") {
+    $("#palette").append(listed(title, [asBlock("normal", "Variable aléatoire", "Une valeur au hasard, ou un vecteur ; sa loi se choisit dans le bloc.")]), listed("Représentation des lois", [views.scope, views.profile]), listed("Analyse de sensibilité", [views.curve, views.map]));
     continue;
   }
-  if (g === "Estimation et inférence") items.unshift(button("Ajuster une loi à des mesures (CSV, Excel)…", measures, { title: "Importe tes mesures et trouve la loi qui leur ressemble." }));
-  $("#palette").append(folding(g, ...items));
+  $("#palette").append(listed(title, items));
 }
+// Sur un grand écran, les onglets rejoignent la première ligne et quelques commandes vont dans le ruban.
+for (const id of ["undo", "redo", "choose", "fit", "studies"]) { const b = $("#" + id), text = b.textContent; b.setAttribute("aria-label", text); b.innerHTML = icon(id); b.append(el("span", { className: "short" }, text)); }
+const home = ["studies", "choose", "fit"].map(id => [$("#" + id), document.createComment(id)]);
+for (const [b, mark] of home) b.before(mark);
+const bar = ribbon({ el, groups: tools, fixed: { "Observer": [...Object.values(views), { node: $("#studies") }], "Sélection": [{ node: $("#choose") }, { node: $("#fit") }] } });
+function place() {
+  if (small.matches) { $("header").after($("#tabs")); for (const [b, mark] of home) { mark.after(b); b.classList.remove("tool"); } }
+  else { $("#file").after($("#tabs")); bar.redraw(); }
+}
+place(); small.addEventListener("change", place);
 foldLabel();
 if (web) {
   $("#web").hidden = false;
