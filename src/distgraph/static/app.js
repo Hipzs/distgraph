@@ -7,6 +7,7 @@ import * as photo from "./photo.js";
 import * as L from "./learn.js";
 import reports, { pad } from "./report.js";
 import studies from "./study.js";
+import * as units from "./units.js";
 
 const $ = s => document.querySelector(s);
 const canvas = $("#canvas"), layer = $("#nodes"), wires = $("#wire-layer");
@@ -62,8 +63,8 @@ function register() {
 const typeOf = r => !r || r.error ? null : r.complex ? "complex" : "real";
 const NATURES = { point: "nombre fixe", discrete: "discret", continuous: "continu", mixed: "mixte" };
 const typeName = r => (r.complex ? "complexe " : "") + (NATURES[r.nature] ?? (r.complex ? "" : "réel")) + (r.vector ? " × " + r.dim : "");
-const mean = r => !r.complex ? fmt(r.mean)
-  : `${fmt(r.mean[0], 3)} ${r.mean[1] < 0 ? "−" : "+"} ${fmt(Math.abs(r.mean[1]), 3)} i`;
+const mean = r => !r.complex ? withUnit(r.mean, r.unit)
+  : `${fmt(r.mean[0], 3)} ${r.mean[1] < 0 ? "−" : "+"} ${fmt(Math.abs(r.mean[1]), 3)} i${r.unit ? " " + r.unit : ""}`;
 const node = id => graph.nodes.find(n => n.id === id);
 // Deux moteurs possibles : le serveur local, ou Python dans le navigateur (site web).
 const web = document.documentElement.dataset.mode === "web" ? await import("./web.js") : null;
@@ -241,7 +242,7 @@ function slider(field, label, limits, get, set) {
   bar.oninput = () => {
     const x = s.log ? +(10 ** bar.value).toPrecision(2) : +Math.min(s.b, Math.max(s.a, Math.round(bar.value / s.step) * s.step)).toPrecision(10);
     if (x === get()) return;
-    set(x); field.value = x; field.removeAttribute("aria-invalid"); live();
+    field.value = set(x) ?? x; field.removeAttribute("aria-invalid"); live();
   };
   bar.onchange = () => { place(); changed({ redraw: false }); renderVariables(); };
   field.addEventListener("input", place);
@@ -270,13 +271,13 @@ const chosen = n => Array.isArray(n.params.vars) ? n.params.vars.filter(k => gra
 
 function sliderRows(n) {
   const list = chosen(n), rows = list.map(k => {
-    const v = graph.variables.find(v => v.name === k), field = el("input", { value: v.value, inputMode: "decimal", "aria-label": "Valeur de " + k });
+    const v = graph.variables.find(v => v.name === k), field = el("input", { value: valueText(v), inputMode: v.unit ? "text" : "decimal", "aria-label": "Valeur de " + k });
     field.dataset.key = `${n.id}:var:${k}`;
     // Une variable qui sert de nombre de tirages, de faces… reste entière.
     const uses = new RegExp(`\\b${k}\\b`), int = graph.nodes.some(m => blocks[m.type].params.some(p => p.kind === "int" && uses.test(m.params[p.name])));
-    const bar = slider(field, k, int ? { int, min: 1 } : v.value > 0 ? { min: 1e-9 } : {}, () => v.value, x => { v.value = x; });
-    field.oninput = () => { const x = numeric(field.value), ok = typeof x === "number"; field.setAttribute("aria-invalid", !ok); if (ok) { v.value = x; changed({ redraw: false }); renderVariables(); } };
-    field.onblur = () => { field.value = v.value; field.removeAttribute("aria-invalid"); };
+    const bar = slider(field, k, int ? { int, min: 1 } : v.value > 0 ? { min: 1e-9 } : {}, () => v.value, x => { v.value = x; return valueText(v); });
+    field.oninput = () => { const ok = setValue(v, field.value); field.setAttribute("aria-invalid", !ok); if (ok) { changed({ redraw: false }); renderVariables(); } };
+    field.onblur = () => { field.value = valueText(v); field.removeAttribute("aria-invalid"); };
     const drop = el("button", { className: "remove", "aria-label": `Retirer le curseur de ${k}`, title: "Retirer ce curseur ; la variable reste" }, "×");
     drop.onclick = () => { n.params.vars = list.filter(o => o !== k); changed(); };
     return el("div", { className: "slide" }, el("b", {}, k), field, drop, bar);
@@ -874,8 +875,20 @@ function inspectCurve(n) {
 // « 0,5 » devient 0.5 ; tout ce qui n'est pas un nombre reste une expression.
 function numeric(text) {
   const t = String(text).trim().replace(",", ".");
-  return t !== "" && Number.isFinite(+t) ? +t : t;
+  return t !== "" && Number.isFinite(+t) ? +t : units.read(t)?.value ?? t;
 }
+/** La valeur d'une variable telle qu'on l'écrit, et sa lecture : « 5 mV » garde son unité. */
+const valueText = v => v.unit ? units.write(v.value, v.unit) : v.value;
+const showValue = v => v.unit ? valueText(v) : fmt(v.value);
+function setValue(v, text) {
+  const x = numeric(text), got = units.read(text);
+  if (typeof x !== "number") return false;
+  v.value = x;
+  if (got) v.unit = got.unit; else delete v.unit;
+  return true;
+}
+/** Un résultat avec son unité : 0,005 V s'écrit 5 mV. */
+const withUnit = (x, unit, digits) => { if (!unit) return fmt(x, digits); const [v, u] = units.nice(x, unit); return `${fmt(v, digits)} ${u}`; };
 function newVariable() {
   const free = ["sigma", "A", "n", "k", "mu", "lambda_", ...Array.from({ length: 99 }, (_, i) => "a" + (i + 1))];
   const v = { name: free.find(f => !graph.variables.some(v => v.name === f)), value: 1 };
@@ -889,7 +902,7 @@ function renderVariables() {
     newVariable(); changed(); $("#variables .row:last-of-type input").select();
   };
   $("#variables").replaceChildren(el("h2", {}, inside.length ? "Réglages du bloc" : "Variables"), ...list.map((v, i) => {
-    const name = el("input", { value: v.name, "aria-label": "Nom de la variable" }), value = el("input", { value: v.value, inputMode: "decimal", "aria-label": "Valeur de " + v.name });
+    const name = el("input", { value: v.name, "aria-label": "Nom de la variable" }), value = el("input", { value: valueText(v), inputMode: v.unit ? "text" : "decimal", title: "Tu peux écrire une unité : 5 mV", "aria-label": "Valeur de " + v.name });
     name.dataset.key = `var${i}:name`; value.dataset.key = `var${i}:value`;
     name.onchange = () => {
       const to = name.value.trim();
@@ -908,11 +921,11 @@ function renderVariables() {
       v.name = to; changed();
     };
     value.oninput = () => {
-      const x = numeric(value.value), ok = typeof x === "number";
+      const ok = setValue(v, value.value);
       value.setAttribute("aria-invalid", !ok);
-      if (ok) { v.value = x; changed({ redraw: false }); }
+      if (ok) { changed({ redraw: false }); for (const f of layer.querySelectorAll(`[data-key$=":var:${CSS.escape(v.name)}"]`)) f.value = valueText(v); }
     };
-    value.onblur = () => { value.value = v.value; value.removeAttribute("aria-invalid"); };
+    value.onblur = () => { value.value = valueText(v); value.removeAttribute("aria-invalid"); };
     const drop = el("button", { className: "remove", "aria-label": "Supprimer la variable " + v.name }, "×");
     drop.onclick = () => { list.splice(i, 1); changed(); };
     return el("div", { className: "row" }, name, "=", value, drop);
@@ -1086,7 +1099,7 @@ function renderNode(n) {
     } else input = el("input", { value: v, ...(p.kind === "formula" ? { spellcheck: false, autocapitalize: "off", title: "Lettres des fils, tes variables, + − * / ^, sqrt, exp, ln, log10, abs, sin, cos, min, max, si(A > 3; B; 0)" } : p.kind === "text" ? {} : { title: (p.label === "dim" ? "Plus de 1 : un vecteur de tirages indépendants, tous de cette loi. " : "") + "Un nombre, ou une expression avec tes variables : 2*sigma^2" }) });
     input.dataset.key = n.id + ":" + p.name;
     const update = redraw => {
-      n.params[p.name] = ["text", "choice", "lines", "formula"].includes(p.kind) ? input.value : numeric(input.value);
+      n.params[p.name] = ["text", "choice", "lines", "formula"].includes(p.kind) ? input.value : units.read(input.value) ? input.value.trim() : numeric(input.value);
       changed({ redraw });
     };
     if (p.kind === "choice") input.onchange = () => update(true); else input.oninput = () => update(false);
@@ -1112,7 +1125,7 @@ function renderNode(n) {
 const R = reports({ el, svg, fmt, pct, prob: p => prob(p), table, ticks, path: p => path(p), tipAt, swatch, hideTip: () => { $("#tip").hidden = true; } });
 /** Étiquette d'un résultat : calculé par des formules, ou estimé par des tirages au hasard. */
 const way = r => el("span", { className: "way " + (r.exact ? "by-formula" : "by-draws"), title: r.exact ? "Calculé à partir des formules, sans tirage au hasard" : "Estimé par des tirages au hasard : le résultat est approché" }, r.exact ? "Analytique" : "Monte Carlo");
-const S = studies({ el, svg, button: (...x) => button(...x), table, fmt, pct, numeric, R, post, payload, node, changed, math, download, solutionChart, inspect: () => inspect(), keyOf, graph: () => graph, blocks: () => blocks, results: () => results, snapshot: () => snapshot, whole: () => whole(root),
+const S = studies({ units, showValue, el, svg, button: (...x) => button(...x), table, fmt, pct, numeric, R, post, payload, node, changed, math, download, solutionChart, inspect: () => inspect(), keyOf, graph: () => graph, blocks: () => blocks, results: () => results, snapshot: () => snapshot, whole: () => whole(root),
   isChance: n => isChance({ from: n.id }), versusLabel: v => VERSUS[v.kind].label(v), unused: (n, p) => WHEN[n.type]?.[p.name]?.(n.params) === false || Object.entries(blocks[n.type].fallback).some(([port, name]) => name === p.name && graph.edges.some(e => e.to === n.id && e.port === +port)) });
 const offTarget = d => Math.abs(d.pfa - d.target) > .05 * d.target;
 function showResult(n) {
@@ -2014,8 +2027,8 @@ function detail() {
       el("details", { open: !!open }, el("summary", {}, "Table des points"),
         el("div", { className: "scroll" }, table(["Re", "Im", "Module"], r.plot.x.map((x, i) => [fmt(x), fmt(r.plot.y[i]), fmt(Math.hypot(x, r.plot.y[i]))])))));
   } else if (r) {
-    const stat = (l, v) => el("div", {}, el("span", {}, l), el("b", {}, fmt(v)));
-    parts.push(el("div", { className: "stats" }, stat("𝔼", r.mean), stat("Écart-type", r.std), stat("Médiane", r.quantiles[2][1])), ...(r.adc ? converted(r.adc) : []), ...formulas);
+    const stat = (l, v) => el("div", {}, el("span", {}, l), el("b", {}, withUnit(v, r.unit)));
+    parts.push(el("div", { className: "stats" }, stat("𝔼", r.mean), stat("Écart-type", r.std), stat("Médiane", r.quantiles[2][1])), ...(r.unit ? [el("p", {}, `Résultat en ${r.unit}. Les courbes et les autres chiffres sont dans cette unité, sans préfixe.`)] : []), ...(r.adc ? converted(r.adc) : []), ...formulas);
     const btn = (m, l) => { const x = el("button", { "aria-pressed": mode === m }, l); x.onclick = () => { mode = m; inspect(); }; return x; };
     parts.push(el("div", { className: "modes" }, btn("y", r.plot.kind === "bars" ? "Probabilités" : "Densité"), btn("cdf", "Cumul")), chart(r.plot));
     if (r.plot.atoms?.length) parts.push(el("h2", {}, "Masses ponctuelles, hors courbe"),
@@ -2250,8 +2263,28 @@ function measures() {
       el("p", {}, "L'écart compare le cumul des mesures à celui de la loi. Plusieurs lois peuvent convenir : choisis celle qui a un sens pour toi."));
     draw(r.fits[0]);
   }
-  file.onchange = async () => { const f = file.files[0]; file.value = ""; if (!f) return; title = f.name.replace(/\.\w+$/, ""); if (f.size > 2e7) return body.replaceChildren(el("p", { className: "error" }, "Fichier trop gros : au plus 20 Mo.")); text = await f.text(); read(); };
-  body.replaceChildren(el("p", {}, "Choisis un fichier avec une mesure par ligne. S'il a plusieurs colonnes, tu choisiras la bonne. Écris 120+ pour une pièce qui marchait encore à 120. Les résultats d'un autre logiciel conviennent aussi. Le fichier reste sur ton appareil."));
+  /** Un classeur : les lois qu'il décrit, ou une feuille de mesures. */
+  async function book(data, tab) {
+    body.replaceChildren(el("p", {}, "Lecture du classeur…"));
+    let t;
+    try { t = await post("/api/table", { data, sheet: tab }); } catch (e) { return body.replaceChildren(el("p", { className: "error" }, e.message)); }
+    const pick = el("select", { "aria-label": "Feuille" }, ...t.sheets.map(k => el("option", { value: k }, k)));
+    pick.value = t.sheet; pick.onchange = () => book(data, pick.value);
+    const top = t.sheets.length > 1 ? [el("p", {}, "Feuille ", pick)] : [];
+    if (!t.laws.length) { text = t.text; await read(); return body.prepend(...top); }
+    const all = () => { t.laws.slice(0, 30).forEach((l, k) => insert(l.type, l.name, { ...defaults(blocks[l.type]), ...l.params }, 40 + 300 * (k % 4), 40 + 380 * Math.floor(k / 4))); box.close(); sheet(""); fit(); };
+    body.replaceChildren(...top, el("p", {}, `${t.laws.length} loi${t.laws.length > 1 ? "s" : ""} dans cette feuille.`), ...t.laws.slice(0, 30).map(l => el("div", { className: "fit" }, el("div", { className: "see" }, el("b", {}, l.name), el("span", {}, " " + blocks[l.type].label + (l.type === "drawn" ? ", à peu près, d'après ses quantiles" : ""))), button("Ajouter", () => poser(l.type, l.params, l.name)))),
+      ...(t.laws.length > 1 ? [button("Tout ajouter", all, { className: "main" })] : []));
+  }
+  file.onchange = async () => {
+    const f = file.files[0]; file.value = "";
+    if (!f) return;
+    title = f.name.replace(/\.\w+$/, "");
+    if (f.size > 2e7) return body.replaceChildren(el("p", { className: "error" }, "Fichier trop gros : au plus 20 Mo."));
+    if (/\.xls[xm]$/i.test(f.name)) { const u = new Uint8Array(await f.arrayBuffer()); let t = ""; for (let k = 0; k < u.length; k += 32768) t += String.fromCharCode(...u.subarray(k, k + 32768)); return book(btoa(t)); }
+    text = await f.text(); read();
+  };
+  body.replaceChildren(el("p", {}, "Choisis un fichier avec une mesure par ligne. S'il a plusieurs colonnes, tu choisiras la bonne. Écris 120+ pour une pièce qui marchait encore à 120. Un classeur Excel convient aussi : des mesures, ou un tableau de lois avec les colonnes Nom et Loi. Le fichier reste sur ton appareil."));
   box.showModal();
 }
 function fitChart(h, curve) {
@@ -2362,9 +2395,26 @@ function openExample(e) {
 }
 $("#by-trade").onclick = () => { $("#examples").close(); teach(trades); };
 $("#example").onclick = () => $("#examples").showModal();
-$("#python").onclick = async () => {
-  clearTimeout(evalTimer); await compute();
-  $("#code pre").textContent = python; $("#copy").textContent = "Copier"; $("#code").showModal();
+// --- exporter -----------------------------------------------------------------------
+const FORMATS = [
+  ["csv", "Tableau de chiffres (CSV)", "Moyenne, écart-type, quantiles de chaque bloc. S'ouvre dans un tableur français."],
+  ["csv_en", "Tableau pour un programme (CSV)", "Le même, avec des virgules entre les colonnes et des points décimaux."],
+  ["python", "Chiffres en Python", "Un dictionnaire prêt à coller dans un script."],
+  ["xlsx", "Classeur Excel", "Les chiffres, les lois avec un tirage vivant, et 2 000 tirages de tous les blocs."],
+  ["tex", "Document explicatif (LaTeX)", "Chaque bloc, ses formules, son calcul étape par étape et sa courbe, à compiler en PDF."]];
+$("#export-open").onclick = () => {
+  const box = $("#export"), say = box.querySelector(".say");
+  say.textContent = "";
+  const code = async () => { clearTimeout(evalTimer); await compute(); box.close(); $("#code pre").textContent = python; $("#copy").textContent = "Copier"; $("#code").showModal(); };
+  const get = kind => async () => {
+    say.className = "say"; say.textContent = kind === "tex" ? "Écriture du document… SymPy développe chaque calcul, une demi-minute au plus." : "Préparation du fichier…";
+    try {
+      const f = await post("/api/export", { graph: payload(root, root.custom), kind, title: String($("#file").textContent).replace(/\.json$/, "") });
+      download(f.data ? Uint8Array.from(atob(f.data), c => c.charCodeAt(0)) : f.text, f.name, f.mime); say.textContent = `${f.name} est téléchargé.`;
+    } catch (e) { say.className = "say error"; say.textContent = e.message; }
+  };
+  box.querySelector(".body").replaceChildren(cards([["Code Python", "Le même calcul, à lancer sans ce site.", code], ...FORMATS.map(([k, name, text]) => [name, text, get(k)])]));
+  if (!box.open) box.showModal();
 };
 $("#copy").onclick = async () => { await navigator.clipboard.writeText(python); $("#copy").textContent = "Copié"; };
 let width = innerWidth;
@@ -2381,6 +2431,7 @@ matrices = project.graph.matrices ?? {};
 root = graph = normalize(project.graph);
 const simple = () => ({ ...Object.fromEntries(project.blocks.map(b => [b.type, b])), ...PANELS });
 blocks = simple();
+units.setTable(project.units);
 register();
 snapshot = JSON.stringify(root);
 const broken = await receive();
@@ -2400,7 +2451,7 @@ for (const g of new Set(project.blocks.map(b => b.group))) {
   const quiet = LATER.has(g), fold = quiet ? el("details", {}, el("summary", {}, el("h2", {}, g))) : null, rows = fold && el("div", { className: "fold" }), put = (...x) => (rows ?? $("#palette")).append(...x);
   fold?.append(rows);
   if (fold) $("#palette").append(fold); else $("#palette").append(el("h2", {}, g));
-  if (g === "Sources") $("#palette").append(paletteItem("normal", "Source", "Une valeur aléatoire ; la loi se choisit dans le bloc."), button("Mesures (CSV)…", measures, { title: "Importe tes mesures et trouve la loi qui leur ressemble." }));
+  if (g === "Sources") $("#palette").append(paletteItem("normal", "Source", "Une valeur aléatoire ; la loi se choisit dans le bloc."), button("Mesures (CSV, Excel)…", measures, { title: "Importe tes mesures et trouve la loi qui leur ressemble." }));
   else for (const b of project.blocks.filter(b => b.group === g)) put(paletteItem(b.type, b.label, b.help));
 }
 $("#undo").disabled = $("#redo").disabled = true;

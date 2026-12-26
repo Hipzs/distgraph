@@ -7,6 +7,7 @@ import numpy as np
 
 from .blocks import BLOCKS
 from .composite import is_custom
+from .units import quantity
 
 STATS = {"mean": "𝔼", "std": "l'écart-type", "quantile": "le quantile", "below": "P(X ≤ x)", "above": "P(X ≥ x)"}
 
@@ -44,7 +45,8 @@ def read(graph, knob):
             raise ValueError(f"Réglage inconnu : « {knob} ».")
         value, whole = n.get("params", {}).get(param, p.default), p.kind == "int"
     try:
-        return float(value), whole
+        got = quantity(value)
+        return got[0] if got else float(value), whole
     except (TypeError, ValueError):
         raise ValueError("Ce réglage contient une expression : cherche plutôt la variable qui y est écrite.") from None
 

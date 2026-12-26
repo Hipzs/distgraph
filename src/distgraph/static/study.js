@@ -36,7 +36,7 @@ export default function studies(ui) {
     return [...g.variables.map(v => [v.name, v.name]), ...inBlocks];
   }
   const valueOf = k => { const v = ui.graph().variables.find(v => v.name === k); if (v) return v.value; const [id, p] = k.split("/"), n = node(id); return +numeric(n?.params[p] ?? ui.blocks()[n?.type]?.params.find(q => q.name === p)?.default); };
-  const put = (k, x) => { const v = ui.graph().variables.find(v => v.name === k), [id, p] = k.split("/"); if (v) v.value = x; else node(id).params[p] = x; };
+  const put = (k, x) => { const v = ui.graph().variables.find(v => v.name === k), [id, p] = k.split("/"); if (v) v.value = x; else { const old = ui.units.read(String(node(id).params[p] ?? "")); node(id).params[p] = old ? ui.units.write(x, old.unit) : x; } };
   const nameOf = k => knobs().find(([v]) => v === k)?.[1] ?? k;
   const round = x => +x.toPrecision(10);
 
@@ -105,7 +105,7 @@ export default function studies(ui) {
       const near = upstream(n.id).filter(m => ui.blocks()[m.type].law && m.id !== n.id), run = button("Séparer les deux", () => ask(open, "/api/ignorance", { graph: payload(), node: ui.keyOf(n.id) }, ui.inspect));
       out.push(el("p", {}, "Le hasard restera toujours, comme un dé. L'ignorance, c'est une valeur fixe que tu connais mal, comme le vrai réglage d'une machine. Coche ce que tu connais mal, ou donne un ± à une variable."),
         el("div", { className: "vague" }, ...near.map(m => { const c = el("input", { type: "checkbox", checked: !!m.unknown }); c.onchange = () => { if (c.checked) m.unknown = true; else delete m.unknown; changed({ compute: false }); ui.inspect(); }; return el("label", {}, c, m.name); }),
-          ...ui.graph().variables.map(v => el("label", {}, `${v.name} = ${fmt(v.value)} ±`, num(v.spread, "Écart-type de " + v.name, x => { if (x > 0) v.spread = x; else delete v.spread; changed({ compute: false }); ui.inspect(); })))), run, ...said);
+          ...ui.graph().variables.map(v => el("label", {}, `${v.name} = ${ui.showValue(v)} ±`, num(v.unit && v.spread ? ui.units.write(v.spread, v.unit) : v.spread, "Écart-type de " + v.name, x => { if (x > 0) v.spread = x; else delete v.spread; changed({ compute: false }); ui.inspect(); })))), run, ...said);
     }
     return out;
   }
@@ -132,7 +132,7 @@ export default function studies(ui) {
     const all = last(), wanted = all.slice(0, 8), a = answer("scenarios");
     const cols = [{ name: "Aujourd'hui", values: {} }, ...list];
     const grid = el("table", { className: "grid-of" }, el("thead", {}, el("tr", {}, el("th", {}, ""), el("th", {}, "Aujourd'hui"), ...list.map((s, i) => { const t = el("input", { value: s.name, "aria-label": "Nom du scénario" }); t.onchange = () => { s.name = t.value.trim() || `Scénario ${i + 1}`; keep(); }; return el("th", {}, t); }))),
-      el("tbody", {}, ...g.variables.map(v => el("tr", {}, el("th", {}, v.name), el("td", {}, fmt(v.value)), ...list.map((s, i) => { const f = num(s.values[v.name], `${v.name}, ${s.name}`, x => { if (x === undefined) delete s.values[v.name]; else s.values[v.name] = x; keep(); }, { placeholder: fmt(v.value) }); f.dataset.key = `scenario:${i}:${v.name}`; return el("td", {}, f); }))),
+      el("tbody", {}, ...g.variables.map(v => el("tr", {}, el("th", {}, v.name), el("td", {}, ui.showValue(v)), ...list.map((s, i) => { const f = num(v.unit && s.values[v.name] !== undefined ? ui.units.write(s.values[v.name], v.unit) : s.values[v.name], `${v.name}, ${s.name}`, x => { if (x === undefined) delete s.values[v.name]; else s.values[v.name] = x; keep(); }, { placeholder: ui.showValue(v) }); f.dataset.key = `scenario:${i}:${v.name}`; return el("td", {}, f); }))),
         ...(list.length ? [el("tr", {}, el("th", {}, ""), el("td", {}, ""), ...list.map((s, i) => el("td", {}, button("Utiliser", () => { for (const v of g.variables) if (v.name in s.values) v.value = s.values[v.name]; changed(); draw(); }), button("×", () => { list.splice(i, 1); keep(); }, { "aria-label": "Supprimer " + s.name, className: "remove" }))))] : [])));
     const add = button("Ajouter un scénario", () => { if (list.length < 8) list.push({ name: ["Optimiste", "Pessimiste"][list.length] ?? `Scénario ${list.length + 1}`, values: {} }); keep(); });
     const run = button("Comparer", async () => {

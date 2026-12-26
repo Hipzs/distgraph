@@ -49,7 +49,7 @@ Graph.load("mon_projet.json")["Victoire"].mean()    # un bloc fait dans l'interf
 ```
 
 `from_scipy(...)` accepte toute loi de `scipy.stats` ; `discrete({valeur: poids})` toute table.
-Le bouton « Code Python » de l'interface écrit le script équivalent au graphe.
+Le bouton « Exporter », puis « Code Python », écrit le script équivalent au graphe.
 
 ## Gaussiennes complexes et tirages
 
@@ -430,7 +430,29 @@ optimize(g, [{"name": "finesse", "from": 0.001, "to": 0.1}], {"text": "1/finesse
          {"node": "n4", "stat": "mean", "op": "<=", "value": 0.01})
 ```
 
+## Unités
+
+Écris `5 mV`, `3 km`, `50 ohm` ou `36 km/h` dans un réglage ou une variable : la valeur est ramenée aux unités de base, et l'unité suit
+le calcul (`A^2/R` d'une tension et d'une résistance sort en watts). Ajouter ou comparer des volts et des mètres est refusé, comme
+l'exponentielle d'une valeur en volts. Un nombre écrit sans unité reste accepté partout. Les températures s'écrivent en kelvins, et
+les unités ne sont pas suivies à l'intérieur d'un bloc composé.
+
+## Exporter
+
+Le bouton **Exporter** donne :
+
+- le **code Python** équivalent ;
+- les **chiffres** de tous les blocs, en CSV ou en dictionnaire Python ;
+- un **classeur Excel** : résultats, quantiles, 2 000 tirages conjoints, et chaque loi avec un tirage qui change à chaque recalcul ;
+- un **document LaTeX** : chaque bloc, ses réglages, ses formules, son calcul étape par étape et sa courbe. À compiler avec pdfLaTeX
+  (`pgfplots`, `babel` français), par exemple sur Overleaf.
+
+« Mesures (CSV, Excel)… » lit aussi un classeur : des mesures, un tableau de lois (colonnes Nom, Loi, puis les réglages), ou des
+quantiles (première colonne « Probabilité », puis une loi par colonne, reproduite à peu près).
+
 ## Organisation
+
+- `units.py`, `static/units.js` ; `export.py` (CSV, Python, Excel), `document.py` (LaTeX)
 
 - `analysis.py` (origine de l'incertitude, ignorance, preuve), `optimize.py`, `solve.py`, `sweep.py`, `knobs.py` ; `static/study.js` : la fenêtre « Étudier »
 - `metrics.py`, `reports.py`, `static/report.js` : blocs qui rendent un nombre, et rapports de tous les blocs de métier

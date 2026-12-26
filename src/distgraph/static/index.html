@@ -18,7 +18,7 @@
   <button id="undo" title="Ctrl+Z">Annuler</button>
   <button id="redo" title="Ctrl+Maj+Z">Rétablir</button>
   <button id="fit">Tout voir</button>
-  <button id="python">Code Python</button>
+  <button id="export-open" title="Chiffres, Excel, document LaTeX, code Python">Exporter</button>
 </header>
 <main>
   <nav id="palette" aria-label="Variables et blocs"><section id="edges" hidden></section><section id="variables"></section><section id="mine"></section></nav>
@@ -65,13 +65,19 @@
 <dialog id="csv">
   <h2>Trouver la loi de mes mesures</h2>
   <div class="body"></div>
-  <form method="dialog"><label class="file">Choisir un fichier CSV<input type="file" accept=".csv,.txt,.tsv,text/csv,text/plain"></label><span class="grow"></span><button>Fermer</button></form>
+  <form method="dialog"><label class="file">Choisir un fichier<input type="file" accept=".csv,.txt,.tsv,.xlsx,.xlsm,text/csv,text/plain"></label><span class="grow"></span><button>Fermer</button></form>
 </dialog>
 <dialog id="share">
   <h2>Partager ce projet</h2>
   <p></p>
   <input readonly aria-label="Lien du projet">
   <form method="dialog"><button type="button" class="main">Copier</button><button>Fermer</button></form>
+</dialog>
+<dialog id="export">
+  <h2>Exporter</h2>
+  <div class="body"></div>
+  <p class="say" role="status"></p>
+  <form method="dialog"><button>Fermer</button></form>
 </dialog>
 <dialog id="study" aria-label="Étudier le projet">
   <h2>Étudier le projet</h2>

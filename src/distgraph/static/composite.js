@@ -146,7 +146,7 @@ export function clean(g, known) {
       ids.add(n.id); n.name = String(n.name ?? n.type); n.params ??= {};
     }
     const edges = (d.edges ?? []).filter(e => ids.has(e.from) && ids.has(e.to));
-    return { nodes: d.nodes, edges, variables: (d.variables ?? []).map(v => ({ name: String(v.name), value: +v.value, ...(+v.spread > 0 ? { spread: +v.spread } : {}) })) };
+    return { nodes: d.nodes, edges, variables: (d.variables ?? []).map(v => ({ name: String(v.name), value: +v.value, ...(+v.spread > 0 ? { spread: +v.spread } : {}), ...(typeof v.unit === "string" && v.unit.length <= 20 ? { unit: v.unit } : {}) })) };
   };
   const custom = Object.fromEntries(Object.entries(g.custom ?? {}).map(([id, d]) => {
     if (!/^bloc:[a-z0-9]{1,20}$/.test(id)) throw new Error("bloc inconnu");

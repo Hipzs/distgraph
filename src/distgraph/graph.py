@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 from scipy import stats
 
-from . import adc, engine, expression, planning, processes, radar, rare, reports, trials, versus
+from . import adc, engine, expression, planning, processes, radar, rare, reports, trials, units, versus
 from .blocks import BLOCKS
 from .composite import Flat, is_custom, without_panels
 from .formulas import describe, describe_component, expectation, given_probability
@@ -62,7 +62,7 @@ class Graph:
                 raise ValueError("Un fil est relié à un bloc absent.")
             self.wires[e["to"]].setdefault(int(e.get("port", 0)), []).append(e["from"])
         self._built, self._arrays = {}, {}
-        self.variables = {}
+        self.variables, self.unit_of = {}, {}
         for v in data.get("variables", []):
             name = check_name(str(v.get("name", "")))
             if name in API or name in OTHER_NAMES:
@@ -70,6 +70,13 @@ class Graph:
             if name in self.variables:
                 raise ValueError(f"Variable en double : {name}")
             self.variables[name] = float(variable(name, v.get("value", 0)))
+            if v.get("unit"):
+                if (got := units.unit(v["unit"])) is None:
+                    raise ValueError(f"Unité inconnue : « {v['unit']} ».")
+                self.unit_of[name] = got[1]
+        # Sans aucune unité dans le projet, rien n'est vérifié : le calcul ne ralentit pas.
+        self.has_units = bool(self.unit_of) or any(units.quantity(v) for n in self.nodes.values() for v in n.get("params", {}).values() if isinstance(v, str))
+        self.dims = {}
 
     @classmethod
     def load(cls, path):
@@ -191,6 +198,8 @@ class Graph:
                          **{n: variable(n, v) for n, v in self.variables.items()},
                          **{names[s]: self._built[s] for s in srcs}}
                 self._built[i] = eval(self.expression(i, names), scope)
+                if self.has_units:
+                    self.dims[i] = units.dimensions(self, self.nodes[i], {port: [self.dims.get(s) for s in ss] for port, ss in self.wires[i].items()})
             except ValueError as e:
                 self._built[i] = e
 
@@ -232,6 +241,8 @@ class Graph:
                 out[i] = {"error": str(law)}
             else:
                 out[i] = law.summary()
+                if (unit := units.name(self.dims.get(i))):
+                    out[i]["unit"] = unit
                 out[i]["iid"] = self.solver.iid(self._built[i])
                 out[i]["nature"] = nature(self._built[i], law)
                 if i in scoped and isinstance(law, VectorLaw):

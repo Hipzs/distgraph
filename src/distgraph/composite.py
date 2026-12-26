@@ -13,6 +13,7 @@ from __future__ import annotations
 import re
 
 from .blocks import BLOCKS
+from .units import quantity
 from .variables import parse
 
 PREFIX = "bloc:"
@@ -71,7 +72,8 @@ class _Level:
             given = holder.get("params", {})
             for v in d.get("variables", []):
                 try:
-                    self.values[v["name"]] = parent.read(given.get(v["name"], v.get("value", 0)))
+                    value = parent.read(given.get(v["name"], v.get("value", 0)))
+                    self.values[v["name"]] = got[0] if (got := quantity(value)) else value
                 except ValueError as e:
                     self.values[v["name"]] = e
         for i, n in self.nodes.items():
@@ -86,7 +88,7 @@ class _Level:
 
     def read(self, raw):
         """Un réglage écrit avec ceux du bloc -> la même expression, avec les variables du projet."""
-        if self.parent is None or not isinstance(raw, str):
+        if self.parent is None or not isinstance(raw, str) or quantity(raw):
             return raw
 
         def value(m):

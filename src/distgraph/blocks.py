@@ -14,6 +14,7 @@ from . import planning, radar, reports, trials
 from .expression import parse_points, rewrite
 from .matrices import parse_number
 from .processes import _measures
+from .units import quantity
 from .variables import Literal, parse
 
 
@@ -55,7 +56,8 @@ class Param:
         except (TypeError, ValueError):
             if not isinstance(raw, str) or not raw.strip():
                 raise ValueError(f"{self.label} : nombre attendu.") from None
-        return parse(raw, variables)
+        got = quantity(raw)             # « 5 mV »
+        return got[0] if got else parse(raw, variables)
 
 
 METHOD = Param("method", "Calcul", "auto", "choice", choices=[("auto", "auto"), ("simulation", "simulation")])

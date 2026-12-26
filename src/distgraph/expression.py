@@ -58,7 +58,7 @@ def power_of(x, p):
 def _positive(x):
     try:
         law = ExactSolver().law(x)
-        return not law.is_complex and float(law.cdf(np.array(0.0))) == 0
+        return not x.is_complex and float(law.cdf(np.array(0.0))) == 0
     except (NotExact, ValueError, AttributeError):
         return False
 
@@ -147,7 +147,7 @@ def interpolate(x, points):
     if up or (d < 0).all():
         try:
             law = ExactSolver().law(x)
-            inside = not law.is_complex and float(law.cdf(np.array(xs[0]))) < 1e-12 and float(law.cdf(np.array(xs[-1]))) > 1 - 1e-12
+            inside = not x.is_complex and float(law.cdf(np.array(xs[0]))) < 1e-12 and float(law.cdf(np.array(xs[-1]))) > 1 - 1e-12
         except (NotExact, ValueError, AttributeError):
             pass
     back = (lambda y: np.interp(y, ys if up else ys[::-1], xs if up else xs[::-1]), bool(up)) if inside else None

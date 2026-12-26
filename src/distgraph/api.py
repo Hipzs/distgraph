@@ -5,10 +5,12 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import re
 
 import numpy as np
 
 from .blocks import catalog
+from . import units
 from .engine import DEFAULT_SAMPLES
 from .graph import MAX_DIM, Graph
 from .matrices import check_covariance, parse_matrix
@@ -117,6 +119,19 @@ def optimize(body):
     return run(Graph(body["graph"]), body["knobs"], body["goal"], body.get("limit"))
 
 
+def export(body):
+    """Les chiffres (CSV, Python, Excel) ou le document LaTeX du projet."""
+    from .export import export as run
+    graph = Graph(body["graph"])
+    return run(graph, body["kind"], *_settings(graph), title=re.sub(r"[^\w-]+", "_", str(body.get("title") or "projet"))[:60])
+
+
+def table(body):
+    """Un classeur Excel choisi par la personne."""
+    from .export import read_table
+    return read_table(base64.b64decode(body["data"]), body.get("sheet"))
+
+
 def _settings(graph):
     """Graine et nombre de tirages choisis dans le projet."""
     seed, draws = int(graph.data.get("seed") or 0), int(graph.data.get("draws") or DEFAULT_SAMPLES)
@@ -147,12 +162,12 @@ def project(file, graph=None):
     from .examples import EXAMPLES
     from .usages import PROJECTS, TRADES
     examples = [e | {"graph": e["graph"] or SNR_EXAMPLE} for e in EXAMPLES]
-    return {"file": file, "graph": graph or EXAMPLE, "blocks": catalog(), "examples": examples, "trades": TRADES, "projects": PROJECTS}
+    return {"file": file, "graph": graph or EXAMPLE, "blocks": catalog(), "examples": examples, "trades": TRADES, "projects": PROJECTS, "units": units.table()}
 
 
 # Une seule liste, pour le serveur local et pour le site web.
 ROUTES = {f"/api/{name}": f for name, f in {"matrix": read_matrix, "solve": solve, "sweep": sweep, "learn": learn, "derive": derive, "fit": fit,
-                                            "influence": influence, "ignorance": ignorance, "proof": proof, "optimize": optimize}.items()}
+                                            "influence": influence, "ignorance": ignorance, "proof": proof, "optimize": optimize, "export": export, "table": table}.items()}
 
 
 def handle_json(path, text):
