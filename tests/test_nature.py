@@ -30,3 +30,13 @@ def test_shown_in_the_graph():
     r = Graph({"nodes": [{"id": "a", "type": "die", "name": "a"}, {"id": "b", "type": "normal", "name": "b"}, {"id": "c", "type": "add", "name": "c"}],
                "edges": [{"from": "a", "to": "c", "port": 0}, {"from": "b", "to": "c", "port": 0}]}).summaries()
     assert [r[i]["nature"] for i in "abc"] == ["discrete", "continuous", "continuous"]
+
+
+def test_no_hole_in_a_narrow_discrete_law():
+    for rv in (from_scipy(stats.binom(5000, .5)), from_scipy(stats.binom(9000, .5)) , from_scipy(stats.poisson(9000))):
+        p = evaluate([rv])[0].plot()
+        y = p["y"]
+        assert not p.get("atoms") and max(range(len(y)), key=y.__getitem__) == pytest.approx(len(y) / 2, rel=.12)
+    # Une vraie masse à part reste signalée.
+    p = evaluate([mixture(.4, 0, from_scipy(stats.binom(9000, .5)) + from_scipy(stats.poisson(9000)))])[0].plot()
+    assert p["kind"] != "histogram" or [round(v) for v, _ in p["atoms"]] == [0]

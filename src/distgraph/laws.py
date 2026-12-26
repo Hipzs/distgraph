@@ -6,7 +6,7 @@ from scipy.special import expit, gammainc
 from scipy.stats import ncx2
 
 QUANTILES = (0.05, 0.25, 0.5, 0.75, 0.95)
-MAX_BARS = 300
+MAX_BARS = 400            # au-delà, un histogramme
 BINS = 120
 
 
@@ -95,7 +95,10 @@ class Discrete(Law):
         keep = (np.cumsum(self.probs) > 1e-6) & (np.cumsum(self.probs[::-1])[::-1] > 1e-6)
         if keep.sum() <= MAX_BARS:
             return _bars(self.values[keep], self.probs[keep])
-        return _histogram(self.values, self.probs)
+        # Une masse n'est « à part » que si elle dépasse nettement les autres : sinon le sommet d'une loi étroite disparaîtrait.
+        w = np.sort(self.probs)
+        usual = w[np.searchsorted(np.cumsum(w), 0.1)]
+        return _histogram(self.values, self.probs, atom=max(0.01, 10 * usual))
 
 
 class Continuous(Law):

@@ -24,10 +24,10 @@ function el(tag, props = {}, ...kids) {
   e.append(...kids);
   return e;
 }
-function svg(tag, attrs = {}, text) {
+function svg(tag, attrs = {}, ...kids) {
   const e = document.createElementNS(SVG, tag);
   for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
-  if (text !== undefined) e.textContent = text;
+  e.append(...kids.filter(k => k !== undefined));
   return e;
 }
 const fmt = (x, d = 4) => x == null ? "—"
@@ -327,17 +327,24 @@ function scopeChart(list, view, big) {
   const bars = ps.map(p => p.kind === "bars"), mixed = view === "y" && bars.some(Boolean) && !bars.every(Boolean);
   const gap = p => p.x.length > 1 ? Math.min(...p.x.slice(1).map((x, i) => x - p.x[i])) : 1;
   const ys = ps.map((p, i) => view === "cdf" ? p.cdf : mixed && bars[i] ? p.y.map(y => y / gap(p)) : p.y);
-  const ends = [...ps.map(range), ...cuts.map(t => ps.length ? [t.cut, t.cut] : [t.cut - 1, t.cut + 1])];
+  const sticks = bars.map(d => d && view === "y"), wide = (p, i) => { const [u, v] = range(p), m = sticks[i] ? .4 * gap(p) : 0; return [u - m, v + m]; };
+  const ends = [...ps.map(wide), ...cuts.map(t => ps.length ? [t.cut, t.cut] : [t.cut - 1, t.cut + 1])];
   const a = Math.min(...ends.map(e => e[0])), b = Math.max(...ends.map(e => e[1])), top = !ps.length ? 1 : view === "cdf" ? 1 : Math.max(...ys.flat()) * 1.05 || 1;
   const X = x => L + 8 + (x - a) / (b - a) * (W - L - R - 16), Y = y => H - B - y / top * (H - B - T), isP = view === "cdf" || bars.every(Boolean);
   if (ps.length) for (const t of ticks(0, top, 4)) s.append(svg("line", { x1: L, x2: W - R, y1: Y(t), y2: Y(t), class: "gridline" }), svg("text", { x: L - 6, y: Y(t) + 4, "text-anchor": "end" }, isP ? pct(t) : fmt(t, 3)));
   for (const t of ticks(a, b, 5)) s.append(svg("text", { x: X(t), y: H - 6, "text-anchor": "middle" }, fmt(t)));
-  ps.forEach((p, i) => {
+  // Une loi discrète en bâtons, plusieurs côte à côte ; les courbes passent devant.
+  const many = sticks.filter(Boolean).length, slim = Math.min(12, .7 * Math.min(...ps.filter((_, i) => sticks[i]).map(gap)) * (X(1) - X(0)) / many);
+  let rank = 0;
+  ps.map((p, i) => [p, i]).sort((u, v) => sticks[v[1]] - sticks[u[1]]).forEach(([p, i]) => {
+    if (sticks[i]) {
+      const w = Math.max(1, slim), shift = slim > 1 ? (rank++ - (many - 1) / 2) * slim : 0;
+      return s.append(svg("g", { style: `--series: ${ok[i].color}; opacity: ${ok[i].fade}` }, ...p.x.map((x, k) => svg("rect", { x: X(x) + shift - w / 2, y: Y(ys[i][k]), width: w > 3 ? w - 1 : w, height: Y(0) - Y(ys[i][k]), class: "bar" }))));
+    }
     const pts = p.x.map((x, k) => [X(x), Y(ys[i][k])]), g = svg("g", { style: `--series: ${ok[i].color}; opacity: ${ok[i].fade}` });
     // Le cumul d'une loi discrète monte par marches.
     const line = view === "cdf" && bars[i] ? [[X(a), Y(0)], ...pts.flatMap(([x, y], k) => [[x, k ? pts[k - 1][1] : Y(0)], [x, y]]), [X(b), Y(1)]] : pts;
     g.append(svg("path", { class: "line", d: path(line) }));
-    if (bars[i] && view === "y" && p.x.length <= 60 && ok.length <= 12) g.append(...pts.map(([x, y]) => svg("circle", { cx: x, cy: y, r: 3.5, class: "bead" })));
     for (const [x, q] of view === "y" ? p.atoms ?? [] : []) g.append(svg("line", { x1: X(x), x2: X(x), y1: Y(0), y2: Y(Math.min(top, mixed || !isP ? top : q)), class: "atom" }));
     s.append(g);
   });
@@ -428,7 +435,7 @@ const size = r => { const n = r.elements.reduce((s, e) => s + e.of.length, 0); r
 function scopeCharts(n, big) {
   const every = traces(n), list = every.filter(t => !t.off), has = kind => curves(list, kind).length > 0, complex = has("complex"), several = list.some(t => !t.why && t.r?.elements?.length > 1);
   const real = has("real") || list.some(t => t.cut !== null && !(complex && t.radius !== null));
-  const s = real && scopeChart(list, n.params.view, big);
+  const s = real && scopeChart(list, n.params.view ?? "y", big);
   return [...(s ? [s] : []), ...(complex ? [scopePlane(list, big)] : []),
     ...(!s && !complex && list.every(t => !t.why) ? [el("p", {}, "Tout est masqué : coche ce que tu veux voir.")] : []),
     el("div", { className: "keys" }, ...every.flatMap(t => { const [box, parts] = choices(n, big, t); return [el("label", { className: "key" + (t.cut !== null ? " bar" : "") + (t.off ? " off" : "") }, box, swatch(t), el("span", {}, complex && t.radius !== null ? (real ? caption(t) + `, module ${fmt(t.radius)}` : `${t.name} : module ${fmt(t.radius)}`) : caption(t))), ...(parts ? [parts] : [])]; })),

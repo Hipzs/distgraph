@@ -331,7 +331,7 @@ formules, la recherche de variable et le script Python marchent aussi à travers
 - **Curseurs** : un bloc, dans la section « Variables ». Choisis les variables à y mettre ; chacune a son curseur, et
   tous les résultats suivent le mouvement (simulation réduite pendant le geste, complète au relâchement).
 - **Scope** : un bloc qui superpose jusqu'à 8 distributions, réelles, complexes ou vecteurs, ou les cumuls des réelles. Branche-lui les sorties à comparer ;
-  chaque fil garde sa couleur. Lois discrètes et continues ensemble : les probabilités sont divisées par l'écart
+  chaque fil garde sa couleur. Une loi discrète est en bâtons, une loi continue en courbe. Ensemble, les probabilités sont divisées par l'écart
   entre deux valeurs, pour partager l'échelle des densités.
   Les lois complexes se superposent en nuages de points, dans un second graphique. D'un **vecteur**,
   chaque élément a son tracé (au plus 12 ; les éléments de même loi n'en font qu'un). Un **seuil** est une barre
