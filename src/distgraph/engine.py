@@ -17,7 +17,7 @@ import numpy as np
 from scipy import stats
 from scipy.special import bdtr
 
-from . import rules, versus
+from . import rules, joint, versus
 from .formulas import describe, expectation
 from .laws import (Circle, ComplexLaw, ComplexNormal, ComplexSamples, Continuous, Discrete, IidVector, Law, NoisyCircle, Samples, VectorNormal,
                    VectorSamples)
@@ -285,7 +285,7 @@ def _complexity(op, inputs, params):
     if op == "apply" or op == "eq":
         return False
     if op == "versus":
-        if inputs[0].is_complex != inputs[1].is_complex:
+        if params["kind"] != "joint" and inputs[0].is_complex != inputs[1].is_complex:
             raise ValueError("Compare deux valeurs réelles, ou deux complexes : prends d'abord le module ou la partie réelle du complexe.")
         return False
     if op == "given":
@@ -421,6 +421,83 @@ def gamma(shape, scale=1):
                    draw=lambda rng, n: rng.gamma(shape, scale, n)), names)
 
 
+def _classic(name, params, F, lo, mean, std, draw):
+    """Loi continue classique : `params` garde les expressions des variables, `F` est sa répartition."""
+    mean, std = (float(v) if np.isfinite(v) else np.nan for v in (mean, std))      # nan : infinie
+    law = Continuous(F, lo, np.inf, mean=mean, std=std, family=(name, tuple(map(float, params))))
+    return _tag(RV("source", law=law, draw=draw), (name, params))
+
+
+def _positive(**values):
+    for name, v in values.items():
+        if v <= 0:
+            raise ValueError(f"{name.replace('_', ' ')} : un nombre strictement positif est attendu.")
+
+
+def rayleigh(power=1):
+    """Module d'une gaussienne complexe centrée ; `power` = E[X²]."""
+    _positive(Puissance=power)
+    v = float(power)
+    return _classic("rayleigh", (power,), lambda x: -np.expm1(-np.maximum(x, 0) ** 2 / v), 0, np.sqrt(np.pi * v) / 2, np.sqrt(v * (1 - np.pi / 4)),
+                    lambda rng, n: np.sqrt(rng.exponential(v, n)))
+
+
+def rice(amplitude=1, var=1):
+    """Module d'une amplitude fixe noyée dans un bruit gaussien complexe de variance `var`."""
+    _positive(Amplitude=amplitude, Variance=var)
+    m, v = float(amplitude), float(var)
+    s = np.sqrt(v / 2)
+    d = stats.rice(m / s, scale=s)
+    return _classic("rice", (amplitude, var), d.cdf, 0, d.mean(), d.std(), lambda rng, n: np.hypot(rng.normal(m, s, n), rng.normal(0, s, n)))
+
+
+def nakagami(shape=1, power=1):
+    """Racine d'une gamma ; `power` = E[X²]. Forme 1 : Rayleigh."""
+    from scipy.special import gammainc, poch
+    _positive(Forme=shape, Puissance=power)
+    m, w = float(shape), float(power)
+    mean = poch(m, .5) * np.sqrt(w / m)
+    return _classic("nakagami", (shape, power), lambda x: gammainc(m, m * np.maximum(x, 0) ** 2 / w), 0, mean, np.sqrt(w - mean ** 2),
+                    lambda rng, n: np.sqrt(rng.gamma(m, w / m, n)))
+
+
+def weibull(shape=1, scale=1):
+    from scipy.special import gamma as G
+    _positive(Forme=shape, Échelle=scale)
+    k, s = float(shape), float(scale)
+    mean = s * G(1 + 1 / k)
+    return _classic("weibull", (shape, scale), lambda x: -np.expm1(-(np.maximum(x, 0) / s) ** k), 0, mean, np.sqrt(s * s * G(1 + 2 / k) - mean ** 2),
+                    lambda rng, n: s * rng.weibull(k, n))
+
+
+def student(df=5, loc=0, scale=1):
+    """Queues épaisses. Moyenne infinie jusqu'à 1 degré de liberté, variance infinie jusqu'à 2."""
+    from scipy.special import stdtr
+    _positive(Degrés_de_liberté=df, Échelle=scale)
+    n_, m, s = float(df), float(loc), float(scale)
+    return _classic("student", (df, loc, scale), lambda x: stdtr(n_, (np.asarray(x, float) - m) / s), -np.inf,
+                    m if n_ > 1 else np.inf, s * np.sqrt(n_ / (n_ - 2)) if n_ > 2 else np.inf,
+                    lambda rng, n: m + s * rng.standard_t(n_, n))
+
+
+def k_law(shape=1, power=1):
+    """Module d'un bruit gaussien complexe dont la puissance fluctue selon une gamma : fouillis radar."""
+    from scipy.special import gammaln, kve, poch
+    _positive(Forme=shape, Puissance=power)
+    v, w = float(shape), float(power)
+    if v > 50:
+        raise ValueError("Loi K : forme de 50 au plus. Au-delà, elle se confond avec une loi de Rayleigh.")
+
+    def F(x):
+        z = 2 * np.sqrt(v / w) * np.maximum(np.asarray(x, float), 0)
+        with np.errstate(all="ignore"):
+            q = 2 * np.exp(v * np.log(z / 2) - gammaln(v) - z) * kve(v, z)
+        return np.where(z < 1e-150, 0.0, 1 - np.where(np.isfinite(q), q, 1.0))
+    mean = np.sqrt(np.pi * w / v) / 2 * poch(v, .5)
+    return _classic("k", (shape, power), F, 0, mean, np.sqrt(w - mean ** 2),
+                    lambda rng, n: np.sqrt(rng.gamma(v, w / v, n) * rng.exponential(1, n)))
+
+
 def exponential(mean=1):
     return gamma(1, mean)
 
@@ -499,6 +576,23 @@ def law_distance(a, b, measure="ks", method="auto"):
     if measure not in versus.MEASURES:
         raise ValueError(f"Mesure inconnue : {measure}. Choix : {', '.join(versus.MEASURES)}")
     return _versus("distance", a, b, method, measure=measure)
+
+
+def dependence(x, y, measure="pearson", part="abs", method="auto"):
+    """À quel point x et y sont liés, sur les mêmes tirages : "pearson" (corrélation), "spearman" (corrélation des rangs),
+    "explained" (part de la variance de y expliquée par x, entre 0 et 1, même si le lien n'est pas une droite).
+
+    Pour une entrée complexe, `part` choisit ce qu'on regarde : "abs", "real" ou "imag".
+    """
+    if measure not in joint.MEASURES:
+        raise ValueError(f"Mesure inconnue : {measure}. Choix : {', '.join(joint.MEASURES)}")
+    if part not in ("abs", "real", "imag"):
+        raise ValueError('Partie : choisis "abs", "real" ou "imag".')
+    return _versus("joint", as_rv(x), as_rv(y), method, measure=measure, part=part)
+
+
+def _seen(x, part):
+    return x.apply(part) if x.is_complex else x
 
 
 def roc_area(a, b, method="auto"):
@@ -689,6 +783,8 @@ class ExactSolver:
             return Discrete.point(self.law(node.inputs[0]).quantile(_level(**node.params)))
         if node.op == "versus":
             kind, method, options = (node.params[k] for k in ("kind", "method", "options"))
+            if kind == "joint":
+                return self._joint(node, method, options)
             if method == "simulation":
                 raise NotExact
             detail, exact = versus.compute(kind, *(self.law(i) for i in node.inputs), options)
@@ -791,6 +887,54 @@ class ExactSolver:
         if not isinstance(both, Continuous):
             raise NotExact
         return Continuous(lambda t: (both.F(t) - (1 - p) * law.F(t)) / p, law.lo, law.hi, cost=_cost(both.cost + law.cost))
+
+    def _joint(self, node, method, options):
+        x, y = node.inputs
+        a, b = (_seen(i, options["part"]) for i in (x, y))
+        if options["measure"] != "spearman":
+            for i, name in ((a, "X"), (b, "Y")):
+                try:
+                    law = self.law(i)
+                except NotExact:
+                    continue
+                if not np.isfinite(law.std):
+                    raise ValueError(f"{name} a une variance infinie : cette mesure n'existe pas. Choisis la corrélation des rangs.")
+        if method == "simulation":
+            raise NotExact
+        if not _reaches(x, ())[0] & _reaches(y, ())[0]:
+            rho, form = 0.0, {"independent": True}
+        else:
+            pair = self._pair(x, y, options["part"])
+            if pair is None:
+                raise NotExact
+            vx, vy, link = pair
+            rho, form = link / np.sqrt(vx * vy), {"cov": [vx, link, vy]}
+        n = min(20_000, MAX_DRAWS // max(_draw_cost(node), 1))
+        s = Sampler(max(n, 2_000), 0)
+        node.detail = np.inf, joint.settle(joint.look(np.broadcast_to(s.sample(a), s.n), np.broadcast_to(s.sample(b), s.n), **options), rho, form)
+        return Discrete.point(node.detail[1]["value"])
+
+    def _pair(self, x, y, part):
+        """(Var X, Var Y, Cov) si le couple est gaussien, sinon None. Complexes : même partie des deux côtés, bruit circulaire."""
+        if x.is_complex != y.is_complex or x.is_complex and part == "abs":
+            return None
+        fx, fy = self._linear(x), self._linear(y)
+        if not (fx and fy and fx[0] and fy[0]):
+            return None
+
+        def cov(f, g):
+            return sum((f[s] @ self._spread(s) @ g[s].conj().T).item() for s in f if s in g)
+        if len({s.is_complex for s in (*fx[0], *fy[0])}) != 1:
+            return None
+        half = .5 if x.is_complex else 1
+        vx, vy, link = (float(half * np.real(cov(f, g))) for f, g in ((fx[0], fx[0]), (fy[0], fy[0]), (fx[0], fy[0])))
+        return (vx, vy, link) if min(vx, vy) > 0 else None
+
+    def _spread(self, s):
+        law = self.law(s)
+        if isinstance(law, VectorNormal):
+            return law.cov
+        return np.array([[law.var if isinstance(law, ComplexNormal) else law.normal[1] ** 2]])
 
     def _given_equal(self, x, cond):
         """x sachant a = b, tous gaussiens : conditionnement linéaire classique."""
@@ -1284,6 +1428,9 @@ def _apply(f, l):
             return Continuous.make_gamma(0.5, 2 * l.normal[1] ** 2)
         if l.family and l.family[0] == "rayleigh":
             return Continuous.make_gamma(1, l.family[1][0])
+        if l.family and l.family[0] == "nakagami":
+            m, w = l.family[1]
+            return Continuous.make_gamma(m, w / m)
         if l.family and l.family[0] == "rice":
             m, v = l.family[1]
             return _noncentral(1, m * m, v)
@@ -1518,6 +1665,11 @@ class Sampler:
         """Chaque loi est exacte si possible, sinon simulée ; le résultat est gardé, il coûte cher."""
         n = max(self.n, 20_000)
         if node.detail is None or node.detail[0] < n:
+            if node.params["kind"] == "joint":
+                options, s = node.params["options"], Sampler(min(n, max(2_000, MAX_DRAWS // max(_draw_cost(node), 1))), self.rng)
+                a, b = (np.broadcast_to(s.sample(_seen(i, options["part"])), s.n) for i in node.inputs)
+                node.detail = n, joint.look(a, b, **options)
+                return node.detail[1]["value"]
             solver, sampler, laws = ExactSolver(), Sampler(n, self.rng), []
             for x in node.inputs:
                 try:

@@ -21,8 +21,8 @@ from .laws import VectorLaw
 from .variables import check_name, variable
 
 API = {n: getattr(engine, n) for n in (
-    "complex_normal", "complex_normal_vector", "constant", "constant_modulus", "discrete", "exponential", "from_scipy", "gamma", "kth_largest", "kth_smallest", "maximum", "minimum",
-    "detect", "given", "law_distance", "likely_first", "mixture", "normal", "normal_vector", "product", "quantile_match", "roc_area", "test_power", "threshold", "total", "uniform", "where")}
+    "complex_normal", "complex_normal_vector", "constant", "constant_modulus", "dependence", "discrete", "exponential", "from_scipy", "gamma", "k_law", "kth_largest", "kth_smallest", "maximum", "minimum",
+    "detect", "given", "law_distance", "likely_first", "mixture", "nakagami", "normal", "normal_vector", "product", "quantile_match", "rayleigh", "rice", "roc_area", "student", "test_power", "threshold", "total", "uniform", "weibull", "where")}
 MAX_DIM = 256          # au-delà, passer par Python
 INLINE_DIM = 8
 LATE = "Une entrée est en erreur."
@@ -234,7 +234,7 @@ class Graph:
                     out[i]["given"] = given_probability(self._built[i], self.solver) if c.exact else float(np.mean(c.samples != 0))
                 if self.nodes[i]["type"] == "detect":
                     out[i]["detection"] = self._detection(i, law)
-                if self._built[i].op == "versus" and self.nodes[i]["type"] in versus.KINDS:
+                if self._built[i].op == "versus" and self.nodes[i]["type"] in (*versus.KINDS, "joint"):
                     out[i]["versus"] = self._built[i].detail[1]
                 if self.nodes[i]["type"] == "compare" and (cut := self._cut(i)) is not None:
                     out[i]["cut"] = cut

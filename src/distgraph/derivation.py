@@ -334,6 +334,14 @@ class Derivation:
             elif kind == "gamma":
                 k, t = p
                 out = Dens([(sp.Integer(0), sp.oo, X ** (k - 1) * sp.exp(-X / t) / (sp.gamma(k) * t ** k))])
+            elif kind == "rayleigh":
+                out = Dens([(sp.Integer(0), sp.oo, 2 * X / p[0] * sp.exp(-X ** 2 / p[0]))])
+            elif kind == "weibull":
+                k, t = p
+                out = Dens([(sp.Integer(0), sp.oo, k / t * (X / t) ** (k - 1) * sp.exp(-(X / t) ** k))])
+            elif kind == "nakagami":
+                k, w = p
+                out = Dens([(sp.Integer(0), sp.oo, 2 * (k / w) ** k / sp.gamma(k) * X ** (2 * k - 1) * sp.exp(-k * X ** 2 / w))])
             else:
                 raise NoDerivation("Pas encore de développement pour cette loi.")
             steps.add("Densité", "", *self.density_lines(out, "X", "x"))

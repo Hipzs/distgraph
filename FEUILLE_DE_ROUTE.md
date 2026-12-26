@@ -60,6 +60,8 @@ Déjà là : deux exemples sans guidage, celui du premier lancement (dés) et «
 
 ## Fait
 
+- [x] Bloc « Deux variables ensemble » : nuage, corrélation, part expliquée.
+- [x] Lois de Student, Weibull, Rayleigh, Rice, Nakagami et K.
 - [x] Bloc « Courbe » : un résultat selon une variable, avec une courbe par valeur d'une deuxième.
 - [x] Blocs composés : entrées, sorties, réglages, librairie personnelle.
 - [x] Partage d'un projet par un simple lien.

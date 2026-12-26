@@ -6,7 +6,7 @@ const m = (tag, kids = [], attrs = {}) => {
   e.append(...kids);
   return e;
 };
-const SYM = { ln: "ln", cos: "cos", det: "det", log: "log", alpha: "α", beta: "β", gamma: "γ", delta: "δ", epsilon: "ε", zeta: "ζ", eta: "η", theta: "θ", kappa: "κ", lambda: "λ", mu: "μ", nu: "ν", xi: "ξ", pi: "π", rho: "ρ", sigma: "σ", tau: "τ", phi: "φ", chi: "χ", psi: "ψ", omega: "ω", Gamma: "Γ", Delta: "Δ", Lambda: "Λ", Sigma: "Σ", Phi: "Φ", Psi: "Ψ", Omega: "Ω" };
+const SYM = { propto: "∝", ln: "ln", cos: "cos", det: "det", log: "log", alpha: "α", beta: "β", gamma: "γ", delta: "δ", epsilon: "ε", zeta: "ζ", eta: "η", theta: "θ", kappa: "κ", lambda: "λ", mu: "μ", nu: "ν", xi: "ξ", pi: "π", rho: "ρ", sigma: "σ", tau: "τ", phi: "φ", chi: "χ", psi: "ψ", omega: "ω", Gamma: "Γ", Delta: "Δ", Lambda: "Λ", Sigma: "Σ", Phi: "Φ", Psi: "Ψ", Omega: "Ω" };
 const OPS = { sim: "∼", le: "≤", approx: "≈", infty: "∞", ge: "≥", ne: "≠", cdot: "⋅", in: "∈", notin: "∉", mid: "∣", ldots: "…", times: "×", "{": "{", "}": "}" };
 const CAL = { N: "𝒩", C: "𝒞", U: "𝒰", B: "ℬ", P: "𝒫" };
 

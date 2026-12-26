@@ -183,6 +183,26 @@ nombre d'éléments…), et la cible est l'espérance du bloc, donc Pd pour un t
 actuelle et rend la solution la plus proche ; la formule s'affiche quand l'équation a une forme close.
 Pour un SNR en dB, crée `snr` et écris l'amplitude `sigma*10^(snr/20)`.
 
+## Lois à queues épaisses et lois radar
+
+Le bloc « Source » (et Python : `student`, `weibull`, `rayleigh`, `rice`, `nakagami`, `k_law`) propose aussi :
+
+- **Student** : des valeurs extrêmes plus fréquentes que la gaussienne. Variance infinie jusqu'à 2 degrés, moyenne non définie jusqu'à 1.
+- **Weibull** : durées de vie, vent, fouillis de mer.
+- **Rayleigh** et **Rice** : module d'un bruit gaussien complexe, seul ou avec un signal d'amplitude fixe.
+- **Nakagami** : amplitude reçue après évanouissements.
+- **Loi K** : amplitude d'un fouillis dont la puissance fluctue.
+
+Ce sont des amplitudes : pour une puissance, ajoute « module carré ». L'import de mesures essaie aussi Student, Weibull et Rayleigh.
+
+## Deux variables ensemble
+
+Le bloc « Deux variables ensemble » (`dependence(x, y)` en Python) regarde X et Y sur les mêmes tirages : nuage des couples,
+Y moyen selon X, corrélation, corrélation des rangs, et part de Y expliquée par X, qui voit aussi les liens qui ne sont pas des
+droites (X et X² : corrélation nulle, mais Y entièrement expliqué). Les mesures sont exactes pour deux variables
+sans tirage commun et pour des combinaisons de gaussiennes ; sinon elles sont simulées. D'une entrée complexe, on regarde le module
+ou une des deux parties.
+
 ## Comparer deux lois
 
 Cinq blocs prennent deux entrées A et B, et ne regardent que leurs lois. Chacun sort un nombre, réutilisable ailleurs.

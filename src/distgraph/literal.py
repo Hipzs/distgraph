@@ -101,6 +101,12 @@ def upper(l, q):
         return p[1] - (p[1] - p[0]) * q
     if kind == "lognormal":
         return sp.exp(p[0] + sp.sqrt(p[1]) * NormalInv(q))
+    if kind == "weibull":
+        return p[1] * (-sp.log(q)) ** (1 / p[0])
+    if kind == "nakagami":
+        return sp.sqrt(upper(("gamma", p[0], p[1] / p[0]), q))
+    if kind in ("student", "k"):
+        return None
     if kind == "dbgamma":
         return 10 * Log10(upper(("gamma", *p), q))
     if kind == "order":
@@ -326,6 +332,10 @@ class LiteralSolver:
             return (kind, a ** 2 * p[0]) if kind == "rayleigh" else (kind, a * p[0], a ** 2 * p[1])
         if kind == "uniform" and a.is_positive:
             return kind, a * p[0], a * p[1]
+        if kind in ("weibull", "nakagami", "k") and a.is_positive:
+            return kind, p[0], a ** (1 if kind == "weibull" else 2) * p[1]
+        if kind == "student" and a.is_positive:
+            return kind, p[0], a * p[1], a * p[2]
         return None
 
     def _times(self, a, b):
@@ -357,7 +367,7 @@ class LiteralSolver:
     def _apply(f, l):
         kind, *p = l
         if kind == "order":         # fonction croissante sur le support : le k-ième reste le k-ième
-            positive = p[0][0] in ("gamma", "ncx2", "rayleigh", "rice", "lognormal")
+            positive = p[0][0] in ("gamma", "ncx2", "rayleigh", "rice", "lognormal", "weibull", "nakagami")
             if not (f in ("exp", "db") or positive and f in ("square", "abs2", "db20")):
                 return None
             inner = LiteralSolver._apply(f, p[0])
@@ -377,6 +387,10 @@ class LiteralSolver:
             return ("dbgamma", *p) if kind == "gamma" else None
         if kind == "rayleigh" and f in ("square", "abs2"):
             return "gamma", sp.Integer(1), p[0]
+        if kind == "nakagami" and f in ("square", "abs2"):
+            return "gamma", p[0], p[1] / p[0]
+        if kind == "weibull" and f in ("square", "abs2"):
+            return "weibull", p[0] / 2, p[1] ** 2
         if kind == "rice" and f in ("square", "abs2"):
             return "ncx2", sp.Integer(1), p[0] ** 2, p[1]
         if kind == "cn":
@@ -473,6 +487,14 @@ def moments(l):
         return mean, m ** 2 + v - mean ** 2
     if kind == "lognormal":
         return sp.exp(p[0] + p[1] / 2), (sp.exp(p[1]) - 1) * sp.exp(2 * p[0] + p[1])
+    if kind == "weibull":
+        mean = p[1] * sp.gamma(1 + 1 / p[0])
+        return mean, p[1] ** 2 * sp.gamma(1 + 2 / p[0]) - mean ** 2
+    if kind in ("nakagami", "k"):
+        mean = sp.sqrt(p[1] / p[0]) * sp.gamma(p[0] + HALF) / sp.gamma(p[0]) * (sp.sqrt(pi) / 2 if kind == "k" else 1)
+        return mean, p[1] - mean ** 2
+    if kind == "student":
+        return p[1], p[2] ** 2 * p[0] / (p[0] - 2)
     a, b = p
     return (a + b) / 2, (b - a) ** 2 / 12
 
@@ -516,6 +538,13 @@ def cdf(l, x="x"):
         return rf"1-Q_1\left({tex(sp.sqrt(2 / v) * m)},\, {tex(sp.sqrt(2 / v) * s)}\right)"
     if kind == "uniform":
         return tex((s - p[0]) / (p[1] - p[0]))
+    if kind == "weibull":
+        return rf"1-e^{{-\left({tex(s / p[1])}\right)^{{{tex(p[0])}}}}}"
+    if kind == "nakagami":
+        return cdf(("gamma", p[0], p[1] / p[0]), s ** 2)
+    if kind == "k":
+        z = 2 * sp.sqrt(p[0] / p[1]) * s
+        return rf"1-\frac{{2}}{{\Gamma\left({tex(p[0])}\right)}} \left({tex(z / 2)}\right)^{{{tex(p[0])}}} K_{{{tex(p[0])}}}\left({tex(z)}\right)"
     return None
 
 
@@ -581,6 +610,19 @@ def lines(l):
         return [r"X \sim \text{Rice}",
                 rf"f(x) = {tex(2 * x / v)} e^{{-\frac{{x^{{2}}+{tex(m ** 2)}}}{{{tex(v)}}}}} "
                 rf"I_0\left({tex(2 * m * x / v)}\right),\; x \ge 0"]
+    if kind == "weibull":
+        return [rf"X \sim \text{{Weibull}}\left({tex(p[0])},\, {tex(p[1])}\right)", f"F(x) = {cdf(l)}"]
+    if kind == "nakagami":
+        m, w = p
+        return [rf"X \sim \text{{Nakagami}}\left({tex(m)},\, {tex(w)}\right)",
+                rf"f(x) = {tex(2 * (m / w) ** m / sp.gamma(m) * x ** (2 * m - 1))} \, {tex(sp.exp(-m * x ** 2 / w))},\; x \ge 0"]
+    if kind == "student":
+        n, m, s = p
+        u = (sp.Symbol("x", real=True) - m) / s
+        return [rf"X = {tex(m) + '+' if m != 0 else ''}{tex(s) if s != 1 else ''} \, T,\; T \sim t_{{{tex(n)}}}",
+                rf"f(x) \propto \left(1+\frac{{1}}{{{tex(n)}}} \left({tex(u)}\right)^{{2}}\right)^{{-{tex((n + 1) / 2)}}}"]
+    if kind == "k":
+        return [rf"X \sim K\left({tex(p[0])},\, {tex(p[1])}\right)", f"F(x) = {cdf(l)}"]
     if kind == "lognormal":
         return [rf"\ln X \sim \mathcal{{N}}\left({tex(p[0])},\, {tex(p[1])}\right)"]
     if kind == "uniform":

@@ -469,9 +469,9 @@ function listOf(text) {
 }
 const wiredTo = n => graph.edges.filter(e => e.to === n.id).slice(0, MOST);
 /** Le résultat d'un bloc est-il une probabilité ? */
-const isChance = e => ["detect", "compare", "roc", "likelihood", "power", "bernoulli"].includes(node(e.from).type);
+const isChance = e => ["detect", "compare", "roc", "likelihood", "power", "bernoulli"].includes(node(e.from).type) || node(e.from).type === "joint" && node(e.from).params.measure === "explained";
 /** Un nombre unique : rien à choisir entre moyenne, écart-type et médiane. */
-const isNumber = e => isChance(e) || ["threshold", "distance", "qq"].includes(node(e.from).type);
+const isNumber = e => isChance(e) || ["threshold", "distance", "qq", "joint"].includes(node(e.from).type);
 const statOf = n => wiredTo(n).every(isNumber) ? "mean" : n.params.stat ?? "mean";
 
 function curveRows(n) {
@@ -899,7 +899,7 @@ function renderNode(n) {
       continue;
     }
     const row = el("label", { className: "param" + (p.kind === "text" || p.name === "agg" || n.type === "apply" || n.type === "scope" ? " wide" : "") }, el("span", {}, p.label), input);
-    if (n.type === "likelihood" && p.name === "im" || n.type === "qq" && p.name === "part") row.dataset.plane = "";      // seulement entre complexes, voir showResult
+    if (n.type === "likelihood" && p.name === "im" || ["qq", "joint"].includes(n.type) && p.name === "part") row.dataset.plane = "";      // seulement entre complexes, voir showResult
     box.append(row);
   }
   const ring = svg("svg", { class: "ring", "aria-hidden": "true" });
@@ -1321,11 +1321,13 @@ function chart(p) {
 const prob = p => p > 0 && p < 1e-3 || p > 0.9999 && p < 1 ? (p < .5 ? fmt(p, 3) : "> 0,9999") : fmt(p);
 // --- comparer deux lois (versus.py) ---------------------------------------------------
 const MEASURES = { ks: "Kolmogorov", tv: "Variation totale", w1: "Wasserstein", kl: "Kullback-Leibler" };
+const LINKS = { pearson: "Corrélation", spearman: "Corrélation des rangs", explained: "Y expliqué par X" };
 const VERSUS = {
   distance: { label: d => MEASURES[d.measure] }, roc: { label: () => "Aire" }, qq: { label: () => "Corrélation" },
+  joint: { label: d => LINKS[d.measure] },
   likelihood: { label: d => d.complex ? "P(A | z)" : `P(A | x = ${fmt(d.at)})` }, power: { label: () => "Puissance" },
 };
-const versusValue = r => ["likelihood", "power"].includes(r.versus.kind) ? pct(r.versus.value) : fmt(r.versus.value);
+const versusValue = r => ["likelihood", "power"].includes(r.versus.kind) || r.versus.measure === "explained" ? pct(r.versus.value) : fmt(r.versus.value);
 /** Les deux entrées, comme des tracés de Scope : A en bleu, B en orange. */
 const sides = n => [0, 1].map(port => { const e = graph.edges.find(e => e.to === n.id && e.port === port), r = e && source(e); return r && !r.error && (r.plot?.cdf || r.complex) ? { name: `${"AB"[port]} : ${node(e.from).name}`, color: `var(--c${port + 1})`, r, why: "", cut: null, radius: null, edge: {} } : null; });
 /** Une courbe (ou des points) y(x) sur des axes simples, avec un point remarquable et une bulle. */
@@ -1373,7 +1375,37 @@ function zonesOf(d) {
   }
   return out;
 }
+/** Le nuage des couples (X, Y), et Y moyen selon X. Peu de valeurs possibles : une bulle par couple, d'aire proportionnelle à sa probabilité. */
+function jointChart(n, d, small) {
+  const [W, H, L, R, T, B] = small ? [194, 130, 3, 3, 3, 3] : [348, 300, 50, 12, 12, 38], pad = (a, b) => { const p = (b - a) * .06; return [a - p, b + p]; };
+  const [a, b] = pad(d.box[0], d.box[1]), [c, e] = pad(d.box[2], d.box[3]), X = v => L + (v - a) / (b - a) * (W - L - R), Y = v => H - B - (v - c) / (e - c) * (H - T - B);
+  const names = [0, 1].map(port => { const w = graph.edges.find(w => w.to === n.id && w.port === port); return w ? node(w.from).name + (source(w)?.complex ? ` (${{ abs: "module", real: "partie réelle", imag: "partie imaginaire" }[d.part]})` : "") : "XY"[port]; });
+  const s = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart scope" + (small ? " mini" : ""), role: "img", "aria-label": `${names[1]} selon ${names[0]}` });
+  if (!small) {
+    for (const t of ticks(c, e, 5)) s.append(svg("line", { x1: L, x2: W - R, y1: Y(t), y2: Y(t), class: "gridline" }), svg("text", { x: L - 6, y: Y(t) + 4, "text-anchor": "end" }, fmt(t, 3)));
+    for (const t of ticks(a, b, 5)) s.append(svg("line", { x1: X(t), x2: X(t), y1: T, y2: H - B, class: "gridline" }), svg("text", { x: X(t), y: H - 21, "text-anchor": "middle" }, fmt(t, 3)));
+    s.append(svg("text", { x: (L + W - R) / 2, y: H - 5, "text-anchor": "middle" }, "X : " + names[0]));
+  }
+  const g = svg("g", { style: "--series: var(--c1)" });
+  if (d.cells) {
+    const gap = i => { const v = [...new Set(d.cells.map(q => q[i]))].sort((p, q) => p - q); return Math.min(...v.slice(1).map((x, k) => x - v[k])); };
+    const most = Math.max(...d.cells.map(q => q[2])), r = Math.max(1.5, Math.min(16, .45 * Math.min(X(gap(0)) - X(0), Y(0) - Y(gap(1)))));
+    for (const [x, y, p] of d.cells) g.append(svg("circle", { cx: X(x), cy: Y(y), r: r * Math.sqrt(p / most), class: "dot" }, svg("title", {}, `X = ${fmt(x)}, Y = ${fmt(y)} : ${pct(p)}`)));
+  } else d.points[0].slice(0, small ? 400 : 1500).forEach((x, i) => g.append(svg("circle", { cx: X(x), cy: Y(d.points[1][i]), r: small ? 1.3 : 1.8, class: "dot" })));
+  const [xs, ys] = d.follow, seen = xs.map((x, i) => [x, ys[i]]).filter(([x, y]) => x >= a && x <= b && y >= c && y <= e);
+  s.append(g, svg("path", { class: "line", style: "--series: var(--c2)", d: path(seen.map(([x, y]) => [X(x), Y(y)])) }));
+  return s;
+}
+/** Une phrase sur le lien, d'après les trois mesures. */
+function linkText(d) {
+  const short = v => fmt(+v.toFixed(2) + 0), r = d.pearson, [yx, xy] = d.explained, best = Math.max(yx, xy), way = r > 0 ? "augmentent ensemble" : "vont en sens contraire";
+  if (d.independent) return "Indépendantes : X et Y n'ont aucun tirage en commun. Connaître l'une n'apprend rien sur l'autre.";
+  if (best > .1 && r * r < .25 * best) return `Liées, mais pas par une droite : la corrélation (${short(r)}) passe à côté. ${yx >= xy ? `Connaître X explique ${pct(yx)} des variations de Y.` : `Connaître Y explique ${pct(xy)} des variations de X.`}`;
+  if (Math.abs(r) < .05 && Math.abs(d.spearman) < .05 && best < .02) return "Pas de lien visible en moyenne. L'une peut pourtant encore changer la dispersion de l'autre : regarde le nuage.";
+  return `X et Y ${way}${Math.abs(r) > .8 ? ", fortement" : Math.abs(r) < .3 ? ", faiblement" : ""}.`;
+}
 function versusChart(n, d, small) {
+  if (d.kind === "joint") return jointChart(n, d, small);
   const inPlane = extra => { const list = sides(n); if (list.some(t => !t?.r.complex)) return null; const s = scopePlane(list, !small, extra); if (small) s.classList.add("mini"); return s; };
   if (d.complex && d.kind === "distance") return inPlane(d.measure === "ks" ? { line: d } : {});
   if (d.complex && d.kind === "likelihood") return inPlane({ map: d.map, mark: [d.at, d.at_im] });
@@ -1435,6 +1467,14 @@ function inspectVersus(n, r) {
   const key = (color, text) => { const i = el("i"); i.style.background = color; return el("div", { className: "key" }, i, el("span", {}, text)); };
   const chart = versusChart(n, d, false), out = [], both = [0, 1].map(p => { const e = graph.edges.find(e => e.to === n.id && e.port === p); return e ? node(e.from).name : "AB"[p]; });
   const keys = el("div", { className: "keys" }, key("var(--c1)", "A : " + both[0]), key("var(--c2)", "B : " + both[1]));
+  if (d.kind === "joint") {
+    const key = (color, text) => el("div", { className: "key" }, swatch({ color }), el("span", {}, text));
+    return [stats(stat("Corrélation", fmt(+d.pearson.toFixed(3) + 0)), stat("Des rangs", fmt(+d.spearman.toFixed(3) + 0)), stat("Y expliqué par X", pct(d.explained[0]))), say(linkText(d)),
+      el("h2", {}, "Y selon X"), chart, el("div", { className: "keys" }, key("var(--c1)", d.cells ? "couples possibles" : "tirages"), key("var(--c2)", "Y moyen selon X")),
+      ...(d.cells ? [say("Plus la bulle est grande, plus le couple est probable.")] : []),
+      say(`Corrélation : proche de 1 ou −1 si les points suivent une droite. Des rangs : la même chose pour une courbe qui monte ou descend toujours. Dans l'autre sens, Y explique ${pct(d.explained[1])} des variations de X.`),
+      say(r.exact ? "Mesures exactes ; le nuage est un tirage." : `Simulé, erreur type ${fmt(d.stderr, 2)}.`)];
+  }
   if (d.complex && ["distance", "roc", "likelihood"].includes(d.kind)) return inspectPlane(n, r, stat, stats, say, chart, keys);
   if (d.complex) out.push(say(d.kind === "qq" ? `Entrées complexes : on compare les ${PARTS[d.part]}.` : d.test === "means" ? "Entrées complexes : test de Hotelling, l'équivalent de Student pour des moyennes dans le plan." : "Entrées complexes : le test porte sur les modules."));
   if (d.kind === "distance") {

@@ -84,6 +84,11 @@ def _candidates(x, whole):
     yield "normal", {"mu": _short(mean), "sigma": _short(sd)}, stats.norm(mean, sd)
     if whole:
         return
+    few = x if len(x) <= 5000 else np.random.default_rng(0).choice(x, 5000, replace=False)     # l'ajustement de Student est lent
+    if ((x - mean) ** 4).mean() / var ** 2 > 3.3:         # queues plus lourdes que la normale
+        df, loc, scale = stats.t.fit(few)
+        if .2 <= df <= 200:
+            yield "student", {"df": _short(df), "loc": _short(loc), "scale": _short(scale)}, stats.t(df, loc, scale)
     yield "uniform", {"a": _short(lo), "b": _short(hi)}, stats.uniform(lo, hi - lo)
     if lo > 0:
         yield "exponential", {"mean": _short(mean)}, stats.expon(0, mean)
@@ -93,6 +98,11 @@ def _candidates(x, whole):
         a, _, scale = stats.gamma.fit(x, floc=0)
         if a >= 0.05:
             yield "gamma", {"shape": _short(a), "scale": _short(scale)}, stats.gamma(a, 0, scale)
+        k, _, scale = stats.weibull_min.fit(few, floc=0)
+        if k >= 0.1:
+            yield "weibull", {"shape": _short(k), "scale": _short(scale)}, stats.weibull_min(k, 0, scale)
+        power = float((x ** 2).mean())
+        yield "rayleigh", {"power": _short(power)}, stats.rayleigh(0, math.sqrt(power / 2))
         if hi < 1:
             a, b, *_ = stats.beta.fit(x, floc=0, fscale=1)
             if min(a, b) >= 0.05:

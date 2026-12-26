@@ -127,6 +127,26 @@ def _named(law):
         return [rf"\ln X \sim \mathcal{{N}}\left({num(mu)},\, {num(s * s)}\right)",
                 rf"f(x) = \frac{{1}}{{x \sqrt{{{num(2 * s * s)}\pi}}}} "
                 rf"e^{{-\frac{{{_shift(chr(92) + 'ln x', mu)}^2}}{{{num(2 * s * s)}}}}},\; x > 0"]
+    if name == "nakagami":
+        m, w = p
+        return [rf"X \sim \text{{Nakagami}}\left({num(m)},\, {num(w)}\right)",
+                rf"f(x) = \frac{{2 \cdot {num(m)}^{{{num(m)}}}}}{{\Gamma({num(m)}) \cdot {num(w)}^{{{num(m)}}}}} x^{{{num(2 * m - 1)}}} e^{{-{_over(f'{num(m)} x^2', w)}}},\; x \ge 0"]
+    if name == "weibull":
+        k, s = p
+        u = _over("x", s)
+        return [rf"X \sim \text{{Weibull}}\left({num(k)},\, {num(s)}\right)",
+                rf"F(x) = 1-e^{{-\left({u}\right)^{{{num(k)}}}}},\; x \ge 0"]
+    if name == "student":
+        n, m, s = p
+        t = _shift("x", m) if m else "x"
+        square = rf"{t}^2" if s == 1 else rf"\left(\frac{{{t}}}{{{num(s)}}}\right)^2"
+        return [rf"X \sim {'' if m == 0 else num(m) + '+'}{'' if s == 1 else num(s) + ' '}t_{{{num(n)}}}",
+                rf"f(x) \propto \left(1+\frac{{{square}}}{{{num(n)}}}\right)^{{-{num((n + 1) / 2)}}}"]
+    if name == "k":
+        v, w = p
+        b = num(2 * (v / w) ** .5)
+        return [rf"X \sim K\left({num(v)},\, {num(w)}\right),\; X = \sqrt{{G}} \, |Z|",
+                rf"F(x) = 1-\frac{{2}}{{\Gamma({num(v)})}} \left(\frac{{{b} x}}{{2}}\right)^{{{num(v)}}} K_{{{num(v)}}}\left({b} x\right),\; x \ge 0"]
     return None
 
 
@@ -223,6 +243,8 @@ def describe(node, solver):
             + _where(h0, "0") + _where(h1, "1")
     if node.op == "threshold":
         return _threshold(node, law, solver)
+    if node.op == "versus" and node.params["kind"] == "joint":
+        return _joint(node.detail[1], num(law.mean))
     if node.op == "versus":
         return _versus(node, solver)
     if node.op == "given":
@@ -284,6 +306,18 @@ def _versus_plane(kind, options, d, a, b, value):
     n, alpha = d["n"], num(d["alpha"])
     return [rf"P(T>c) \approx {value}", rf"T \sim F'_{{2,\, {2 * n - 3}}}(\lambda),\; \lambda = \frac{{{n} \, |\mu_A-\mu_B|^2}}{{\sigma^2}}",
             rf"c = F_{{2,\, {2 * n - 3}}}^{{-1}}\left(1-{alpha}\right)"] + where
+
+
+def _joint(d, value):
+    name = {"pearson": r"\rho", "spearman": r"\rho_S", "explained": r"\eta^2"}[d["measure"]]
+    if d["independent"]:
+        return [rf"{name} = 0", r"X \text{ et } Y \text{ sont indépendantes : aucun tirage en commun}"]
+    vx, link, vy = map(num, d["cov"])
+    rho = num(d["pearson"])
+    out = {"pearson": [rf"\rho = \frac{{\text{{Cov}}(X,Y)}}{{\sigma_X \, \sigma_Y}} \approx {value}"],
+           "spearman": [rf"\rho_S = \frac{{6}}{{\pi}} \arcsin\left(\frac{{\rho}}{{2}}\right) \approx {value}", rf"\rho \approx {rho}"],
+           "explained": [rf"\eta^2 = \frac{{\text{{Var}}(E[Y \mid X])}}{{\text{{Var}}(Y)}} = \rho^2 \approx {value}", rf"\rho \approx {rho}"]}[d["measure"]]
+    return out + [rf"\text{{Cov}}(X,Y) = {link},\; \sigma_X^2 = {vx},\; \sigma_Y^2 = {vy}", r"(X, Y) \text{ : couple gaussien}"]
 
 
 def _versus(node, solver):
@@ -527,6 +561,14 @@ def _closed_mean(law):
         return "X", r"e^{\mu+\frac{\sigma^2}{2}}", rf"e^{{{num(p[0])}+\frac{{{num(p[1] ** 2)}}}{{2}}}}"
     if name == "arcsine":
         return "X", "0", ""
+    if name == "nakagami":
+        return "X", r"\frac{\Gamma\left(m+\frac{1}{2}\right)}{\Gamma(m)} \sqrt{\frac{\Omega}{m}}", ""
+    if name == "weibull":
+        return "X", r"\lambda \, \Gamma\left(1+\frac{1}{k}\right)", rf"{num(p[1])} \cdot \Gamma\left(1+{_over('1', p[0])}\right)"
+    if name == "student" and p[0] > 1:
+        return "X", r"\mu", num(p[1])
+    if name == "k":
+        return "X", r"\frac{\sqrt{\pi}}{2} \frac{\Gamma\left(\nu+\frac{1}{2}\right)}{\Gamma(\nu)} \sqrt{\frac{\Omega}{\nu}}", ""
     return None
 
 

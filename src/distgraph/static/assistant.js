@@ -3,12 +3,12 @@
 
 // Le modèle parle français : blocs, réglages et choix portent pour lui les mots de l'interface, ou ceux-ci quand
 // ils sont plus proches de ce que les gens disent. Un petit modèle confond `abs2` et `square`, pas leurs noms.
-const TYPES = { bernoulli: "oui ou non", constant: "constante", modulus: "signal tournant", component: "élément", reduce: "résumer", repeat: "répéter", affine: "multiplier et ajouter", where: "si", db: "décibels", detect: "détection", distance: "écart", roc: "séparabilité", qq: "quantiles", likelihood: "vraisemblance", power: "puissance" };
+const TYPES = { bernoulli: "oui ou non", constant: "constante", modulus: "signal tournant", component: "élément", reduce: "résumer", repeat: "répéter", affine: "multiplier et ajouter", where: "si", db: "décibels", detect: "détection", distance: "écart", roc: "séparabilité", qq: "quantiles", likelihood: "vraisemblance", power: "puissance", joint: "lien" };
 const SYNONYMS = { normal: ["gaussienne"], die: ["dés"], bernoulli: ["pile ou face"], exponential: ["exponentiel"] };
 const PARAMS = {
   modulus: { radius: "module", m: "phases" }, complex_normal: { var: "variance", re: "partie réelle", im: "partie imaginaire" }, compare: { value: "valeur" }, affine: { a: "facteur", b: "ajout" },
   vector: { kind: "nature", n: "taille", mean: "moyenne" }, component: { i: "numéro" }, mixture: { p: "probabilité" }, threshold: { side: "côté", p: "probabilité" }, detect: { pfa: "fausse alarme" }, likelihood: { x: "valeur", prior: "probabilité" }, power: { n: "mesures", alpha: "risque", goal: "cible" }, table: { table: "lignes" },
-  lognormal: { mu: "mu", sigma: "sigma" }, beta: { a: "alpha", b: "beta" }, db: { kind: "nature" },
+  lognormal: { mu: "mu", sigma: "sigma" }, beta: { a: "alpha", b: "beta" }, student: { df: "degrés", loc: "centre" }, rayleigh: { power: "puissance" }, rice: { var: "variance" }, nakagami: { shape: "forme", power: "puissance" }, k_law: { shape: "forme", power: "puissance" }, db: { kind: "nature" },
 };
 const KEEP = { sum_top: "les k plus grands", sum_bottom: "les k plus petits", kth_largest: "seulement le k-ième plus grand", kth_smallest: "seulement le k-ième plus petit" };
 const CHOICES = { repeat: KEEP, reduce: KEEP, apply: { abs: "module", abs2: "module au carré", phase: "phase" }, compare: { ">=": ">=", "<=": "<=" } };
@@ -16,6 +16,7 @@ const HINTS = {
   normal: "ou gaussienne, réelle", complex_normal: "bruit complexe", modulus: "signal complexe de module fixe", add: "de plusieurs blocs", mul: "de plusieurs blocs entre eux", max: "le plus grand de plusieurs blocs", min: "le plus petit de plusieurs blocs",
   sub: "A moins B", div: "A sur B", repeat: "plusieurs tirages du même bloc", affine: "avec des nombres fixes : facteur × X + ajout", apply: "transforme un bloc", compare: "X dépasse-t-il une valeur, ou un second bloc", fresh: "refait le même tirage, indépendant",
   distance: "de combien deux lois diffèrent", roc: "peut-on distinguer deux lois avec un seuil", qq: "compare la forme de deux lois", likelihood: "une valeur vient-elle de A ou de B", power: "chance de voir que deux lois diffèrent avec n mesures",
+  joint: "deux variables sont-elles liées : corrélation",
   threshold: "valeur dépassée avec une probabilité donnée",
 };
 const typeWord = b => TYPES[b.type] ?? b.label.toLowerCase();

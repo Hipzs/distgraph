@@ -162,6 +162,7 @@ SOURCES, VECTORS, COMBINE, TRANSFORM, LOGIC = ("Sources", "Vecteurs", "Combiner"
                                                "Conditions")
 DECISION = "Décision"
 VERSUS = "Comparer des lois"
+LINK = "Dépendance"
 EDGE = "Entrées et sorties"         # seulement à l'intérieur d'un bloc composé (voir composite.py)
 REAL, ANY, VEC = "réel", "réel ou complexe", "vecteur"
 
@@ -216,6 +217,24 @@ BLOCKS = {b.type: b for b in [
     Block("beta", "Bêta", SOURCES, _scipy("beta({a!r}, {b!r})"),
           [Param("a", "α", 2, min=0.05), Param("b", "β", 5, min=0.05)], output="X",
           help="Une proportion entre 0 et 1."),
+    Block("student", "Student", SOURCES, lambda i, p: f"student({p['df']!r}, {p['loc']!r}, {p['scale']!r})",
+          [Param("df", "Degrés de liberté", 4, min=0.2), Param("loc", "Centre", 0), Param("scale", "Échelle", 1, min=POS)], output="X",
+          help="Comme une gaussienne, avec plus de valeurs extrêmes. Jusqu'à 2 degrés, la variance est infinie."),
+    Block("weibull", "Weibull", SOURCES, lambda i, p: f"weibull({p['shape']!r}, {p['scale']!r})",
+          [Param("shape", "Forme", 1.5, min=0.1), Param("scale", "Échelle", 1, min=POS)], output="X",
+          help="Durées de vie, vent, fouillis radar. Forme 1 : exponentielle ; forme 2 : Rayleigh."),
+    Block("rayleigh", "Rayleigh", SOURCES, lambda i, p: f"rayleigh({p['power']!r})",
+          [Param("power", "Puissance E[X²]", 1, min=POS)], output="X",
+          help="Module d'un bruit gaussien complexe."),
+    Block("rice", "Rice", SOURCES, lambda i, p: f"rice({p['amplitude']!r}, {p['var']!r})",
+          [Param("amplitude", "Amplitude", 2, min=POS), Param("var", "Variance du bruit", 1, min=POS)], output="X",
+          help="Module d'un signal d'amplitude fixe dans un bruit gaussien complexe."),
+    Block("nakagami", "Nakagami", SOURCES, lambda i, p: f"nakagami({p['shape']!r}, {p['power']!r})",
+          [Param("shape", "Forme m", 2, min=0.05), Param("power", "Puissance E[X²]", 1, min=POS)], output="X",
+          help="Amplitude reçue après évanouissements. Forme 1 : Rayleigh ; plus elle est grande, plus l'amplitude est stable."),
+    Block("k_law", "Loi K", SOURCES, lambda i, p: f"k_law({p['shape']!r}, {p['power']!r})",
+          [Param("shape", "Forme ν", 1, min=0.05, max=50), Param("power", "Puissance E[X²]", 1, min=POS)], output="X",
+          help="Amplitude du fouillis radar : un bruit dont la puissance fluctue. Petite forme : fouillis impulsif ; grande : Rayleigh."),
 
     Block("vector", "Vecteur gaussien", VECTORS, _vector_code,
           [Param("kind", "Type", "complex", "choice", choices=[("real", "réel"), ("complex", "complexe")]),
@@ -291,6 +310,11 @@ BLOCKS = {b.type: b for b in [
           inputs=[("H0 : bruit seul", REAL), ("H1 : avec signal", REAL)], output="0 ou 1",
           help="Règle le seuil sur H0 pour tenir la fausse alarme, puis donne la probabilité de détection."),
 
+    Block("joint", "Deux variables ensemble", LINK, lambda i, p: f"dependence({i[0]}, {i[1]}, {p['measure']!r}, {p['part']!r}{_method(p)})",
+          [Param("measure", "Mesure", "pearson", "choice", choices=[("pearson", "corrélation"), ("spearman", "corrélation des rangs"), ("explained", "part de Y expliquée par X")]),
+           Param("part", "Regarder", "abs", "choice", choices=[("abs", "module"), ("real", "partie réelle"), ("imag", "partie imaginaire")]), METHOD],
+          inputs=[("X", ANY), ("Y", ANY)], output="lien",
+          help="X et Y sont-elles liées ? Le nuage montre comment l'une bouge avec l'autre."),
     Block("distance", "Écart entre lois", VERSUS, lambda i, p: f"law_distance({i[0]}, {i[1]}, {p['measure']!r}{_method(p)})",
           [Param("measure", "Mesure", "ks", "choice", choices=[("ks", "Kolmogorov"), ("tv", "variation totale"), ("w1", "Wasserstein"), ("kl", "Kullback-Leibler")]), METHOD],
           inputs=[("A", ANY), ("B", ANY)], output="écart",
@@ -323,7 +347,7 @@ BLOCKS = {b.type: b for b in [
 
 # L'interface réunit toutes les sources en un seul bloc : ces lois sont ses choix.
 LAWS = {
-    "Continues": ["normal", "uniform", "exponential", "gamma", "beta", "lognormal"],
+    "Continues": ["normal", "uniform", "exponential", "gamma", "beta", "lognormal", "student", "weibull", "rayleigh", "rice", "nakagami", "k_law"],
     "Complexes": ["complex_normal", "modulus"],
     "Discrètes": ["die", "bernoulli", "binomial", "poisson", "table", "constant"],
     "Vecteurs": ["vector"],
