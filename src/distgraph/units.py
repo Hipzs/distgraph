@@ -189,7 +189,7 @@ SOURCES = {"constant": {"value": 1}, "normal": {"mu": 1, "sigma": 1}, "complex_n
            "extreme": {"loc": 1, "scale": 1}, "expert": {"low": 1, "mode": 1, "high": 1}, "vector": {"var": 2}}
 # Réglages dans l'unité des entrées, et sortie : "x" comme les entrées, None sans unité.
 SAME = {"max": ((), "x"), "min": ((), "x"), "kth": ((), "x"), "add": ((), "x"), "sub": ((), "x"), "repeat": ((), "x"), "reduce": ((), "x"), "component": ((), "x"), "fresh": ((), "x"), "input": ((), "x"),
-        "output": ((), "x"), "mixture": ((), "x"), "linked": ((), "x"), "compare": (("value",), None), "threshold": ((), "x"), "detect": ((), None), "best_order": ((), "x"), "best_cut": ((), "x"),
+        "output": ((), "x"), "mixture": ((), "x"), "linked": ((), "x"), "stack": ((), "x"), "compare": (("value",), None), "threshold": ((), "x"), "detect": ((), None), "best_order": ((), "x"), "best_cut": ((), "x"),
         "path": (("start",), "x"), "queue": ((), "x"), "tolerance": (("low", "high"), None), "strength": ((), None), "system": (("mission",), "x"), "uptime": (("period",), None), "shortfall": ((), "x"),
         "rare": (("limit",), None), "return_level": ((), "x"), "convert": (("full",), "x"), "distance": ((), None), "roc": ((), None), "qq": ((), None), "power": ((), None), "likelihood": (("x", "im"), None)}
 

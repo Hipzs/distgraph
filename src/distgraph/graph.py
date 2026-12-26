@@ -25,7 +25,7 @@ MORE = {"accelerated_life": trials, "adaptive_threshold": radar, "function_of": 
         "queue_time": processes, "radar_echo": radar, "random_path": processes, "rare_event": rare, "schedule": planning, "state_chain": processes, "symbol_errors": radar, "value_of": expression}
 API = {n: getattr(engine, n) for n in (
     "complex_normal", "complex_normal_vector", "constant", "constant_modulus", "dependence", "die", "discrete", "exponential", "from_scipy", "gamma", "k_law", "kth_largest", "kth_smallest", "maximum", "minimum",
-    "detect", "given", "law_distance", "likely_first", "mixture", "nakagami", "normal", "normal_vector", "product", "quantile_match", "rayleigh", "rice", "roc_area", "student", "test_power", "threshold", "total", "uniform", "weibull", "where",
+    "detect", "given", "law_distance", "likely_first", "mixture", "nakagami", "normal", "normal_vector", "product", "quantile_match", "rayleigh", "rice", "roc_area", "student", "test_power", "threshold", "total", "uniform", "vector_of", "weibull", "where",
     "all_of", "any_of", "at_least", "best_cut", "best_order", "compound_sum", "drawn_law", "estimate_precision", "expected_shortfall", "expert_law", "extreme_law", "forecast_check", "interim_risk", "none_of",
     "out_of_range", "return_level", "uptime")} | {n: getattr(m, n) for n, m in MORE.items()}
 MAX_DIM = 256          # au-delà, passer par Python

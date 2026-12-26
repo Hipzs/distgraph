@@ -547,3 +547,35 @@ class IidVector(VectorLaw):
         else:
             q = c.quantile(np.array([0.05, 0.5, 0.95]))
         return np.repeat(np.asarray(q, float)[:, None], self.dim, axis=1)
+
+
+class MixedVector(VectorLaw):
+    """Morceaux indépendants mis bout à bout : chacun est une loi simple, ou celle d'un vecteur."""
+
+    def __init__(self, parts, is_complex=False):
+        self.parts, self.is_complex = [p if isinstance(p, VectorLaw) else IidVector(p, 1) for p in parts], is_complex
+        self.where = [(p, i) for p in self.parts for i in range(len(p.mean))]
+        self.mean, self.std = (np.concatenate([np.asarray(getattr(p, k)) for p in self.parts]) for k in ("mean", "std"))
+
+    @property
+    def dim(self):
+        return len(self.where)
+
+    def element(self, i):
+        part, k = self.where[i]
+        return part.element(k)
+
+    def _alike(self, i, mean, std):
+        part, k = self.where[i]
+        return id(part), part._alike(k, np.asarray(part.mean), np.asarray(part.std))
+
+    def corr(self):
+        out, at = np.eye(self.dim), 0
+        for p in self.parts:
+            n = len(p.mean)
+            out[at:at + n, at:at + n] = p.corr()
+            at += n
+        return out.tolist()
+
+    def bands(self):
+        return np.concatenate([p.bands() for p in self.parts], axis=1)

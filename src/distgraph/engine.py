@@ -19,7 +19,7 @@ from scipy.special import bdtr, expit, logit, ndtri
 
 from . import adc, rules, joint, metrics, versus
 from .formulas import describe, expectation
-from .laws import (Circle, ComplexLaw, ComplexNormal, ComplexSamples, Continuous, Discrete, IidVector, Law, NoisyCircle, Samples, VectorNormal,
+from .laws import (Circle, ComplexLaw, ComplexNormal, ComplexSamples, Continuous, Discrete, IidVector, Law, MixedVector, NoisyCircle, Samples, VectorNormal,
                    VectorSamples)
 from .matrices import check_covariance
 
@@ -33,6 +33,7 @@ MAX_STORED = 25_000_000   # valeurs gardées en mémoire par une simulation
 
 
 OPAQUE = ("repeat", "given", "compound", "made")            # de nouveaux tirages : ce qu'il y a derrière ne se voit plus
+MAX_STACK = 1024        # éléments d'un vecteur réuni à partir de plusieurs lois
 NUMBERS = ("threshold", "versus", "metric")          # un nombre fixe, même si sa valeur vient d'une loi
 PARTS = 20                  # séries indépendantes d'une simulation, pour mesurer son erreur
 
@@ -200,6 +201,13 @@ class RV:
             raise ValueError("Il faut un vecteur en entrée.")
         names = "reduce", (1 if agg in ("max", "min") else k,)
         agg, k = _aggregate_args(agg, k, self.dim)
+        if self.op == "stack" and not (self.is_complex and agg not in ("sum", "mean")):
+            # Mêmes calculs que les blocs « Somme » et « Statistique d'ordre » sur les lois réunies, exacts plus souvent.
+            if agg in ("sum", "mean"):
+                out = total(*(i.reduce("sum") if i.dim else i for i in self.inputs))
+                return out if agg == "sum" else out * (1 / self.dim)
+            if agg in ("kth_largest", "kth_smallest"):
+                return (kth_largest if agg == "kth_largest" else kth_smallest)(k, *(self[i] for i in range(self.dim)))
         return _tag(RV("reduce", (self,), agg=agg, k=k), names)
 
     # --- résultats -------------------------------------------------------
@@ -269,6 +277,8 @@ def _dimension(op, inputs, params):
         return getattr(params["law"], "dim", None)
     if op in ("component", "reduce"):
         return None
+    if op == "stack":
+        return sum(i.dim or 1 for i in inputs)
     if op == "made":
         if any(i.dim or i.is_complex for i in inputs):
             raise ValueError("Ce bloc demande des nombres réels : prends un élément du vecteur, ou le module.")
@@ -292,6 +302,11 @@ def _component(x, i, memo):
     accessibles les formules exactes de chaque composante."""
     if x.dim is None:
         return x
+    if x.op == "stack":         # le numéro change d'une entrée à l'autre : pas de mémoire commune
+        for n in x.inputs:
+            if i < (n.dim or 1):
+                return _component(n, i, {})
+            i -= n.dim or 1
     if x not in memo:
         if x.op in ("source", "repeat", "made"):
             memo[x] = RV("component", (x,), i=i)
@@ -628,6 +643,17 @@ def maximum(*xs): return _kth(xs, 1, True)
 def minimum(*xs): return _kth(xs, 1, False)
 def total(*xs): return RV("add", _not_one_vector(xs))
 def product(*xs): return RV("mul", _not_one_vector(xs))
+
+
+def vector_of(*xs):
+    """Un vecteur dont chaque élément est une des entrées, dans l'ordre ; un vecteur en entrée donne tous les siens."""
+    if not xs:
+        raise ValueError("Il faut au moins une loi.")
+    xs = [as_rv(x) for x in xs]
+    size = sum(x.dim or 1 for x in xs)
+    if size > MAX_STACK:
+        raise ValueError(f"Au plus {MAX_STACK} éléments dans ce vecteur (ici {size}).")
+    return xs[0] if len(xs) == 1 and xs[0].dim else RV("stack", xs)
 
 
 def _not_one_vector(xs):
@@ -1081,7 +1107,7 @@ class ExactSolver:
         if node.dim:
             if self.iid(node):
                 return IidVector(self.law(node[0]), node.dim)
-            raise NotExact
+            return MixedVector(self._parts(node), node.is_complex)
         if node.op == "apply" and node.inputs[0].op == "convert" and node.inputs[0].is_complex and node.params["f"] in ("real", "imag"):
             x = node.inputs[0]          # chaque partie passe dans son propre convertisseur
             return self.law(x.inputs[0].apply(node.params["f"]).convert(**x.params), env)
@@ -1101,6 +1127,19 @@ class ExactSolver:
             raise NotExact
         return _mix([self.law(node, env | {shared: float(v)}) for v in pivot.values], pivot.probs)
 
+    def _parts(self, x):
+        """Les lois des morceaux de x, s'ils ne partagent aucun tirage : ses entrées, ou à défaut ses éléments."""
+        nodes = x.inputs if x.op == "stack" else [x[i] for i in range(x.dim)]
+        if any(n.is_complex != x.is_complex for n in nodes):
+            raise NotExact          # réel et complexe mêlés
+        used = set()
+        for n in nodes:
+            sources = _reaches(n, ())[0]
+            if sources & used:
+                raise NotExact
+            used |= sources
+        return [self.law(n) for n in nodes]
+
     def iid(self, x):
         """Les composantes de x sont-elles indépendantes et de même loi ?
 
@@ -1110,7 +1149,7 @@ class ExactSolver:
         if not x.dim:
             return False
         sources, seen = _reaches(x, ())
-        if any(n.op in ("component", "reduce", "detect", "versus", "metric") for n in seen):
+        if any(n.op in ("component", "reduce", "detect", "versus", "metric", "stack") for n in seen):
             return False
         for s in sources:
             if not s.dim:
@@ -1320,11 +1359,16 @@ class ExactSolver:
                 size = node.dim or 1
                 return {node: np.eye(size)}, np.zeros(size)
             return None
-        if op not in ("add", "sub", "mul", "div", "component", "reduce"):
+        if op not in ("add", "sub", "mul", "div", "component", "reduce", "stack"):
             return None
         forms = [self._linear(i) for i in node.inputs]
         if any(f is None for f in forms):
             return None
+        if op == "stack":           # un bloc de lignes par entrée, des zéros là où une source n'intervient pas
+            sizes = [i.dim or 1 for i in node.inputs]
+            wide = {s: m.shape[1] for terms, _ in forms for s, m in terms.items()}
+            rows = {s: np.vstack([np.broadcast_to(terms[s], (n, w)) if s in terms else np.zeros((n, w)) for (terms, _), n in zip(forms, sizes)]) for s, w in wide.items()}
+            return rows, np.concatenate([np.broadcast_to(c, n) for (_, c), n in zip(forms, sizes)])
         if op in ("component", "reduce"):
             terms, c = forms[0]
             if op == "component":
@@ -1405,7 +1449,13 @@ class ExactSolver:
             chain.insert(0, x.params["f"])
             x = x.inputs[0]
         moments = self._moments(x)
-        if moments is None:
+        if moments is None:         # éléments de lois différentes, mais indépendants
+            laws, agg, k = self._parts(RV("stack", [node.inputs[0][i] for i in range(node.inputs[0].dim)])), node.params["agg"], node.params["k"]
+            if agg == "sum":
+                return _fold(_add, laws)
+            k = k if agg == "kth_largest" else len(laws) - k + 1
+            if agg in ("kth_largest", "kth_smallest") and len(laws) * k <= 1024:
+                return _order(laws, k)
             raise NotExact
         mean, cov, is_complex = moments
         var = np.diag(cov).real
@@ -2000,6 +2050,8 @@ class Sampler:
             return xs[0][:, node.params["i"]]
         if node.op == "reduce":
             return _aggregate(xs[0], **node.params)
+        if node.op == "stack":
+            return np.concatenate([x if x.ndim == 2 else x[:, None] for x in xs], axis=1)
         if node.dim:
             xs = [x if x.ndim == 2 else x[:, None] for x in xs]
         if node.op == "detect":

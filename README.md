@@ -22,6 +22,7 @@ modification ; un nouveau projet démarre avec un exemple. Le serveur n'écoute 
   l'un des blocs choisis les déplace tous ; le bandeau les réunit, les duplique ou les supprime. Ctrl+A : tout choisir. Échap : terminer.
 - Ruban (grand écran) : quatre thèmes, des groupes d'icônes, et un menu ▾ par groupe avec tous ses blocs. Cliquer ajoute le bloc, glisser le
   pose où tu veux. Sur téléphone, les mêmes blocs sont dans « + Bloc ».
+- Clic molette sur un onglet : le fermer (« Le rouvrir » reste proposé).
 - Clic sur une entrée ou une sortie, puis sur un bloc du ruban : le nouveau bloc se pose à côté, déjà relié.
 - Onglets : chaque onglet est un cas à part, avec ses blocs, ses variables et son propre « Annuler ». Cliquer sur l'onglet affiché le renomme.
   « Copier » puis « Coller » marche d'un onglet à l'autre ; une variable du même nom garde la valeur de l'onglet où l'on colle.
@@ -137,6 +138,7 @@ z.sample(1000)                           # tableau (1000, nombre de composantes)
 Dans l'interface, un vecteur passe sur **un seul fil** (épais), jusqu'à 256 composantes. Les
 opérations s'appliquent à chaque composante ; « Statistique d'un vecteur » les combine, ou
 en extrait un avec le choix « élément i » (numéroté à partir de 1, contre 0 en Python).
+Le bloc « Vecteur aléatoire » réunit plusieurs lois, différentes ou non, en un vecteur : un élément par fil (`vector_of(x, y, z)` en Python).
 La covariance se saisit à la main (jusqu'à 12 × 12) ou s'importe en CSV ou `.npy`. Fichiers CSV :
 virgule, point-virgule, tabulation ou espaces ; complexes écrits `0.5+0.2i` ou `0.5+0.2j`.
 Pendant les modifications, un brouillon à 20 000 tirages s'affiche avant le calcul complet.

@@ -305,6 +305,8 @@ BLOCKS = {b.type: b for b in [
            Param("cov", "Matrice", {"rows": [["1", "0.5"], ["0.5", "1"]]}, "matrix"),
            Param("mean", "Moyenne : un nombre, ou un par élément", "0", "text")],
           output="x", help="Plusieurs gaussiennes sur un seul fil : indépendantes, ou corrélées par une matrice."),
+    Block("stack", "Vecteur aléatoire", ORDER, _call("vector_of"), variadic=True, inputs=[("lois", ANY)], output="vecteur",
+          help="Réunit plusieurs lois en un vecteur : un élément par fil, dans l'ordre. Les éléments restent indépendants, sauf si leurs fils partagent un tirage."),
     Block("component", "Élément i", ORDER, lambda i, p: f"{i[0]}[{p['i'] - 1}]",
           [Param("i", "Numéro de l'élément", 1, "int", 1)], inputs=[("x", VEC)], output="x_i",
           help="Extrait une valeur du vecteur (la première porte le numéro 1).", old=True),

@@ -155,7 +155,10 @@ function renderTabs() {
   bar.replaceChildren(...tabs.map(t => {
     const b = button(t.name, () => t === tab ? renameTab(t, b) : switchTo(t), { title: t === tab ? "Cliquer pour renommer" : t.name });
     if (t === tab) b.setAttribute("aria-current", "page");
-    return el("div", { className: "tab" + (t === tab ? " on" : "") }, b, ...(tabs.length > 1 ? [button("×", () => closeTab(t), { className: "remove", title: "Fermer cet onglet", "aria-label": `Fermer l'onglet ${t.name}` })] : []));
+    const box = el("div", { className: "tab" + (t === tab ? " on" : "") }, b, ...(tabs.length > 1 ? [button("×", () => closeTab(t), { className: "remove", title: "Fermer cet onglet", "aria-label": `Fermer l'onglet ${t.name}` })] : []));
+    box.onmousedown = e => { if (e.button === 1) e.preventDefault(); };
+    box.onauxclick = e => { if (e.button === 1 && tabs.length > 1) { e.preventDefault(); closeTab(t); } };       // clic molette, comme dans un navigateur
+    return box;
   }), button("+ Onglet", () => openTab(newTab(freeTab("Cas 1"))), { title: "Un nouvel onglet, vide" }),
     button("Dupliquer l'onglet", () => openTab(Object.assign(newTab(freeTab(tab.name), structuredClone(root)), { view: { ...view } })), { title: "Une copie de cet onglet, pour essayer un autre cas" }),
     ...(copied ? [button(copied.nodes.length > 1 ? `Coller ${copied.nodes.length} blocs` : "Coller le bloc", paste, { title: "Ctrl+V", className: "main" })] : []));
@@ -1355,7 +1358,7 @@ function guess(id, out = 0, seen = new Set()) {
   if (b.panel || C.isCustom(n.type)) return null;
   if (!b.inputs.length) return { complex: ["complex_normal", "modulus"].includes(n.type) || n.type === "vector" && n.params.kind === "complex", vector: ["vector", "path", "chain"].includes(n.type) || numeric(n.params.dim ?? 1) !== 1 };
   const complex = from.some(t => t.complex) && !(b.late || b.percent || ["threshold", "compare", "detect", "db", "joint", "distance", "roc", "qq", "likelihood", "power"].includes(n.type) || n.type === "apply" && ["abs", "abs2", "real", "imag", "phase"].includes(n.params.f));
-  return { complex, vector: ["path", "linked"].includes(n.type) || from.some(t => t.vector) && !["reduce", "component", "threshold", "detect"].includes(n.type) };
+  return { complex, vector: ["path", "linked", "stack"].includes(n.type) || from.some(t => t.vector) && !["reduce", "component", "threshold", "detect"].includes(n.type) };
 }
 function drawWires() {
   wires.replaceChildren(...graph.edges.map(e => {
@@ -1494,14 +1497,16 @@ function addBeside(type, { id, port, out }) {
   const fits = out ? b.inputs.length > 0 : !b.panel, k = out ? +port.dataset.out : +port.dataset.port;
   arm(null);
   insert(type, b.label, defaults(b), x, y, fits && (made => out ? connect(id, made, bestInput(type, id, k), k) : connect(made, id, k)) || null);
-  if (small.matches) { sheet(""); zoomTo(selected); } else reveal(selected);
+  if (small.matches) { sheet(""); zoomTo(selected); } else reveal(selected, id);
   if (!fits) { const text = `« ${b.label} » n'a pas ${out ? "d'entrée" : "de sortie"} : posé à côté, sans fil.`; status(text, true); setTimeout(() => $("#status").textContent === text && status(""), 4000); }
 }
-/** Décale la vue juste assez pour voir ce bloc en entier. */
-function reveal(id) {
-  const box = layer.querySelector(`[data-id="${id}"]`), edge = 24, shift = (from, size, room) => from < edge || size > room - 2 * edge ? edge - from : Math.min(0, room - edge - from - size);
-  view.x += shift(view.x + box.offsetLeft * view.k, box.offsetWidth * view.k, canvas.clientWidth);
-  view.y += shift(view.y + box.offsetTop * view.k, box.offsetHeight * view.k, canvas.clientHeight);
+/** Décale la vue, et recule s'il le faut, juste assez pour voir ces blocs ensemble. */
+function reveal(...ids) {
+  const edge = 24, boxes = ids.map(id => layer.querySelector(`[data-id="${id}"]`)), { clientWidth: w, clientHeight: h } = canvas;
+  const x0 = Math.min(...boxes.map(b => b.offsetLeft)), y0 = Math.min(...boxes.map(b => b.offsetTop)), x1 = Math.max(...boxes.map(b => b.offsetLeft + b.offsetWidth)), y1 = Math.max(...boxes.map(b => b.offsetTop + b.offsetHeight));
+  const k = Math.min(view.k, Math.max(0.35, Math.min((w - 2 * edge) / (x1 - x0), (h - 2 * edge) / (y1 - y0))));
+  const place = (at, from, size, room) => { const start = at + from * k; return start < edge || size * k > room - 2 * edge ? edge - from * k : Math.min(at, room - edge - size * k - from * k); };
+  view = { k, x: place(view.x, x0, x1 - x0, w), y: place(view.y, y0, y1 - y0, h) };
   applyView();
 }
 /** Blocs choisis : glisser l'un d'eux les déplace tous, le toucher l'ajoute ou le retire. */

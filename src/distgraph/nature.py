@@ -81,8 +81,10 @@ class Nature:
         if op == "compound":
             return "discrete" if self._node(node.inputs[1]) in FIXED else "mixed" if self._may_vanish(node.inputs[0]) else "continuous"
         kinds = [self._node(i) for i in (node.inputs[1:] if op == "where" else node.inputs[:1] if op == "given" else node.inputs)]
-        if all(k in FIXED for k in kinds):
+        if all(k in FIXED for k in kinds) and not (op == "stack" and set(kinds) == {"point"}):
             return "discrete"
+        if op == "stack":
+            return kinds[0] if len(set(kinds)) == 1 else "mixed"
         moving = [k for k in kinds if k != "point"]
         if op in ("add", "sub"):            # une seule part continue lisse toute la somme
             return "continuous" if "continuous" in kinds else "mixed"

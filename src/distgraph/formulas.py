@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from .laws import Circle, ComplexNormal, Continuous, Discrete, NoisyCircle, VectorNormal
+from .laws import Circle, ComplexNormal, Continuous, Discrete, MixedVector, NoisyCircle, VectorNormal
 from .rules import lines as rule_lines
 
 
@@ -270,6 +270,9 @@ def describe(node, solver):
         return _given(node, law, solver)
     if solver.iid(node):        # la loi d'une composante suffit
         return describe(node[0], solver) + [independent(node.dim)]
+    if isinstance(law, MixedVector):
+        n = law.dim
+        return [r"X = \left(X_1, \ldots, X_{%d}\right)" % n, r"F_X(x) = \prod_i F_i(x_i) \text{, une loi par " + ("morceau" if any(p.dim > 1 for p in law.parts) else "élément") + r"}"]
     known = _family(law)
     if known:
         return known
@@ -287,6 +290,8 @@ def describe(node, solver):
         first = [solver.law(x[i]) for i in range(min(x.dim, 2))]
         if _same_components(x, solver):
             return _aggregate(first[0], x.dim, agg, k)
+        if agg == "sum":
+            return [r"S = X_1 + \ldots + X_{%d} \text{, éléments indépendants}" % x.dim]
         return [_kth_independent(x.dim, k if agg == "kth_largest" else x.dim - k + 1)] \
             + _where(first[0], "1") + _where(first[-1], "2")
     if node.op == "made":
@@ -478,7 +483,10 @@ def _same_components(x, solver):
         return True
     while x.op == "apply":
         x = x.inputs[0]
-    mean, cov, _ = solver._moments(x)
+    moments = solver._moments(x)
+    if moments is None:
+        return False
+    mean, cov, _ = moments
     var = np.diag(cov).real
     return np.ptp(var) <= 1e-12 * var.max() and bool((mean == mean[0]).all())
 
@@ -641,6 +649,8 @@ def expectation(node, solver):
         return "E[Y] = P_D" + _equals(law.mean)
     if solver.iid(node):
         return expectation(node[0], solver)
+    if isinstance(law, MixedVector):
+        return r"E[X] = \left(E[X_1], \ldots, E[X_{%d}]\right)" % law.dim
     if node.op == "given" and not np.isnan(law.mean):
         return r"E[X \mid C]" + _equals(law.mean)
     if node.op == "apply" and node.params["f"] in ("db", "db20") and isinstance(law, Continuous) and not law.normal:
