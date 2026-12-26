@@ -123,6 +123,8 @@ analytique quand le calcul est exact (détail à droite ; `x.formula()` la rend 
 L'espérance est donnée avec sa formule et sa valeur (`x.mean()`, `x.mean_formula()`) ; en simulation,
 seule la valeur est connue, avec son erreur type.
 Couleurs des ports et des fils, comme dans GNU Radio : complexe en bleu, réel en orange.
+La forme du port dit la nature de la loi : **carré**, discrète (des valeurs séparées : dé, Poisson, un nombre fixe) ; **rond**,
+continue ; à moitié arrondi, **mixte** : une part continue et des valeurs précises de probabilité non nulle, comme max(X, 0).
 
 ## Probabilités conditionnelles
 

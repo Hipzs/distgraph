@@ -18,6 +18,7 @@ from .composite import Flat, is_custom, without_panels
 from .formulas import describe, describe_component, expectation, given_probability
 from .matrices import as_matrix
 from .laws import VectorLaw
+from .nature import Nature
 from .variables import check_name, variable
 
 API = {n: getattr(engine, n) for n in (
@@ -210,6 +211,7 @@ class Graph:
         if self.variables:
             from .literal import LiteralSolver, describe_literal      # charge sympy
         self.laws = self.evaluate(**options)
+        nature = Nature(self.solver)
         if self.variables:
             literal = LiteralSolver(self.solver)
         scoped = {self.real(i) for i in self.scoped}
@@ -220,6 +222,7 @@ class Graph:
             else:
                 out[i] = law.summary()
                 out[i]["iid"] = self.solver.iid(self._built[i])
+                out[i]["nature"] = nature(self._built[i], law)
                 if i in scoped and isinstance(law, VectorLaw):
                     out[i]["elements"] = law.elements(same=out[i]["iid"])
                 out[i]["formula"] = describe(self._built[i], self.solver) if law.exact else []

@@ -54,7 +54,7 @@ main { flex: 1; display: flex; min-height: 0; position: relative; }
 .wire-hit:hover + .wire { stroke: var(--bad); }
 #legend { position: absolute; left: 12px; bottom: 8px; margin: 0; display: flex; gap: 16px; color: var(--ink-2); pointer-events: none; }
 #legend span { display: flex; align-items: center; gap: 6px; }
-#legend i { width: 12px; height: 12px; border-radius: 2px; background: var(--series); }
+#legend i { width: 22px; height: 3px; border-radius: 2px; background: var(--series); }
 #legend i.thick { width: 22px; height: 5px; background: var(--ink-2); }
 
 .node { position: absolute; width: 248px; background: var(--surface); border: 1px solid var(--axis);
@@ -230,3 +230,6 @@ table.io th, table.io td { text-align: left; vertical-align: top; } table.io th 
 #legend { right: 12px; flex-wrap: wrap; row-gap: 4px; } #legend span { white-space: nowrap; }
 .mark { fill: var(--ink); stroke: var(--surface); stroke-width: 2; }
 .param.span { display: flex; align-items: center; gap: 6px; } .param.span label { display: flex; align-items: center; gap: 4px; flex: 1 1 0; min-width: 0; } .param.span input { width: 100%; min-width: 0; } .param.span select { flex: none; width: auto; }
+#legend i.square, #legend i.round { width: 12px; height: 12px; background: var(--ink-2); } #legend i.round { border-radius: 50%; }
+.port.n-continuous::after { border-radius: 50%; } .port.n-mixed::after { border-radius: 2px 7px 7px 2px; }
+.real-pfa { display: block; color: var(--ink-2); font-size: 11px; }

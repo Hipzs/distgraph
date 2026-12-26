@@ -56,7 +56,8 @@ function register() {
   for (const [k, def] of Object.entries(root.custom)) blocks[k] = C.describe(k, def);
 }
 const typeOf = r => !r || r.error ? null : r.complex ? "complex" : "real";
-const typeName = r => (r.complex ? "complexe" : "réel") + (r.vector ? " × " + r.dim : "");
+const NATURES = { point: "nombre fixe", discrete: "discret", continuous: "continu", mixed: "mixte" };
+const typeName = r => (r.complex ? "complexe " : "") + (NATURES[r.nature] ?? (r.complex ? "" : "réel")) + (r.vector ? " × " + r.dim : "");
 const mean = r => !r.complex ? fmt(r.mean)
   : `${fmt(r.mean[0], 3)} ${r.mean[1] < 0 ? "−" : "+"} ${fmt(Math.abs(r.mean[1]), 3)} i`;
 const node = id => graph.nodes.find(n => n.id === id);
@@ -909,6 +910,7 @@ function renderNode(n) {
 }
 /** Étiquette d'un résultat : calculé par des formules, ou estimé par des tirages au hasard. */
 const way = r => el("span", { className: "way " + (r.exact ? "by-formula" : "by-draws"), title: r.exact ? "Calculé à partir des formules, sans tirage au hasard" : "Estimé par des tirages au hasard : le résultat est approché" }, r.exact ? "Analytique" : "Monte Carlo");
+const offTarget = d => Math.abs(d.pfa - d.target) > .05 * d.target;
 function showResult(n) {
   const box = layer.querySelector(`[data-id="${n.id}"] .result`), r = results[keyOf(n.id)];
   if (!box) return;
@@ -923,7 +925,7 @@ function showResult(n) {
   if (r.error) return box.replaceChildren(el("div", { className: "error" }, r.error));
   if (r.versus) return box.replaceChildren(versusChart(n, r.versus, true) ?? "", el("div", { className: "mean" }, el("span", {}, VERSUS[r.versus.kind].label(r.versus) + " ", el("b", {}, versusValue(r))), way(r)));
   box.replaceChildren(r.detection ? rocChart(r.detection, true) : sparkline(r.plot),
-    el("div", { className: "mean" }, r.vector ? el("span", {}, "dim = ", el("b", {}, r.dim)) : r.detection ? el("span", { title: "Probabilité de détection" }, "Pd ", el("b", {}, prob(r.detection.pd))) : el("span", { title: "Espérance" }, "𝔼 = ", el("b", {}, mean(r))), way(r)));
+    el("div", { className: "mean" }, r.vector ? el("span", {}, "dim = ", el("b", {}, r.dim)) : r.detection ? el("span", { title: "Probabilité de détection" }, "Pd ", el("b", {}, prob(r.detection.pd)), ...(offTarget(r.detection) ? [el("small", { className: "real-pfa", title: "Le seuil ne peut pas atteindre exactement la fausse alarme demandée" }, `Pfa réelle ${prob(r.detection.pfa)}, demandée ${prob(r.detection.target)}`)] : [])) : el("span", { title: "Espérance" }, "𝔼 = ", el("b", {}, mean(r))), way(r)));
   const main = r.literal?.lines[0] ?? r.formula[0] ?? r.marginal?.[0];
   if (main) {
     const f = el("span", {}, math(main, false), r.formula.length && !r.iid ? "" : " (chaque élément)"), line = el("div", { className: "formula", title: "Formule exacte ; détail dans le panneau de droite" }, f);
@@ -935,15 +937,16 @@ function showResult(n) {
 // Étiquette chaque port avec son type : celui qui passe dans le fil, ou celui attendu.
 function showPorts(n) {
   const box = layer.querySelector(`[data-id="${n.id}"]`), b = blocks[n.type];
-  const paint = (port, res, wired, text) => {
-    const type = typeOf(res);
-    port.className = port.className.replace(/ (wired|t-\w+)/g, "") + (wired && type ? ` wired t-${type}` : "");
+  const paint = (port, res, wired, text, all = [res]) => {
+    const type = typeOf(res), shapes = new Set(all.map(r => r?.nature === "point" ? "discrete" : r?.nature));
+    // La forme dit la nature : carré, discret ; rond, continu ; moitié-moitié, les deux.
+    port.className = port.className.replace(/ (wired|[tn]-\w+)/g, "") + (wired && type ? ` wired t-${type} n-${shapes.size > 1 ? "mixed" : [...shapes][0]}` : "");
     port.parentElement.querySelector("small").textContent = text;
   };
   b.inputs.forEach((inp, i) => {
     const src = graph.edges.filter(e => e.to === n.id && e.port === i).map(source).filter(typeOf);
     const kinds = [...new Set(src.map(typeName))];
-    paint(box.querySelector(`[data-port="${i}"]`), src.find(s => s.complex) ?? src[0], true, kinds.length ? kinds.join(" + ") : b.fallback[i] ? "ou une valeur" : inp.accepts + (b.variadic ? ", plusieurs fils" : ""));
+    paint(box.querySelector(`[data-port="${i}"]`), src.find(s => s.complex) ?? src[0], true, kinds.length ? kinds.join(" + ") : b.fallback[i] ? "ou une valeur" : inp.accepts + (b.variadic ? ", plusieurs fils" : ""), src);
   });
   box.querySelectorAll(".port.out").forEach((p, k) => { const r = results[outKey(n.id, k)]; paint(p, r, true, typeOf(r) ? typeName(r) : ""); });
   const r = results[keyOf(n.id)];
@@ -1669,7 +1672,7 @@ function inspect() {
   } else if (r?.detection) {
     const d = r.detection, stat = (l, v) => el("div", {}, el("span", {}, l), el("b", {}, v));
     parts.push(el("div", { className: "stats" }, stat("Détection Pd", prob(d.pd)), stat("Fausse alarme", prob(d.pfa)), stat("Seuil", fmt(d.threshold))), ...solving(n, r));
-    if (Math.abs(d.pfa - d.target) > 0.05 * d.target) parts.push(el("p", {}, `Fausse alarme demandée : ${prob(d.target)}. Le seuil ne peut pas l'atteindre exactement avec ces valeurs.`));
+    if (offTarget(d)) parts.push(el("p", {}, `Fausse alarme demandée : ${prob(d.target)}. Le seuil ne peut pas l'atteindre exactement avec ces valeurs.`));
     parts.push(...formulas, el("h2", {}, "Courbe COR : détection selon la fausse alarme"), rocChart(d),
       el("p", {}, d.h0_exact && d.h1_exact ? "Calcul exact." : `Simulé : ${[!d.h0_exact && "seuil (H0)", !d.h1_exact && "détection (H1)"].filter(Boolean).join(" et ")}.`),
       el("p", {}, "Le test déclare une détection quand la valeur dépasse le seuil. La sortie vaut 1 dans ce cas, avec les valeurs de H1."));
