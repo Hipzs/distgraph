@@ -324,7 +324,7 @@ def _complexity(op, inputs, params):
         return False
     if op == "given":
         if inputs[1].is_complex:
-            raise ValueError("La condition doit valoir 0 ou 1 : utilise « Comparer A et B ».")
+            raise ValueError("La condition doit valoir 0 ou 1 : utilise « Événement : comparer A et B ».")
         return first
     ordered = (op in ("kth", "gt", "ge", "detect", "threshold") and any(i.is_complex for i in inputs)
                or op in ("repeat", "reduce") and first and params["agg"] not in ("sum", "mean"))
@@ -633,7 +633,7 @@ def product(*xs): return RV("mul", _not_one_vector(xs))
 def _not_one_vector(xs):
     if len(xs) == 1 and as_rv(xs[0]).dim:
         raise ValueError("Une seule entrée, qui est un vecteur : pour combiner ses éléments, "
-                         "utilise « Résumer le vecteur » (x.reduce).")
+                         "utilise « Statistique d'un vecteur » (x.reduce).")
     return xs
 
 
@@ -900,7 +900,7 @@ def given(x, cond):
     """
     x, cond = as_rv(x), as_rv(cond)
     if x.dim or cond.dim:
-        raise ValueError("« Loi sous condition » porte sur des nombres : résume d'abord le vecteur, ou prends un élément.")
+        raise ValueError("« Loi conditionnelle X | C » porte sur des nombres : résume d'abord le vecteur, ou prends un élément.")
     return RV("given", (x, cond))
 
 

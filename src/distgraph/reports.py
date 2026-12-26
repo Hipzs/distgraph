@@ -51,7 +51,7 @@ def strength(laws, out, **_):
     r, s = laws
     p = float(out.mean)
     if isinstance(out, Samples) and p * len(out.samples) < 20:
-        return [{"text": "Échec trop rare pour cette simulation. Branche les mêmes entrées sur « Événement très rare » : A = charge, B = résistance."}]
+        return [{"text": "Échec trop rare pour cette simulation. Branche les mêmes entrées sur « Probabilité d'événement rare » : A = charge, B = résistance."}]
     margin, sd = r.mean - s.mean, math.hypot(r.std, s.std)
     ends = min(span(r)[0], span(s)[0]), max(span(r)[1], span(s)[1])
     return [{"stats": [["Échec", pct(p)], ["Indice β", float(-ndtri(p)) if 0 < p < 1 else None], ["Marge moyenne", margin]]},

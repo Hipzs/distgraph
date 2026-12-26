@@ -160,7 +160,7 @@ def workbook(graph, seed=0, draws=engine.DEFAULT_SAMPLES):
     real = [(i, n, laws.get(i, laws.get(graph.real(i)))) for i, n in graph.top.items()]
     real = [(i, n, l) for i, n, l in real if l is not None and not isinstance(l, ValueError) and not graph._built[graph.real(i)].is_complex and not graph._built[graph.real(i)].dim][:60]
     sheets = {"Résultats": [HEAD, *rows]}
-    # Une loi par ligne : le même tableau peut être relu par « Mesures (CSV, Excel)… ».
+    # Une loi par ligne : le même tableau peut être relu par « Ajuster une loi à des mesures (CSV, Excel)… ».
     sources, wide = [], 0
     for i, n in graph.top.items():
         if is_custom(n) or BLOCKS[n["type"]].group != SOURCES:
@@ -201,7 +201,7 @@ def workbook(graph, seed=0, draws=engine.DEFAULT_SAMPLES):
             pass
     sheets["À lire"] = [["distgraph " + VERSION], ["Projet", fingerprint(graph.data)], ["Résultats : les chiffres de chaque bloc."], ["Lois : chaque source, avec un tirage qui change à chaque recalcul (F9)."],
                         ["Quantiles : la valeur dépassée avec chaque probabilité. Pour tirer un bloc : =INDEX(Quantiles!B$2:B$1001;1+ENT(ALEA()*1000))."], ["Tirages : les blocs d'une même ligne ont été tirés ensemble, leurs liens sont gardés."],
-                        ["La feuille « Lois » peut être relue par distgraph : « Mesures (CSV, Excel)… », puis ce fichier."]]
+                        ["La feuille « Lois » peut être relue par distgraph : « Ajuster une loi à des mesures (CSV, Excel)… », puis ce fichier."]]
     return write_xlsx(sheets)
 
 

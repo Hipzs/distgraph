@@ -1,6 +1,6 @@
 """Des mesures (CSV) aux lois : lecture du fichier, puis ajustement par maximum de vraisemblance.
 
-Seules les lois du bloc « Source » sont proposées, avec leurs réglages, pour devenir un bloc en un clic.
+Seules les lois du bloc « Variable aléatoire » sont proposées, avec leurs réglages, pour devenir un bloc en un clic.
 """
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from scipy import stats
 
 MAX_VALUES = 200_000
 SUMMARY = 1000              # au-delà de MAX_TABLE valeurs différentes, on garde autant de quantiles
-MAX_TABLE = 300             # valeurs différentes qu'une « Table de valeurs » peut garder
+MAX_TABLE = 300             # valeurs différentes qu'une « Loi discrète (table) » peut garder
 
 
 def _number(cell, comma):

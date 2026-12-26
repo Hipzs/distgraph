@@ -52,7 +52,7 @@ def test_nested_blocks_are_created_wired_and_computed():
     g = Graph(out["graph"])
     assert g[g.nodes[out["last"]]["name"]].law().mean == pytest.approx(10 / 36)
     assert "Deux dés" in g.names()
-    assert out["text"] == "J'ajoute « Dé », « Deux dés » (tirages 2, somme) et « Comparer A et B » (>, valeur de b 8)."
+    assert out["text"] == "J'ajoute « Dé », « Deux dés » (tirages 2, somme) et « Événement : comparer A et B » (>, valeur de b 8)."
     spots = [(n["x"], n["y"]) for n in out["graph"]["nodes"]]
     assert len(set(spots)) == 3 and spots[0][0] < spots[1][0] < spots[2][0]
 

@@ -7,10 +7,11 @@ chaque nouveau retour y ajoute une ligne. Les règles marquées ✔ sont vérifi
 
 | Règle | Pas clair | Clair |
 |---|---|---|
-| ✔ Le nom dit ce que le bloc fait, pas les mots de liaison qu'il utilise | Et, ou, non | Réunir des conditions |
-| | Si / sinon | Choisir selon une condition |
-| ✔ Un mot abstrait seul ne suffit pas : dire de quoi, ou sur quoi | Fonction, Seuil, Mélange | Appliquer une fonction, Calculer un seuil, Mélanger deux lois |
-| Le nom courant d'abord, le terme savant entre parenthèses | Séparabilité (ROC) | Distinguer A de B (ROC) |
+| Le nom est le terme du domaine, celui d'un cours de probabilités et statistiques | Rendre des lois dépendantes, États qui s'enchaînent | Copule, Chaîne de Markov |
+| Le groupe est un chapitre du domaine, pas une mécanique | Combiner, Transformer | Opérations sur les variables, Événements et conditionnement |
+| ✔ Pas un nom fait de mots de liaison | Et, ou, non ; Si / sinon | Intersection, union ; Valeur selon un événement |
+| ✔ Un mot abstrait seul ne suffit pas : dire de quoi, ou sur quoi | Fonction, Mélange | Fonction d'une variable f(X), Mélange de deux lois |
+| Un terme savant est traduit juste en dessous, en mots simples, dans l'explication du bloc | Copule, sans rien d'autre | « Fait varier ensemble des lois quelconques » |
 | ✔ Un réglage a un vrai nom, pas une lettre | k, i, a, b | Rang k, Numéro de l'élément, Multiplier par, Ajouter |
 | ✔ 34 caractères au plus, et jamais deux blocs du même nom | | |
 
@@ -29,13 +30,13 @@ Exception : le nom consacré d'une loi (Gamma, Weibull) reste tel quel, avec un 
 |---|---|---|
 | Une animation a un seul sens | Des pointillés autour de tous les blocs | Des pointillés seulement pendant le calcul du bloc |
 | Ne montrer que ce qui sert | Un curseur sous chaque réglage | Un bloc Curseurs, pour les variables choisies |
-| Ce qui se ressemble est au même endroit | Un groupe « Vecteurs » à part | Le vecteur dans Source, son résumé dans Combiner |
+| Ce qui se ressemble est au même endroit | Un groupe « Vecteurs » à part | Le vecteur avec les autres lois, sa statistique avec les échantillons |
 | La personne choisit ce qu'elle voit | Une longue colonne fixe | Des groupes qui se replient |
 | ✔ Une formule garde les symboles de la personne | 𝔼 = 7 | 𝔼 = a² + b, puis ≈ 7 |
 | Dire d'où vient un chiffre | Un résultat sans origine | « Analytique » ou « Monte Carlo » |
 
 ## Avant d'ajouter un bloc
 
-1. Quelqu'un qui ne lit que le nom devine-t-il à quoi il sert ?
+1. Quelqu'un qui ne lit que le nom trouve-t-il le mot dans un cours, et l'explication le dit-elle simplement ?
 2. Un bloc existant pourrait-il le faire avec un choix de plus ?
 3. Sur un téléphone, sans bulle d'aide, reste-t-il compréhensible ?

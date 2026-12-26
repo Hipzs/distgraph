@@ -834,7 +834,7 @@ function sweepChart(n, plan, curves, big) {
 }
 function curveParts(n, big) {
   const plan = sweepPlan(n);
-  if (!plan) return { parts: [el("p", {}, wiredTo(n).length ? "Choisis la variable à faire varier." : "Branche ici le résultat à tracer, par exemple un « Test de détection ».")] };
+  if (!plan) return { parts: [el("p", {}, wiredTo(n).length ? "Choisis la variable à faire varier." : "Branche ici le résultat à tracer, par exemple un « Test de détection (Pfa, Pd) ».")] };
   if (plan.problem) return { parts: [el("div", { className: "error" }, plan.problem)] };
   const s = sweeps[n.id], fresh = s?.key === plan.key && s.rows.size >= 2 * plan.zs.length;
   let curves = fresh ? seriesOf(n, plan, s) : null;
@@ -942,7 +942,7 @@ function add(type, at) {
   if (small.matches) { sheet(""); zoomTo(selected); }
 }
 // Groupes de la colonne de gauche : repliables, et ce choix reste dans ce navigateur.
-const FOLDS = "distgraph-replis", LATER = new Set(["Évolution et files", "Risque et fiabilité", "Mesures et essais", "Radar et télécoms"]);        // groupes de métier, repliés au départ
+const FOLDS = "distgraph-replis", LATER = new Set(["Processus stochastiques", "Valeurs extrêmes", "Fiabilité et risque", "Signal et transmission"]);        // chapitres repliés au départ
 let folds = {};
 try { folds = JSON.parse(localStorage.getItem(FOLDS)) ?? {}; } catch { /* stockage refusé : réglage de départ */ }
 const unfolded = title => folds[title] ?? !LATER.has(title);
@@ -985,7 +985,7 @@ function paletteItem(type, label, title) {
   };
   return b;
 }
-// Le bloc « Source » : changer de loi garde le bloc, sa place et ses fils.
+// Le bloc « Variable aléatoire » : changer de loi garde le bloc, sa place et ses fils.
 function lawPicker(n) {
   const laws = Object.values(blocks).filter(b => b.law);
   const pick = el("select", {}, ...[...new Set(laws.map(b => b.law))].map(g => el("optgroup", { label: g },
@@ -997,7 +997,7 @@ function lawPicker(n) {
     n.type = b.type; n.params = defaults(b);
     changed();
   };
-  return el("label", { className: "law" }, el("b", {}, "Source"), pick);
+  return el("label", { className: "law" }, el("b", {}, "Loi"), pick);
 }
 function freeName(base, except) {
   let name = base, i = 2;
@@ -1072,12 +1072,14 @@ function renderNode(n) {
   const name = el("input", { className: "name", value: n.name, title: "Renommer", "aria-label": "Nom du bloc" });
   name.dataset.key = n.id + ":name";
   name.onchange = () => { n.name = name.value.trim() || b.label; name.value = n.name; changed({ redraw: false }); };
-  const close = el("button", { className: "remove", title: "Supprimer (Suppr)", "aria-label": "Supprimer " + n.name }, "×");
+  const close = el("button", { className: "remove", title: "Supprimer (touche Suppr, ou clic molette sur le bloc)", "aria-label": "Supprimer " + n.name }, "×");
   close.onclick = () => remove(n.id);
   const how = helpFor(n.type).length ? [button("?", () => showExample(n.type), { className: "howto", title: "Voir un exemple qui utilise ce bloc", "aria-label": `Voir un exemple avec « ${b.label} »` })] : [];
   const box = el("div", { className: "node" + (n.id === selected ? " selected" : "") + (["scope", "curve", "profile", "map"].includes(n.type) ? " scope-node" : "") },
     el("div", { className: "head" }, name, ...how, close), el("div", { className: "kind" }, ...(b.law ? [lawPicker(n)] : [el("b", {}, b.label), el("br")]), b.help));
   box.dataset.id = n.id;
+  box.onmousedown = e => { if (e.button === 1) e.preventDefault(); };        // sinon le navigateur se met à défiler
+  box.onauxclick = e => { if (e.button === 1) { e.preventDefault(); remove(n.id); } };
   box.style.left = n.x + "px"; box.style.top = n.y + "px";
   const ins = el("div");
   b.inputs.forEach(({ name: label }, port) => {
@@ -2006,7 +2008,7 @@ function detail() {
   const twin = el("button", { title: "Ctrl+C puis Ctrl+V" }, "Dupliquer"), drop = el("button", { title: "Suppr" }, "Supprimer");
   twin.onclick = () => { copy(); paste(); if (small.matches) { sheet(""); zoomTo(selected); } };
   drop.onclick = () => { remove(n.id); sheet(""); };
-  const parts = [el("h1", {}, n.name, ...(r && !r.error && !b.panel ? [" ", way(r)] : [])), el("div", { className: "actions" }, twin, drop), el("p", {}, (b.law ? "Source : " + b.label.toLowerCase() : b.label) + ". " + b.help),
+  const parts = [el("h1", {}, n.name, ...(r && !r.error && !b.panel ? [" ", way(r)] : [])), el("div", { className: "actions" }, twin, drop), el("p", {}, (b.law ? "Loi : " + b.label : b.label) + ". " + b.help),
     el("table", { className: "io" }, io(flows.length > 1 ? "Entrées" : "Entrée", flows), b.outputs?.length > 1 ? io("Sorties", b.outputs) : io("Sortie", [b.output + (typeOf(r) ? " : " + typeName(r) : "")]))];
   if (b.panel) return box.replaceChildren(parts[0], parts[1], el("p", {}, b.help), ...(n.type === "scope" ? inspectScope(n) : n.type === "curve" ? inspectCurve(n) : n.type === "map" ? inspectMap(n) : n.type === "profile" ? inspectProfile(n) : []));
   if (b.custom) parts.splice(2, 0, el("div", { className: "actions" }, button("Voir et modifier l'intérieur", () => enter(n.type)), keeper(n.type)));
@@ -2040,7 +2042,7 @@ function detail() {
     parts.push(...formulas, el("h2", {}, of + " : 5 à 95 %, et médiane"), bandChart(r),
       el("h2", {}, r.complex ? "Corrélation entre éléments (module)" : "Corrélation entre éléments"), ...heatmap(r));
     if (!r.exact) parts.push(el("p", {}, `Simulé sur ${r.n.toLocaleString("fr-FR")} tirages ; quantiles et corrélations estimés sur ${r.rows.toLocaleString("fr-FR")}.`));
-    parts.push(el("p", {}, "Branche « Résumer le vecteur » pour un maximum, un k-ième élément ou un seul de ses éléments."), ...sampling(n),
+    parts.push(el("p", {}, "Branche « Statistique d'un vecteur » pour un maximum, un k-ième élément ou un seul de ses éléments."), ...sampling(n),
       el("details", { open: !!open }, el("summary", {}, "Table des éléments"), el("div", { className: "scroll" },
         table(["i", "𝔼", "Écart-type", "5 %", "50 %", "95 %"], r.std.map((s, i) => [i + 1, r.complex ? mean({ complex: true, mean: [r.mean.re[i], r.mean.im[i]] }) : fmt(r.mean.re[i]), fmt(s), ...["lo", "mid", "hi"].map(k => fmt(r.plot[k][i], 3))])))));
   } else if (r?.versus) {
@@ -2056,7 +2058,7 @@ function detail() {
     const stat = (l, v) => el("div", {}, el("span", {}, l), el("b", {}, v));
     parts.push(el("div", { className: "stats two" }, stat("𝔼", mean(r)), stat("Écart-type √E|z − μ|²", fmt(r.std))), ...(r.adc ? converted(r.adc) : []), ...formulas, cloud(r.plot),
       el("p", {}, `${r.plot.x.length} points tirés. ` + (r.exact ? "𝔼 et écart-type exacts." : `𝔼 et écart-type simulés sur ${r.n.toLocaleString("fr-FR")} tirages.`)),
-      el("p", {}, "Pour une courbe, un maximum ou un k-ième élément, ajoute un bloc « Appliquer une fonction » : module, module carré, partie réelle…"),
+      el("p", {}, "Pour une courbe, un maximum ou un k-ième élément, ajoute un bloc « Fonction d'une variable f(X) » : module, module carré, partie réelle…"),
       ...sampling(n),
       el("details", { open: !!open }, el("summary", {}, "Table des points"),
         el("div", { className: "scroll" }, table(["Re", "Im", "Module"], r.plot.x.map((x, i) => [fmt(x), fmt(r.plot.y[i]), fmt(Math.hypot(x, r.plot.y[i]))])))));
@@ -2501,11 +2503,17 @@ for (const group of new Set(project.examples.map(e => e.group)))
   })));
 $("#file").textContent = project.file; document.title = project.file + " · distgraph";
 $("#palette").append(folding("Apprendre", button("Usages par métier", () => teach(trades)), button("Quelle loi choisir ?", () => teach(() => guide("start"))), button("Fiches des lois", () => teach(sheets)), button("Lexique", () => teach(lexicon))));
-$("#palette").append(folding("Affichage", paletteItem("scope", "Scope", PANELS.scope.help), paletteItem("profile", PANELS.profile.label, PANELS.profile.help), paletteItem("curve", PANELS.curve.label, PANELS.curve.help), paletteItem("map", "Carte en couleurs", PANELS.map.help)));
+const panels = { "Représentation des lois": ["scope", "profile"], "Analyse de sensibilité": ["curve", "map"] };
 for (const g of new Set(project.blocks.filter(b => !b.old).map(b => b.group))) {
   const items = project.blocks.filter(b => b.group === g && !b.old).map(b => paletteItem(b.type, b.label, b.help));
   if (g === "Entrées et sorties") { $("#edges").append(folding(g, ...items)); continue; }
-  $("#palette").append(folding(g, ...(g === "Sources" ? [paletteItem("normal", "Source", "Une valeur aléatoire, ou un vecteur ; la loi se choisit dans le bloc."), button("Mesures (CSV, Excel)…", measures, { title: "Importe tes mesures et trouve la loi qui leur ressemble." })] : items)));
+  if (g === "Lois de probabilité") {
+    $("#palette").append(folding(g, paletteItem("normal", "Variable aléatoire", "Une valeur au hasard, ou un vecteur ; sa loi se choisit dans le bloc.")));
+    for (const [title, types] of Object.entries(panels)) $("#palette").append(folding(title, ...types.map(t => paletteItem(t, PANELS[t].label, PANELS[t].help))));
+    continue;
+  }
+  if (g === "Estimation et inférence") items.unshift(button("Ajuster une loi à des mesures (CSV, Excel)…", measures, { title: "Importe tes mesures et trouve la loi qui leur ressemble." }));
+  $("#palette").append(folding(g, ...items));
 }
 foldLabel();
 if (aside) { $("#look").replaceChildren(el("p", {}, "Ton projet est de côté pendant que tu regardes un exemple."), el("div", { className: "actions" }, BACK()), button("×", () => { $("#look").hidden = true; setAside(null); }, { title: "Rester sur cet exemple", "aria-label": "Fermer", className: "remove" })); $("#look").hidden = false; }

@@ -15,9 +15,9 @@ L'interface s'ouvre dans le navigateur. Le projet est enregistré dans le fichie
 modification ; un nouveau projet démarre avec un exemple. Le serveur n'écoute que sur ta machine.
 
 - Clic sur un bloc à gauche : l'ajouter au centre. Le glisser vers le graphe : le poser où tu veux.
-- Toutes les lois sont dans le bloc « Source » : choisis-la dans la liste en haut du bloc. En changer garde les fils.
+- Toutes les lois sont dans le bloc « Variable aléatoire » : choisis-la dans la liste en haut du bloc. En changer garde les fils.
 - Tirer d'un rond à un bloc : relier. Clic sur un fil : débrancher.
-- Molette : zoom. Glisser le fond : se déplacer. Suppr : supprimer. Ctrl+Z : annuler.
+- Molette : zoom. Glisser le fond : se déplacer. Suppr, ou clic molette sur un bloc : supprimer. Ctrl+Z : annuler.
 - Sur téléphone : « + Bloc » ouvre la liste, « Résultat » le détail du bloc choisi. Pincer pour zoomer ; toucher une sortie, puis
   une entrée, pour relier.
 - Ctrl+C puis Ctrl+V : dupliquer le bloc sélectionné, avec ses réglages mais sans ses fils.
@@ -64,7 +64,7 @@ pts, gains = sample(1000, z, z.abs2(), seed=0)   # mêmes tirages pour les deux
 
 `var` est la variance **totale** ; pour un écart-type s sur chaque partie, prends `var = 2 * s**2`.
 Les complexes n'étant pas ordonnés, maximum et k-ième élément demandent d'abord `abs(z)`,
-`z.abs2()`, `z.real()`, `z.imag()` ou `z.phase()` (bloc « Appliquer une fonction »).
+`z.abs2()`, `z.real()`, `z.imag()` ou `z.phase()` (bloc « Fonction d'une variable f(X) »).
 Dans l'interface, « Tirer des points » télécharge un CSV, pour un bloc ou pour tous à la fois.
 
 ## Saturation et quantification
@@ -77,7 +77,7 @@ signal sur erreur et la pleine échelle qui le rend le meilleur.
 ## Décibels
 
 `x.db()` vaut 10·log₁₀(x), pour une puissance ; `x.db("amplitude")` vaut 20·log₁₀|x| et accepte un complexe
-(bloc « Convertir en décibels »). La moyenne des dB n'est pas la moyenne convertie en dB : pour une puissance
+(bloc « Décibels »). La moyenne des dB n'est pas la moyenne convertie en dB : pour une puissance
 exponentielle, elle est 2,51 dB plus bas. Pour convertir une moyenne, écris `constant(x.mean()).db()`.
 
 ## Module constant
@@ -90,7 +90,7 @@ q = constant_modulus(1, phases=4)        # QPSK : 4 phases équiprobables, 2πk/
 v = constant_modulus(1, dim=64)          # 64 composantes de phases indépendantes
 ```
 
-Dans l'interface : bloc « Source », loi « Module constant ». Multiplié par une gaussienne complexe centrée
+Dans l'interface : bloc « Variable aléatoire », loi « Module constant ». Multiplié par une gaussienne complexe centrée
 indépendante, le résultat est exact : c'est encore une gaussienne complexe.
 
 ## Vecteurs de composantes indépendantes
@@ -100,7 +100,7 @@ x = exponential(2).vector(64)            # 64 tirages indépendants, sans matric
 x.reduce("kth_largest", 4)               # 4e plus grand : exact
 ```
 
-Dans l'interface : paramètre « dim » du bloc « Source », pour toute loi. Les opérations composante
+Dans l'interface : paramètre « dim » du bloc « Variable aléatoire », pour toute loi. Les opérations composante
 par composante entre de tels vecteurs, comme signal + bruit, gardent des résumés exacts.
 
 ## Vecteurs corrélés
@@ -117,7 +117,7 @@ z.sample(1000)                           # tableau (1000, nombre de composantes)
 ```
 
 Dans l'interface, un vecteur passe sur **un seul fil** (épais), jusqu'à 256 composantes. Les
-opérations s'appliquent à chaque composante ; « Résumer le vecteur » les combine, ou
+opérations s'appliquent à chaque composante ; « Statistique d'un vecteur » les combine, ou
 en extrait un avec le choix « élément i » (numéroté à partir de 1, contre 0 en Python).
 La covariance se saisit à la main (jusqu'à 12 × 12) ou s'importe en CSV ou `.npy`. Fichiers CSV :
 virgule, point-virgule, tabulation ou espaces ; complexes écrits `0.5+0.2i` ou `0.5+0.2j`.
@@ -143,10 +143,10 @@ given(cible, alarme).mean()      # P(cible | alarme)
 given(x, (x + y).eq(3))          # gaussiennes : x sachant x + y = 3
 ```
 
-Bloc « Loi sous condition ». Le résultat est un **nouveau tirage**, indépendant de `x`. Pour « et », multiplie les
+Bloc « Loi conditionnelle X | C ». Le résultat est un **nouveau tirage**, indépendant de `x`. Pour « et », multiplie les
 conditions ; pour « ou », prends leur maximum. Exact si `x` est discrète, si la condition ne porte que sur `x`,
 ou pour une égalité entre gaussiennes ; sinon simulé, en ne gardant que les tirages où la condition est vraie.
-« Choisir selon une condition » fait l'inverse : il construit Y à partir de sa loi sachant X.
+« Valeur selon un événement » fait l'inverse : il construit Y à partir de sa loi sachant X.
 
 ## Variables littérales
 
@@ -175,7 +175,7 @@ prob(normal(2, 1) > s)                  # probabilité de dépasser ce seuil
 threshold(t, 0.05, "below")             # P(t < s) = 0,05
 ```
 
-Bloc « Calculer un seuil » : `s` est un nombre, à brancher où tu veux, en général sur « Comparer A et B ». Avec des variables,
+Bloc « Quantile (calculer un seuil) » : `s` est un nombre, à brancher où tu veux, en général sur « Événement : comparer A et B ». Avec des variables,
 la formule de `s` s'affiche pour les lois gaussiennes, gamma, Rayleigh, Rice, uniformes, log-normales et
 en dB, ainsi que pour le maximum, le minimum et le k-ième de n tirages de ces lois. Le seuil est simulé quand la
 loi de X l'est. Si X est discrète, la probabilité obtenue peut être plus petite que celle demandée.
@@ -194,7 +194,7 @@ Pour un SNR en dB, crée `snr` et écris l'amplitude `sigma*10^(snr/20)`.
 
 ## Lois à queues épaisses et lois radar
 
-Le bloc « Source » (et Python : `student`, `weibull`, `rayleigh`, `rice`, `nakagami`, `k_law`) propose aussi :
+Le bloc « Variable aléatoire » (et Python : `student`, `weibull`, `rayleigh`, `rice`, `nakagami`, `k_law`) propose aussi :
 
 - **Student** : des valeurs extrêmes plus fréquentes que la gaussienne. Variance infinie jusqu'à 2 degrés, moyenne non définie jusqu'à 1.
 - **Weibull** : durées de vie, vent, fouillis de mer.
@@ -206,7 +206,7 @@ Ce sont des amplitudes : pour une puissance, ajoute « module carré ». L'impor
 
 ## Deux variables ensemble
 
-Le bloc « Lien entre X et Y » (`dependence(x, y)` en Python) regarde X et Y sur les mêmes tirages : nuage des couples,
+Le bloc « Loi jointe de X et Y » (`dependence(x, y)` en Python) regarde X et Y sur les mêmes tirages : nuage des couples,
 Y moyen selon X, corrélation, corrélation des rangs, et part de Y expliquée par X, qui voit aussi les liens qui ne sont pas des
 droites (X et X² : corrélation nulle, mais Y entièrement expliqué). Les mesures sont exactes pour deux variables
 sans tirage commun et pour des combinaisons de gaussiennes ; sinon elles sont simulées. D'une entrée complexe, on regarde le module
@@ -243,16 +243,16 @@ d = detect(bruit.abs2(), recu.abs2(), pfa=1e-3)     # H0, H1
 d.mean()                 # probabilité de détection
 ```
 
-Le seuil est réglé sur la loi de H0, puis appliqué à H1. Le bloc « Test de détection » affiche Pd, le
+Le seuil est réglé sur la loi de H0, puis appliqué à H1. Le bloc « Test de détection (Pfa, Pd) » affiche Pd, le
 seuil et la courbe COR ; l'exemple « Détecter un signal dans le bruit » charge un montage complet. Pour cumuler
-K observations, place « Répéter n fois » (somme) devant chaque entrée. Avec un H0 simulé, la fausse
+K observations, place « Échantillon de n tirages » (somme) devant chaque entrée. Avec un H0 simulé, la fausse
 alarme ne peut pas descendre sous 1e-4 pour 200 000 tirages.
 
 ## Tirage partagé ou nouveau tirage
 
 - Un bloc branché à deux endroits garde **le même tirage** : `x - x` vaut toujours 0.
-- « Refaire un tirage de X » (`x.fresh()`) en fait une copie indépendante, en retirant tout l'amont.
-- « Répéter n fois » (`x.repeat(n, …)`) fait n nouveaux tirages, indépendants aussi de `x` lui-même.
+- « Copie indépendante de X » (`x.fresh()`) en fait une copie indépendante, en retirant tout l'amont.
+- « Échantillon de n tirages » (`x.repeat(n, …)`) fait n nouveaux tirages, indépendants aussi de `x` lui-même.
 
 ## Exact ou simulé
 
@@ -342,7 +342,7 @@ formules, la recherche de variable et le script Python marchent aussi à travers
   entre deux valeurs, pour partager l'échelle des densités.
   Les lois complexes se superposent en nuages de points, dans un second graphique. D'un **vecteur**,
   chaque élément a son tracé (au plus 12 ; les éléments de même loi n'en font qu'un). Un **seuil** est une barre
-  verticale : branche un bloc « Calculer un seuil », une constante, un « Test de détection », ou un « Comparer A et B » à valeur fixe.
+  verticale : branche un bloc « Quantile (calculer un seuil) », une constante, un « Test de détection (Pfa, Pd) », ou un « Événement : comparer A et B » à valeur fixe.
   Dans le plan complexe, c'est un **module** : un cercle autour de zéro. Une constante donne directement le module ; le
   seuil d'un test sur |z|² est converti. Les cases de la légende choisissent ce qui s'affiche,
   élément par élément pour un vecteur.
@@ -370,18 +370,21 @@ Au-delà de 300 valeurs différentes, « Garder les mesures » en retient 1 000 
 
 Chacun affiche, sous son résultat, un petit rapport : chiffres clés, courbe, tableau et une phrase pour les lire.
 
-| Section | Blocs |
-|---|---|
-| Transformer | **Formule libre** (`A*B/(R*T)`, avec les lettres des fils et tes variables), **Table de réponse** (ton calcul, donné point par point) |
-| Logique | **Et, ou, non** : toutes, au moins une, aucune, ou au moins k conditions vraies |
-| Décision | **Combien prévoir** et **Seuil au moindre coût**, quand se tromper coûte plus cher dans un sens |
-| Évolution et files | **Évolution pas à pas**, **États qui s'enchaînent** (chaîne de Markov), **File d'attente**, **Planning d'un projet** |
-| Risque et fiabilité | **Tolérances** (Cp, Cpk), **Résistance contre charge** (β), **Système de pièces**, **Pannes et réparations**, **Pertes cumulées**, **Au-delà du pire cas**, **Événement très rare**, **Période de retour**, **Zone d'une position** |
-| Mesures et essais | **Apprendre des mesures** (Bayes), **Précision d'une estimation**, **Vérifier ses prévisions**, **Arrêter un essai à temps**, **Essais accélérés** |
-| Radar et télécoms | **Écho radar** (Swerling 0 à 4, impulsions cumulées), **Seuil qui suit le bruit** (CFAR), **Erreurs de transmission** |
-| Dépendance | **Lier des entrées** : lois quelconques tirées ensemble (copules gaussienne, de Student, de Clayton et de Gumbel) |
+Dans la colonne de gauche, les blocs sont rangés par chapitres d'un cours de probabilités et statistiques :
 
-Trois lois de plus dans « Source » : **Valeurs extrêmes** (GEV), **Avis d'expert** (trois valeurs) et **Loi dessinée** au doigt.
+| Chapitre | Blocs de métier |
+|---|---|
+| Opérations sur les variables | **Formule libre** (`A*B/(R*T)`, avec les lettres des fils et tes variables), **Fonction donnée par points** (ton calcul, point par point) |
+| Événements et conditionnement | **Intersection, union (et, ou)** : toutes, au moins une, aucune, ou au moins k conditions vraies |
+| Dépendance et corrélation | **Copule** : lois quelconques tirées ensemble (copules gaussienne, de Student, de Clayton et de Gumbel) |
+| Tests et décision | **Test séquentiel**, **Quantité optimale à prévoir** et **Décision à coût minimal**, quand se tromper coûte plus cher dans un sens |
+| Estimation et inférence | **Inférence bayésienne**, **Intervalle de confiance**, **Région de confiance**, **Calibration des prévisions** |
+| Processus stochastiques | **Marche aléatoire ou AR(1)**, **Chaîne de Markov**, **File d'attente** |
+| Valeurs extrêmes | **Probabilité d'événement rare**, **Période de retour** |
+| Fiabilité et risque | **Capabilité** (Cp, Cpk), **Résistance et contrainte** (β), **Fiabilité d'un système**, **Disponibilité**, **Essais accélérés**, **Somme aléatoire**, **Moyenne des pires cas**, **Planning d'un projet** |
+| Signal et transmission | **Écho radar** (Swerling 0 à 4, impulsions cumulées), **Détection CFAR**, **Taux d'erreur symbole** |
+
+Trois lois de plus dans « Variable aléatoire » : **Valeurs extrêmes** (GEV), **Avis d'expert** (trois valeurs) et **Densité dessinée** au doigt.
 
 Hypothèses à connaître :
 
@@ -458,7 +461,7 @@ Le bouton **Exporter** donne :
 - un **document LaTeX** : chaque bloc, ses réglages, ses formules, son calcul étape par étape et sa courbe. À compiler avec pdfLaTeX
   (`pgfplots`, `babel` français), par exemple sur Overleaf.
 
-« Mesures (CSV, Excel)… » lit aussi un classeur : des mesures, un tableau de lois (colonnes Nom, Loi, puis les réglages), ou des
+« Ajuster une loi à des mesures (CSV, Excel)… » lit aussi un classeur : des mesures, un tableau de lois (colonnes Nom, Loi, puis les réglages), ou des
 quantiles (première colonne « Probabilité », puis une loi par colonne, reproduite à peu près).
 
 ## Organisation

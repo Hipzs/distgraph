@@ -327,7 +327,7 @@ class Graph:
             return {"error": str(e)}
 
     def _cut(self, node_id):
-        """La valeur fixe à laquelle un bloc « Comparer A et B » compare A, ou None : le Scope y trace un seuil."""
+        """La valeur fixe à laquelle un bloc « Événement : comparer A et B » compare A, ou None : le Scope y trace un seuil."""
         node, wired = self.nodes[node_id], self.wires[node_id].get(1)
         params = {p.name: p.read(node.get("params", {}).get(p.name, p.default), self.variables) for p in BLOCKS["compare"].params}
         if params["op"] == "==":

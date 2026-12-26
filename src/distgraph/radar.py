@@ -102,7 +102,7 @@ def echo_report(target, snr, pulses, pfa):
             chart([line(x, pd[t], TARGETS[t], bold=t == target) for t in "01234"], "SNR par impulsion (dB)", unit="%", marks=[[snr, "ici"]]),
             {"title": "SNR nécessaire pour Pd = 90 %"}, {"table": {"head": ["Cible", "SNR (dB)"], "rows": rows}},
             {"text": "1 et 3 : l'écho change d'un passage à l'autre, les impulsions d'un même passage se ressemblent. 2 et 4 : il change à chaque impulsion. "
-                     "3 et 4 : un gros réflecteur domine. Pour comparer au bruit, ajoute un deuxième bloc avec la cible « absente », et un « Test de détection »."}]
+                     "3 et 4 : un gros réflecteur domine. Pour comparer au bruit, ajoute un deuxième bloc avec la cible « absente », et un « Test de détection (Pfa, Pd) »."}]
 
 
 # --- seuil qui suit le bruit -------------------------------------------------------------

@@ -76,7 +76,7 @@ def test_infinite_mean_has_no_formula():
 
 def test_vector_blocks_moved():
     blocks = {b["type"]: b for b in catalog()}
-    assert blocks["vector"]["group"] == "Sources" and blocks["vector"]["law"] and blocks["reduce"]["group"] == blocks["affine"]["group"] == "Combiner"
+    assert blocks["vector"]["group"] == "Lois de probabilité" and blocks["vector"]["law"] and blocks["reduce"]["group"] == blocks["max"]["group"] == "Échantillons et ordre"
     assert blocks["component"]["old"] and "Vecteurs" not in {b["group"] for b in blocks.values()}
     old = expected("component", "V", i=2)                       # anciens projets
     assert old["mean"] == expected("reduce", "V", agg="element", i=2)["mean"] == 2
