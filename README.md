@@ -22,6 +22,7 @@ modification ; un nouveau projet démarre avec un exemple. Le serveur n'écoute 
   l'un des blocs choisis les déplace tous ; le bandeau les réunit, les duplique ou les supprime. Ctrl+A : tout choisir. Échap : terminer.
 - Ruban (grand écran) : quatre thèmes, des groupes d'icônes, et un menu ▾ par groupe avec tous ses blocs. Cliquer ajoute le bloc, glisser le
   pose où tu veux. Sur téléphone, les mêmes blocs sont dans « + Bloc ».
+- Clic sur une entrée ou une sortie, puis sur un bloc du ruban : le nouveau bloc se pose à côté, déjà relié.
 - Onglets : chaque onglet est un cas à part, avec ses blocs, ses variables et son propre « Annuler ». Cliquer sur l'onglet affiché le renomme.
   « Copier » puis « Coller » marche d'un onglet à l'autre ; une variable du même nom garde la valeur de l'onglet où l'on colle.
 - Sur téléphone : « + Bloc » ouvre la liste, « Résultat » le détail du bloc choisi. Pincer pour zoomer ; toucher une sortie, puis

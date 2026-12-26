@@ -1020,6 +1020,7 @@ const defaults = b => Object.fromEntries(b.params.map(p => [p.name, structuredCl
 // Ajoute un bloc sous le point (x, y) de l'écran, ou au centre.
 function add(type, at) {
   if (C.isCustom(type) && !root.custom[type]) { type = C.bring(library[type], root.custom, matrices); register(); }
+  if (!at && armed?.port.isConnected) return addBeside(type, armed);
   const b = blocks[type], r = canvas.getBoundingClientRect(), [x, y] = at ?? [r.x + r.width / 2, r.y + r.height / 2];
   insert(type, b.label, defaults(b), (x - r.x - view.x) / view.k - 124, (y - r.y - view.y) / view.k - (at ? 16 : 90));
   if (small.matches) { sheet(""); zoomTo(selected); }
@@ -1087,12 +1088,12 @@ function freeName(base, except) {
   while (graph.nodes.some(n => n !== except && n.name === name)) name = `${base} ${i++}`;
   return name;
 }
-function insert(type, base, params, x, y) {
+function insert(type, base, params, x, y, link = null) {
   const id = "n" + (1 + Math.max(0, ...graph.nodes.map(n => +n.id.slice(1) || 0)));
   const name = freeName(base);
   while (graph.nodes.some(n => Math.abs(n.x - x) < 24 && Math.abs(n.y - y) < 24)) { x += 32; y += 32; }
   graph.nodes.push({ id, type, name, x: Math.round(x), y: Math.round(y), params });
-  selected = id; changed();
+  selected = id; link?.(id); changed();      // le bloc et son fil : un seul « Annuler »
 }
 // Copier-coller : le bloc et ses réglages, sans ses fils.
 let copied = null;
@@ -1417,7 +1418,7 @@ function arm(next) {
   document.querySelectorAll(".port.armed").forEach(p => p.classList.remove("armed"));
   if (armed && !next) status("");
   armed = next;
-  if (next) { next.port.classList.add("armed"); status(next.out ? "Touche l'entrée ou le bloc à relier." : "Touche la sortie à relier."); }
+  if (next) { next.port.classList.add("armed"); status(next.out ? "Touche l'entrée ou le bloc à relier, ou ajoute un bloc : il sera relié." : "Touche la sortie à relier, ou ajoute un bloc : il sera relié."); }
 }
 const freeInput = box => {
   const ins = [...box.querySelectorAll(".port.in")];
@@ -1463,6 +1464,34 @@ canvas.addEventListener("pointerdown", e => {
   drag(e, ev => { moved ||= Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) > 5; view.x = ev.clientX - start[0]; view.y = ev.clientY - start[1]; applyView(); },
     ev => { canvas.classList.remove("panning"); if (!moved && ev.type === "pointerup") { arm(null); sheet(""); select(null); } });
 });
+/** L'entrée d'un nouveau bloc qui convient le mieux à ce fil : une condition va sur « condition », un entier sur « entier ». */
+function bestInput(type, from, out) {
+  const r = results[outKey(from, out)], source = blocks[node(from).type], yes = !out && (source.output ?? "").includes("0 ou 1");
+  const suits = ({ accepts }) => accepts === "0 ou 1" ? (yes ? 2 : 0) : accepts === "entier" ? (r?.nature === "discrete" ? 2 : 0) : 1;
+  const scores = blocks[type].inputs.map(suits);
+  return scores.indexOf(Math.max(...scores));
+}
+/** Un port est choisi : le nouveau bloc se pose à côté, déjà relié. À droite d'une sortie, à gauche d'une entrée. */
+function addBeside(type, { id, port, out }) {
+  const b = blocks[type], box = layer.querySelector(`[data-id="${id}"]`), w = b.panel ? 340 : 248, h = b.panel ? 460 : 380, gap = 62;
+  const x = out ? box.offsetLeft + box.offsetWidth + gap : box.offsetLeft - w - gap;
+  let y = box.offsetTop;
+  // Sous les blocs déjà là, s'il y en a à cet endroit.
+  for (const o of [...layer.querySelectorAll(".node")].sort((p, q) => p.offsetTop - q.offsetTop))
+    if (o.offsetLeft < x + w && o.offsetLeft + o.offsetWidth > x && o.offsetTop < y + h && o.offsetTop + o.offsetHeight > y) y = o.offsetTop + o.offsetHeight + 24;
+  const fits = out ? b.inputs.length > 0 : !b.panel, k = out ? +port.dataset.out : +port.dataset.port;
+  arm(null);
+  insert(type, b.label, defaults(b), x, y, fits && (made => out ? connect(id, made, bestInput(type, id, k), k) : connect(made, id, k)) || null);
+  if (small.matches) { sheet(""); zoomTo(selected); } else reveal(selected);
+  if (!fits) { const text = `« ${b.label} » n'a pas ${out ? "d'entrée" : "de sortie"} : posé à côté, sans fil.`; status(text, true); setTimeout(() => $("#status").textContent === text && status(""), 4000); }
+}
+/** Décale la vue juste assez pour voir ce bloc en entier. */
+function reveal(id) {
+  const box = layer.querySelector(`[data-id="${id}"]`), edge = 24, shift = (from, size, room) => from < edge || size > room - 2 * edge ? edge - from : Math.min(0, room - edge - from - size);
+  view.x += shift(view.x + box.offsetLeft * view.k, box.offsetWidth * view.k, canvas.clientWidth);
+  view.y += shift(view.y + box.offsetTop * view.k, box.offsetHeight * view.k, canvas.clientHeight);
+  applyView();
+}
 /** Blocs choisis : glisser l'un d'eux les déplace tous, le toucher l'ajoute ou le retire. */
 function moveChosen(e, id) {
   let from = null;
