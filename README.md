@@ -437,6 +437,11 @@ le calcul (`A^2/R` d'une tension et d'une résistance sort en watts). Ajouter ou
 l'exponentielle d'une valeur en volts. Un nombre écrit sans unité reste accepté partout. Les températures s'écrivent en kelvins, et
 les unités ne sont pas suivies à l'intérieur d'un bloc composé.
 
+## Un exemple pour chaque bloc
+
+Choisis un bloc : le « ? » de son en-tête ouvre un exemple qui l'utilise. Ton projet est mis de côté ; « Revenir à mon projet » le
+rouvre, même après un rechargement de la page. Un test vérifie que chaque bloc a son exemple.
+
 ## Espérance en fonction des variables
 
 Quand un réglage utilise une variable, l'espérance s'écrit avec elle : `𝔼 = a² + b`, puis sa valeur du moment. C'est possible

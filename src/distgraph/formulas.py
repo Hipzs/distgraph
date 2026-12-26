@@ -275,7 +275,7 @@ def describe(node, solver):
         return known
     if getattr(law, "rule", None):
         return rule_lines(law)
-    if node.op == "source" or node.op == "component" and node.inputs[0].op == "source":
+    if node.op == "source" or node.op == "component" and node.inputs[0].op in ("source", "made"):
         return _table(law) or [r"P(X=x_i) = p_i"]
     if node.op == "component":
         source = node.inputs[0]

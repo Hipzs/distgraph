@@ -8,7 +8,7 @@ from __future__ import annotations
 def _graph(nodes, wires, **variables):
     """nodes : (id, type, nom, x, y, réglages) ; wires : « a>b » ou « a>b:1 » pour la deuxième entrée."""
     edges, slots = [], {}
-    shown = {n[0] for n in nodes if n[1] in ("scope", "curve")}
+    shown = {n[0] for n in nodes if n[1] in ("scope", "curve", "map")}
     for w in wires.split():
         a, b = w.split(">")
         b, _, port = b.partition(":")
@@ -19,7 +19,7 @@ def _graph(nodes, wires, **variables):
             "nodes": [{"id": i, "type": t, "name": n, "x": x, "y": y, "params": p} for i, t, n, x, y, p in nodes], "edges": edges}
 
 
-START, COMPARE, RADAR = "Pour débuter", "Comprendre et comparer", "Signal et radar"
+START, COMPARE, RADAR, BLOCK = "Pour débuter", "Comprendre et comparer", "Signal et radar", "Découvrir un bloc"
 
 EXAMPLES = [
     {"id": "deux-des", "title": "Lancer deux dés", "group": START, "select": "p",
@@ -93,4 +93,78 @@ EXAMPLES = [
      "graph": _graph([("r", "rayleigh", "Bruit simple", 0, 0, {}), ("f", "k_law", "Fouillis", 0, 330, {"shape": 1}), ("c", "rice", "Cible", 0, 700, {"amplitude": 3}),
                       ("d1", "detect", "Dans le bruit simple", 320, 0, {"pfa": 0.001}), ("d2", "detect", "Dans le fouillis", 320, 450, {"pfa": 0.001}), ("s", "scope", "Lois et seuils", 640, 100, {"view": "y"})],
                      "r>d1:0 c>d1:1 f>d2:0 c>d2:1 r>s f>s c>s d1>s d2>s")},
+
+    # Le « ? » d'un bloc mène à un exemple qui l'utilise : voici ceux des blocs absents des autres projets.
+    {"id": "deux-des-reussis", "title": "Réussir avec les deux dés", "group": BLOCK, "select": "l",
+     "text": "Gagner seulement si chaque dé fait 5 ou plus.",
+     "look": "Chaque dé réussit 1 fois sur 3. Les deux ensemble : 11 % seulement. Dans le bloc de droite, remplace « toutes sont vraies » par « au moins une » : la chance monte à 56 %.",
+     "graph": _graph([("a", "die", "Dé rouge", 0, 0, {}), ("b", "die", "Dé bleu", 0, 360, {}), ("ca", "compare", "Rouge : 5 ou plus", 300, 0, {"op": ">=", "value": 5}), ("cb", "compare", "Bleu : 5 ou plus", 300, 400, {"op": ">=", "value": 5}),
+                      ("l", "logic", "Les deux à la fois", 620, 150, {"op": "and"})], "a>ca:0 b>cb:0 ca>l cb>l")},
+    {"id": "meme-tirage", "title": "Le même dé, ou un autre dé ?", "group": BLOCK, "select": "r",
+     "text": "Pourquoi un dé moins lui-même fait toujours 0.",
+     "look": "En haut, les deux fils viennent du même lancer : la différence vaut toujours 0. En bas, le dé est relancé : la différence va de −5 à 5.",
+     "graph": _graph([("d", "die", "Dé", 0, 120, {}), ("r", "fresh", "Le dé relancé", 300, 380, {}), ("m", "sub", "Dé − le même dé", 620, 0, {}), ("a", "sub", "Dé − dé relancé", 620, 380, {})], "d>r d>m:0 d>m:1 d>a:0 r>a:1")},
+    {"id": "duree-des-travaux", "title": "Combien de jours de travaux ?", "group": BLOCK, "select": "e",
+     "text": "Trois avis d'un artisan deviennent une loi.",
+     "look": "L'artisan dit : 5 jours si tout va bien, 8 le plus souvent, 20 si tout va mal. La moyenne est de 9,5 jours, plus que les 8 annoncés, car les mauvaises surprises pèsent lourd.",
+     "graph": _graph([("e", "expert", "Durée des travaux (jours)", 0, 0, {"low": 5, "mode": 8, "high": 20}), ("c", "compare", "Plus de 12 jours", 320, 0, {"op": ">", "value": 12})], "e>c:0")},
+    {"id": "heure-des-clients", "title": "À quelle heure viennent les clients ?", "group": BLOCK, "select": "d",
+     "text": "Une courbe tracée au doigt, avec deux pics.",
+     "look": "Deux pics, à midi et le soir : aucune loi connue ne ressemble à ça, alors on la dessine. Déplace la courbe au doigt et regarde la part de clients du soir changer.",
+     "graph": _graph([("d", "drawn", "Heure d'arrivée", 0, 0, {"shape": "9:0 ; 12:5 ; 14:1 ; 17:1 ; 19:4 ; 21:0"}), ("c", "compare", "Après 17 h", 320, 0, {"op": ">", "value": 17})], "d>c:0")},
+    {"id": "loterie", "title": "Un billet de loterie vaut-il son prix ?", "group": BLOCK, "select": "t",
+     "text": "Une liste de gains, chacun avec sa chance.",
+     "look": "Neuf billets sur dix ne gagnent rien. En moyenne un billet rapporte 1,40 €, mais il coûte 2 € : on perd 60 centimes par billet. Change les gains dans la table.",
+     "graph": _graph([("t", "table", "Gain (€)", 0, 0, {"table": "0:0.9, 5:0.08, 50:0.02"}), ("p", "constant", "Prix du billet (€)", 0, 380, {"value": 2}), ("b", "sub", "Ce qui reste en poche", 320, 100, {})], "t>b:0 p>b:1")},
+    {"id": "deux-fournisseurs", "title": "Des pièces de deux fournisseurs", "group": BLOCK, "select": "m",
+     "text": "Un carton mélange deux machines réglées différemment.",
+     "look": "7 pièces sur 10 viennent du premier fournisseur. Le mélange a deux bosses : ce n'est pas une moyenne des deux courbes en une seule cloche.",
+     "graph": _graph([("a", "normal", "Fournisseur 1 (mm)", 0, 0, {"mu": 10, "sigma": 0.1}), ("b", "normal", "Fournisseur 2 (mm)", 0, 400, {"mu": 10.6, "sigma": 0.1}), ("m", "mixture", "Une pièce du carton", 320, 120, {"p": 0.7}), ("s", "scope", "Les trois lois", 640, 60, {"view": "y"})],
+                     "a>m:0 b>m:1 a>s b>s m>s")},
+    {"id": "enchere", "title": "Enchère : payer le deuxième prix", "group": BLOCK, "select": "k",
+     "text": "Le gagnant paie l'offre juste en dessous de la sienne.",
+     "look": "Trois acheteurs offrent entre 100 et 200 €. L'offre la plus haute est de 175 € en moyenne, la deuxième de 150 € : c'est ce que touche le vendeur.",
+     "graph": _graph([("a", "uniform", "Offre de Léa", 0, 0, {"a": 100, "b": 200}), ("b", "uniform", "Offre de Sam", 0, 340, {"a": 100, "b": 200}), ("c", "uniform", "Offre de Noé", 0, 680, {"a": 100, "b": 200}),
+                      ("m", "max", "Meilleure offre", 320, 60, {}), ("k", "kth", "Deuxième offre", 320, 400, {"k": 2, "side": "largest"})], "a>m b>m c>m a>k b>k c>k")},
+    {"id": "duree-du-trajet", "title": "Combien de temps pour 100 km ?", "group": BLOCK, "select": "t",
+     "text": "Une distance fixe divisée par une vitesse incertaine.",
+     "look": "La vitesse est entre 50 et 100 km/h, soit 75 en moyenne. Le trajet dure 1,39 h en moyenne, et non 100 ÷ 75 = 1,33 h : les jours lents comptent davantage.",
+     "graph": _graph([("d", "constant", "Distance (km)", 0, 0, {"value": 100}), ("v", "uniform", "Vitesse (km/h)", 0, 300, {"a": 50, "b": 100}), ("t", "div", "Durée (heures)", 320, 80, {})], "d>t:0 v>t:1")},
+    {"id": "eolienne", "title": "Ce que produit une éolienne", "group": BLOCK, "select": "p",
+     "text": "Du vent à la puissance, avec la courbe du constructeur.",
+     "look": "Sous 3 m/s l'éolienne ne tourne pas, et au-dessus de 12 elle plafonne à 2 000 kW. La puissance passe donc souvent par ses deux extrêmes, alors que le vent, lui, a une seule bosse.",
+     "graph": _graph([("w", "weibull", "Vent (m/s)", 0, 0, {"shape": 2, "scale": 8}), ("p", "response", "Puissance (kW)", 320, 0, {"points": "0:0 ; 3:0 ; 6:300 ; 9:1100 ; 12:2000 ; 25:2000"})], "w>p")},
+    {"id": "puissance-en-db", "title": "Un bruit, en décibels", "group": BLOCK, "select": "d",
+     "text": "La même puissance, sur l'échelle des décibels.",
+     "look": "La puissance vaut 1 en moyenne, soit 0 dB. Pourtant la moyenne des décibels est de −2,5 : le logarithme donne plus de poids aux petites valeurs.",
+     "graph": _graph([("x", "exponential", "Puissance du bruit", 0, 0, {}), ("d", "db", "En décibels", 320, 0, {"kind": "power"})], "x>d")},
+    {"id": "quand-alerter", "title": "À partir de quelle température alerter ?", "group": BLOCK, "select": "c",
+     "text": "Rater une panne coûte 50 fois plus qu'une fausse alerte.",
+     "look": "Une machine sur 20 va tomber en panne, et elle chauffe plus. Le bloc choisit la température d'alerte qui coûte le moins. Baisse le coût d'un cas manqué : le seuil remonte.",
+     "graph": _graph([("a", "normal", "Machine saine (°C)", 0, 0, {"mu": 60, "sigma": 5}), ("b", "normal", "Machine en panne bientôt (°C)", 0, 400, {"mu": 80, "sigma": 7}), ("c", "best_cut", "Température d'alerte", 340, 60, {"prior": 0.05, "alarm": 1, "miss": 50})], "a>c:0 b>c:1")},
+    {"id": "marche-au-hasard", "title": "Un pas à droite, un pas à gauche", "group": BLOCK, "select": "p",
+     "text": "Où est-on après 30 pas au hasard ?",
+     "look": "En moyenne on reste au départ, mais l'incertitude grandit à chaque pas : le graphique s'ouvre comme un entonnoir. Après 30 pas, l'écart-type est d'environ 5,5 pas.",
+     "graph": _graph([("s", "table", "Un pas", 0, 0, {"table": "-1:0.5, 1:0.5"}), ("p", "path", "La position", 320, 0, {"kind": "walk", "start": 0, "n": 30}), ("e", "reduce", "Position au dernier pas", 640, 0, {"agg": "element", "i": 30})], "s>p p>e")},
+    {"id": "meteo", "title": "Beau temps ou pluie demain ?", "group": BLOCK, "select": "c",
+     "text": "Le temps de demain dépend de celui d'aujourd'hui.",
+     "look": "État 1 : beau temps ; état 2 : pluie. Après un beau jour, il pleut 1 fois sur 10 ; après la pluie, il pleut encore 6 fois sur 10. À la longue, il pleut 1 jour sur 5.",
+     "graph": _graph([("c", "chain", "Le temps, jour après jour", 0, 0, {"table": "0.9 ; 0.1\n0.4 ; 0.6", "values": "", "start": 1, "n": 20})], "")},
+    {"id": "cable", "title": "Le câble va-t-il casser ?", "group": BLOCK, "select": "s",
+     "text": "Sa résistance et la charge varient toutes les deux.",
+     "look": "En moyenne, le câble tient 50 kN pour une charge de 30 : il semble large. Mais un câble faible peut croiser une forte charge : il casse environ 1 fois sur 1 000.",
+     "graph": _graph([("r", "normal", "Résistance du câble (kN)", 0, 0, {"mu": 50, "sigma": 5}), ("q", "normal", "Charge (kN)", 0, 400, {"mu": 30, "sigma": 4}), ("s", "strength", "Le câble casse", 320, 100, {})], "r>s:0 q>s:1")},
+    {"id": "peser-juste", "title": "Combien de pesées faut-il ?", "group": BLOCK, "select": "p",
+     "text": "La moyenne se précise quand on recommence.",
+     "look": "Une pesée se trompe de 2 g. Avec 30 pesées, la moyenne est connue à environ 0,7 g près. Le panneau dit combien il en faut pour 0,5 g.",
+     "graph": _graph([("x", "normal", "Une pesée (g)", 0, 0, {"mu": 100, "sigma": 2}), ("p", "precision", "Précision de la moyenne", 320, 0, {"what": "mean", "n": 30, "level": 0.95, "goal": 0.5})], "x>p")},
+    {"id": "deux-lignes", "title": "Deux chaînes de production sont-elles pareilles ?", "group": BLOCK, "select": "d",
+     "text": "Même moyenne, mais pas la même régularité.",
+     "look": "Les deux moyennes sont égales, et pourtant l'écart n'est pas nul : la deuxième chaîne est moins régulière. Les points des quantiles quittent la diagonale aux deux bouts.",
+     "graph": _graph([("a", "normal", "Chaîne 1 (mm)", 0, 0, {"mu": 20, "sigma": 1}), ("b", "normal", "Chaîne 2 (mm)", 0, 400, {"mu": 20, "sigma": 2}), ("d", "distance", "Écart entre les chaînes", 320, 0, {}), ("q", "qq", "Où elles diffèrent", 320, 420, {})], "a>d:0 b>d:1 a>q:0 b>q:1")},
+    {"id": "zone-qui-marche", "title": "Quels réglages donnent peu de rebuts ?", "group": BLOCK, "select": "m",
+     "text": "Deux réglages à la fois, sur une carte en couleurs.",
+     "look": "Chaque point de la carte est un couple de réglages, et sa couleur la part de pièces hors limites. La bonne zone est au milieu en largeur, et en bas : machine centrée et régulière.",
+     "graph": _graph([("x", "normal", "Cote de la pièce (mm)", 0, 0, {"mu": "centre", "sigma": "dispersion"}), ("t", "tolerance", "Pièce refusée", 320, 0, {"low": 9, "high": 11}), ("m", "map", "La zone qui marche", 640, 0, {"x": "centre", "from": 9, "to": 11, "y": "dispersion", "low": 0.1, "high": 1})],
+                     "x>t t>m", centre=10, dispersion=0.4)},
 ]

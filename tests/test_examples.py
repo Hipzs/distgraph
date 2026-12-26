@@ -52,3 +52,22 @@ def test_what_the_texts_claim():
     d1, d2 = (by["fouillis"][i]["detection"] for i in ("d1", "d2"))
     assert d2["threshold"] > d1["threshold"] and d2["pd"] < d1["pd"]
     assert by["discret-continu"]["a"]["nature"] == "continuous"
+
+
+def test_every_block_has_an_example():
+    """Le « ? » d'un bloc ouvre un exemple qui l'utilise : aucun bloc proposé ne doit en manquer."""
+    from distgraph.blocks import catalog
+    used = {n["type"] for e in api.project("x")["examples"] + PROJECTS for n in e["graph"]["nodes"]}
+    wanted = {b["type"] for b in catalog() if not b["old"] and b["group"] != "Entrées et sorties"} | {"scope", "profile", "curve", "map", "sliders"}
+    assert wanted <= used, wanted - used
+
+
+def test_what_the_block_examples_claim():
+    by = {e["id"]: e for e in EXAMPLES}
+    for project, block, value, tol in [("deux-des-reussis", "l", 1 / 9, 1e-9), ("duree-des-travaux", "e", 9.5, .01), ("loterie", "b", -.6, 1e-9), ("enchere", "m", 175, .01), ("enchere", "k", 150, .01),
+                                       ("duree-du-trajet", "t", 1.386, .005), ("puissance-en-db", "d", -2.507, .001), ("cable", "s", .0009, .0001), ("peser-juste", "p", .747, .001)]:
+        assert run(by[project])[block]["mean"] == pytest.approx(value, abs=tol), project
+    assert run(by["marche-au-hasard"])["e"]["std"] == pytest.approx(30 ** .5)       # un élément d'une trajectoire
+    either = json.loads(json.dumps(by["deux-des-reussis"]))
+    next(n for n in either["graph"]["nodes"] if n["id"] == "l")["params"]["op"] = "or"
+    assert run(either)["l"]["mean"] == pytest.approx(5 / 9)

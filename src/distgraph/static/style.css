@@ -75,6 +75,7 @@ main { flex: 1; display: flex; min-height: 0; position: relative; }
 .node .kind { padding: 0 13px 6px; color: var(--ink-2); font-size: 12px; cursor: move; }
 .node .kind b { font-weight: 500; color: var(--ink); }
 .node .remove { border: 0; background: none; color: var(--ink-2); padding: 0 6px; font-size: 16px; }
+.node .howto { display: none; flex: none; width: 22px; height: 22px; padding: 0; border-radius: 50%; font-size: 13px; font-weight: 600; line-height: 1; } .node.selected .howto { display: block; }
 .param { display: grid; grid-template-columns: 1fr 112px; align-items: center; gap: 6px; padding: 2px 12px; }
 .param.wide { grid-template-columns: 1fr; }
 .param span { color: var(--ink-2); }
@@ -189,7 +190,7 @@ table.io th, table.io td { text-align: left; vertical-align: top; } table.io th 
   .slider { height: 30px; }
   .port { width: 44px; height: 44px; top: -4px; } .port::after { inset: 14px; }
   .port.in { left: -23px; } .port.out { right: -23px; }
-  .node .remove { min-width: 34px; min-height: 34px; } .wire-hit { stroke-width: 28; }
+  .node .remove { min-width: 34px; min-height: 34px; } .node .howto { width: 32px; height: 32px; } .wire-hit { stroke-width: 28; }
 }
 @media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
   header { overflow-x: auto; white-space: nowrap; padding: 6px 8px; scrollbar-width: none; }
@@ -237,7 +238,7 @@ table.io th, table.io td { text-align: left; vertical-align: top; } table.io th 
 @media (max-width: 760px), (max-height: 500px) and (pointer: coarse) { .shoot { min-height: 40px; } #photo { order: 1; } }
 #examples { width: min(760px, 94vw); } #examples .body { max-height: 62vh; overflow: auto; } #examples h3 { margin: 12px 0 6px; font-size: 13px; color: var(--ink-2); }
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; } .cards button { display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; text-align: left; white-space: normal; height: auto; } .cards span { color: var(--ink-2); font-size: 12px; }
-#look { flex-wrap: nowrap !important; align-items: flex-start !important; } #look p { margin: 0; flex: 1; }
+#look { flex-wrap: nowrap !important; align-items: flex-start !important; } #look p { margin: 0; flex: 1; } #look .actions { flex-direction: column; margin: 0; }
 .term { all: unset; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; } .term:focus-visible { outline: 2px solid var(--complex); outline-offset: 2px; }
 #learn { width: min(680px, 94vw); } #learn .body { max-height: 74vh; overflow: auto; } #learn h3 { margin: 16px 0 6px; font-size: 13px; color: var(--ink-2); } #learn p { max-width: 62ch; } #learn form { margin-top: 12px; }
 .effect { margin-bottom: 14px; } .effect .chart { max-width: 420px; } .pic svg { width: min(100%, 420px); display: block; }
@@ -263,3 +264,4 @@ table.io th, table.io td { text-align: left; vertical-align: top; } table.io th 
 .grid-of input { width: 92px; } .grid-of th, .grid-of td { padding: 3px 6px; }
 .vague { display: grid; gap: 6px; margin: 8px 0; } .vague label { display: flex; gap: 6px; align-items: center; } .vague input:not([type=checkbox]) { width: 72px; }
 .map .border { stroke: var(--ink); stroke-width: 1.8; } .map .here { fill: none; stroke: var(--ink); stroke-width: 2; }
+@media (max-width: 760px) { #look { flex-wrap: wrap !important; } #look p { flex: 1 1 calc(100% - 60px); } #look .actions { order: 3; flex: 1 0 100%; flex-direction: row; } }

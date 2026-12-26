@@ -1074,8 +1074,9 @@ function renderNode(n) {
   name.onchange = () => { n.name = name.value.trim() || b.label; name.value = n.name; changed({ redraw: false }); };
   const close = el("button", { className: "remove", title: "Supprimer (Suppr)", "aria-label": "Supprimer " + n.name }, "×");
   close.onclick = () => remove(n.id);
+  const how = helpFor(n.type).length ? [button("?", () => showExample(n.type), { className: "howto", title: "Voir un exemple qui utilise ce bloc", "aria-label": `Voir un exemple avec « ${b.label} »` })] : [];
   const box = el("div", { className: "node" + (n.id === selected ? " selected" : "") + (["scope", "curve", "profile", "map"].includes(n.type) ? " scope-node" : "") },
-    el("div", { className: "head" }, name, close), el("div", { className: "kind" }, ...(b.law ? [lawPicker(n)] : [el("b", {}, b.label), el("br")]), b.help));
+    el("div", { className: "head" }, name, ...how, close), el("div", { className: "kind" }, ...(b.law ? [lawPicker(n)] : [el("b", {}, b.label), el("br")]), b.help));
   box.dataset.id = n.id;
   box.style.left = n.x + "px"; box.style.top = n.y + "px";
   const ins = el("div");
@@ -2421,9 +2422,32 @@ $("#redo").onclick = () => travel(future, past);
 $("#fit").onclick = fit;
 $("#photo").onclick = snapshotAll;
 $("#studies").onclick = () => S.open();
-function openExample(e) {
+// Le « ? » d'un bloc : un exemple qui l'utilise, le plus parlant d'abord (le bloc y est mis en avant, le projet est petit).
+function helpFor(type) {
+  const rank = e => (e.graph.nodes.find(n => n.id === e.select)?.type === type ? 0 : 100) + e.graph.nodes.length;
+  return [...project.examples, ...project.projects].filter(e => e.graph?.nodes.some(n => n.type === type)).sort((a, b) => rank(a) - rank(b));
+}
+const ASIDE = "distgraph-de-cote";      // le projet quitté pour un exemple : il survit à un rechargement de la page
+let aside = null;
+try { aside = JSON.parse(localStorage.getItem(ASIDE)); } catch { /* stockage refusé : il ne vit que le temps de la visite */ }
+function setAside(g) {
+  aside = g;
+  try { g ? localStorage.setItem(ASIDE, JSON.stringify(g)) : localStorage.removeItem(ASIDE); } catch { /* idem */ }
+}
+function backToMine() {
+  inside = []; shown = {}; pick(null); root = graph = normalize(aside); results = {}; S.forget(); selected = null; setAside(null); $("#look").hidden = true; changed(); fit();
+}
+const BACK = () => button("Revenir à mon projet", backToMine, { className: "main" });
+function showExample(type, k = 0) {
+  const all = helpFor(type), e = all[k % all.length];
+  if (!aside && root.nodes.length) setAside(structuredClone(root));
+  openExample(e, all.length > 1 ? [button("Autre exemple", () => showExample(type, k + 1))] : []);
+  select(graph.nodes.find(n => n.id === e.select && n.type === type)?.id ?? graph.nodes.find(n => n.type === type).id);
+}
+function openExample(e, more = []) {
   inside = []; shown = {}; pick(null); root = graph = normalize(structuredClone(e.graph)); results = {}; S.forget(); selected = e.select; changed(); fit();
-  $("#look").replaceChildren(el("p", {}, el("b", {}, e.title + (/[?!]$/.test(e.title) ? " " : ". ")), e.look), button("×", () => { $("#look").hidden = true; }, { "aria-label": "Fermer l'explication", className: "remove" }));
+  $("#look").replaceChildren(el("p", {}, el("b", {}, e.title + (/[?!]$/.test(e.title) ? " " : ". ")), e.look),
+    ...(aside || more.length ? [el("div", { className: "actions" }, ...(aside ? [BACK()] : []), ...more)] : []), button("×", () => { $("#look").hidden = true; setAside(null); }, { title: "Rester sur cet exemple", "aria-label": "Fermer l'explication", className: "remove" }));
   $("#look").hidden = false;
 }
 $("#by-trade").onclick = () => { $("#examples").close(); teach(trades); };
@@ -2484,6 +2508,7 @@ for (const g of new Set(project.blocks.filter(b => !b.old).map(b => b.group))) {
   $("#palette").append(folding(g, ...(g === "Sources" ? [paletteItem("normal", "Source", "Une valeur aléatoire, ou un vecteur ; la loi se choisit dans le bloc."), button("Mesures (CSV, Excel)…", measures, { title: "Importe tes mesures et trouve la loi qui leur ressemble." })] : items)));
 }
 foldLabel();
+if (aside) { $("#look").replaceChildren(el("p", {}, "Ton projet est de côté pendant que tu regardes un exemple."), el("div", { className: "actions" }, BACK()), button("×", () => { $("#look").hidden = true; setAside(null); }, { title: "Rester sur cet exemple", "aria-label": "Fermer", className: "remove" })); $("#look").hidden = false; }
 $("#undo").disabled = $("#redo").disabled = true;
 $("#empty").hidden = graph.nodes.length > 0;
 selected = graph.nodes.at(-1)?.id ?? null;
