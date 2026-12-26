@@ -3,6 +3,7 @@ import { apply, projectText } from "./assistant.js";
 import * as C from "./composite.js";
 import * as llm from "./llm.js";
 import * as voice from "./voice.js";
+import * as photo from "./photo.js";
 
 const $ = s => document.querySelector(s);
 const canvas = $("#canvas"), layer = $("#nodes"), wires = $("#wire-layer");
@@ -251,6 +252,10 @@ const PANELS = {
   sliders: { label: "Curseurs", inputs: [], help: "Un curseur pour chaque variable choisie : tout suit pendant que tu le bouges." },
   scope: { label: "Scope", inputs: [{ name: "distributions, seuils", accepts: "réel ou complexe" }], variadic: true, help: "Superpose jusqu'à 8 distributions : réelles, complexes ou vecteurs. Un seuil, un test ou une comparaison devient une barre verticale ; avec des valeurs complexes, un cercle de ce module. Coche ce que tu veux voir.",
     params: [{ name: "view", label: "Affichage", default: "y", kind: "choice", min: null, max: null, choices: [["y", "distributions"], ["cdf", "cumuls"]] }] },
+  profile: { label: "Scope d'une loi", inputs: [{ name: "distribution", accepts: "réel ou complexe" }], help: "Tout sur une seule distribution : densité (PDF), répartition (CDF), queue, quantiles, taux de risque et nombres clés.",
+    params: [{ name: "view", label: "Affichage", default: "pdf", kind: "choice", min: null, max: null, choices: [["pdf", "densité (PDF)"], ["cdf", "répartition (CDF)"], ["tail", "queue 1 − F, échelle log"], ["quantiles", "quantiles"], ["hazard", "taux de risque"]] },
+      { name: "part", label: "Regarder", default: "abs", kind: "choice", min: null, max: null, choices: [["abs", "module"], ["real", "partie réelle"], ["imag", "partie imaginaire"], ["phase", "phase"]] },
+      { name: "element", label: "Élément", default: 1, kind: "int", min: 1, max: 256, choices: [] }] },
   curve: { label: "Courbe", inputs: [{ name: "résultats", accepts: "réel" }], variadic: true, help: "Recalcule les blocs branchés pour chaque valeur d'une variable, et trace leur résultat." },
 };
 for (const [type, p] of Object.entries(PANELS)) Object.assign(p, { type, group: "Affichage", panel: true, output: "", outputs: [], fallback: {}, variadic: !!p.variadic, law: null, params: p.params ?? [] });
@@ -453,6 +458,90 @@ function inspectScope(n) {
   const rows = ok.flatMap(t => t.cut === null && t.r.vector ? t.r.elements.filter(e => !masked(t.edge, e)).map(e => [`${t.name}, ${span1(e.of)}`, t.r.complex ? mean({ complex: true, mean: e.mean }) : fmt(e.mean), fmt(e.std), t.r.complex ? "–" : fmt(e.median)]) : [row(t)]);
   function row({ name, r, cut }) { return cut !== null ? [name, fmt(cut), "seuil", ""] : r.complex ? [name, mean(r), fmt(r.std), "–"] : [name, fmt(r.mean), fmt(r.std), fmt(r.quantiles[2][1])]; }
   return [...scopeCharts(n, true), ...(rows.length ? [el("div", { className: "scroll" }, table(["", "𝔼", "Écart-type", "Médiane"], rows))] : [])];
+}
+
+// --- Scope d'une loi : toutes ses courbes et ses nombres clés -----------------------------
+const FACES = {
+  pdf: { title: d => d.sticks ? "Probabilité de chaque valeur" : "Densité (PDF)", note: d => d.sticks ? "La hauteur est la probabilité de cette valeur." : "L'aire sous la courbe entre deux valeurs est la probabilité de tomber entre elles." },
+  cdf: { title: () => "Répartition (CDF)", note: () => "P(X ≤ x) : la chance de ne pas dépasser x." },
+  tail: { title: () => "Queue : P(X > x), échelle log", note: () => "Pour lire les événements rares. Une droite : queue exponentielle. Une courbe qui s'aplatit : queue lourde." },
+  quantiles: { title: () => "Quantiles", note: () => "La valeur sous laquelle on tombe avec la probabilité p." },
+  hazard: { title: () => "Taux de risque", note: d => d.sticks ? "La chance de s'arrêter à x, sachant qu'on est arrivé jusque-là." : "Si X est une durée : le risque que ça s'arrête maintenant, sachant que ça dure encore. Plat : sans mémoire. Montant : usure." },
+};
+function profileChart(d, face, big) {
+  const W = big ? 348 : 336, H = big ? 230 : 190, L = 50, R = 12, T = 10, B = big ? 36 : 22, log = face === "tail", color = "--series: var(--c1)";
+  const even = d.x.map((x, i) => [x, d[face]?.[i]]);
+  let pts = face === "cdf" && !d.sticks ? d.edges.map((x, i) => [x, d.cdf[i]]) : face === "tail" ? d.tail[0].map((x, i) => [x, d.tail[1][i]]) : face === "quantiles" ? d.quantiles[0].map((p, i) => [p, d.quantiles[1][i]]) : even;
+  pts = pts.filter(q => q[1] !== null && (!log || q[1] > 0));
+  if (!pts.length) return el("p", {}, "Rien à tracer.");
+  const sticks = d.sticks && ["pdf", "hazard"].includes(face), steps = d.sticks && ["cdf", "tail", "quantiles"].includes(face), xs = pts.map(q => q[0]), ys = pts.map(q => q[1]), atoms = face === "pdf" ? d.atoms ?? [] : [];
+  const gap = sticks && xs.length > 1 ? Math.min(...xs.slice(1).map((x, i) => x - xs[i])) : 1;
+  let a = Math.min(...xs, ...atoms.map(q => q[0])), b = Math.max(...xs, ...atoms.map(q => q[0]));
+  if (sticks || a === b) { a -= gap * .5; b += gap * .5; }
+  if (face === "quantiles") [a, b] = [0, 1];
+  const v = y => log ? Math.log10(y) : y, sure = ["cdf"].includes(face) || d.sticks && face === "hazard";
+  // Une densité infinie au bord (gamma de petite forme) n'écrase pas le reste.
+  const sorted = [...ys].sort((p, q) => p - q), usual = sorted[Math.floor(sorted.length * .97)], cap = face === "pdf" && !d.sticks && sorted.at(-1) > 5 * usual ? 2.5 * usual : sorted.at(-1);
+  const lo = log ? Math.floor(v(sorted[0])) : face === "quantiles" ? sorted[0] : 0, hi = log ? 0 : sure ? 1 : face === "quantiles" ? cap : cap * 1.06 || 1, tall = hi - lo || 1;
+  const X = x => L + (x - a) / (b - a) * (W - L - R), Y = y => H - B - (Math.min(hi, Math.max(lo, v(y))) - lo) / tall * (H - T - B), foot = H - B;
+  const s = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart scope", role: "img", "aria-label": FACES[face].title(d) });
+  const marks = log ? Array.from({ length: hi - lo + 1 }, (_, i) => lo + i).filter(k => (k - hi) % Math.ceil((hi - lo) / 6 || 1) === 0) : ticks(lo, hi, 4);
+  for (const t of marks) { const y = log ? 10 ** t : t; s.append(svg("line", { x1: L, x2: W - R, y1: Y(y), y2: Y(y), class: "gridline" }), svg("text", { x: L - 6, y: Y(y) + 4, "text-anchor": "end" }, log ? (t ? `10${[...String(t)].map(c => "⁻⁰¹²³⁴⁵⁶⁷⁸⁹"["-0123456789".indexOf(c)]).join("")}` : "1") : sure || sticks ? pct(t) : fmt(t, 3))); }
+  for (const t of ticks(a, b, 5)) s.append(svg("text", { x: X(t), y: foot + 16, "text-anchor": "middle" }, fmt(t, 3)));
+  if (big) s.append(svg("text", { x: (L + W - R) / 2, y: H - 4, "text-anchor": "middle" }, face === "quantiles" ? "p" : "x"));
+  const g = svg("g", { style: color });
+  if (sticks) { const w = Math.max(1, Math.min(16, .7 * (X(gap) - X(0)))); g.append(...pts.map(([x, y]) => svg("rect", { x: X(x) - w / 2, y: Y(y), width: w, height: foot - Y(y), class: "bar" }))); }
+  else {
+    const line = pts.map(([x, y]) => [X(x), Y(y)]), first = face === "cdf" ? Y(0) : face === "tail" ? Y(1) : line[0][1];
+    const drawn = !steps ? line : face === "quantiles" ? line.flatMap(([x, y], i) => i ? [[x, line[i - 1][1]], [x, y]] : [[x, y]]) : line.flatMap(([x, y], i) => [[x, i ? line[i - 1][1] : first], [x, y]]);
+    if (face === "pdf") g.append(svg("path", { class: "area", d: path([[line[0][0], foot], ...line, [line.at(-1)[0], foot]]) + "Z" }));
+    g.append(svg("path", { class: "line", d: path(drawn) }));
+    for (const [x, p] of atoms) g.append(svg("line", { x1: X(x), x2: X(x), y1: foot, y2: T, class: "atom" }), svg("text", { x: X(x) + 5, y: T + 9 }, pct(p)));
+  }
+  s.append(g, svg("line", { x1: L, x2: W - R, y1: foot, y2: foot, class: "axis" }));
+  // Moyenne et médiane, sur la densité.
+  if (face === "pdf") for (const [x, name, dash] of [[d.mean, "𝔼", ""], [d.median, "médiane", "3 3"]]) if (x !== null && x >= a && x <= b) s.append(svg("line", { x1: X(x), x2: X(x), y1: T, y2: foot, class: "guide", style: `stroke-dasharray: ${dash || "none"}` }, svg("title", {}, name)));
+  const cross = svg("circle", { r: 4, class: "bead", visibility: "hidden", style: color }); s.append(cross);
+  s.addEventListener("pointermove", e => {
+    if (e.buttons) return;
+    const box = s.getBoundingClientRect(), px = (e.clientX - box.x) * W / box.width, i = pts.reduce((m, q, j) => Math.abs(X(q[0]) - px) < Math.abs(X(pts[m][0]) - px) ? j : m, 0), [x, y] = pts[i];
+    cross.setAttribute("cx", X(x)); cross.setAttribute("cy", Y(y)); cross.setAttribute("visibility", "visible");
+    tipAt(e, face === "quantiles" ? `p = ${fmt(x, 3)} : ${fmt(y)}` : `x = ${fmt(x)} : ${sure || sticks || log ? pct(y) : fmt(y, 3)}`);
+  });
+  s.addEventListener("pointerleave", () => { $("#tip").hidden = true; cross.setAttribute("visibility", "hidden"); });
+  return s;
+}
+/** Ce qui est branché sur ce bloc : [résultat, message s'il n'y a rien à montrer]. */
+function profiled(n) {
+  const wired = graph.edges.some(e => e.to === n.id), r = results[n.id];
+  return !wired ? [null, el("p", {}, "Branche ici la distribution à étudier.")] : !r ? [null, el("p", {}, "En attente du calcul.")] : r.error ? [null, el("div", { className: "error" }, r.error)] : [r.profile, null];
+}
+const shapeWords = d => {
+  if (d.skew === null || d.kurtosis === null) return "Queue trop lourde pour que l'asymétrie et la kurtosis existent toutes les deux.";
+  const lean = Math.abs(d.skew) < .1 ? "À peu près symétrique" : d.skew > 0 ? "Étirée vers les grandes valeurs" : "Étirée vers les petites valeurs";
+  return `${lean} ; ${Math.abs(d.kurtosis - 3) < .15 ? "queues comparables à celles d'une gaussienne" : d.kurtosis > 3 ? "plus de valeurs extrêmes qu'une gaussienne" : "moins de valeurs extrêmes qu'une gaussienne"}.`;
+};
+function showProfile(n, box) {
+  const [d, message] = profiled(n);
+  if (!d) return box.replaceChildren(message);
+  const one = (l, v) => el("span", {}, l + " ", el("b", {}, fmt(v)));
+  box.replaceChildren(profileChart(d, n.params.view ?? "pdf", false), el("div", { className: "mean" }, el("span", { className: "facts" }, one("𝔼", d.mean), one("σ", d.std), one("médiane", d.median)), way(d)));
+}
+function inspectProfile(n) {
+  const [d, message] = profiled(n);
+  if (!d) return [message];
+  const first = n.params.view ?? "pdf", order = [first, ...Object.keys(FACES).filter(k => k !== first)], ends = d.support.map((v, i) => v === null ? (i ? "+∞" : "−∞") : fmt(v));
+  const none = d.exact ? "infini ou non défini" : "—", show = v => v === null ? none : fmt(v);
+  return [el("p", {}, `${{ point: "Un nombre fixe", discrete: "Loi discrète", continuous: "Loi continue", mixed: "Loi mixte (continue, avec des valeurs isolées)" }[d.nature]}, ${d.exact ? "calcul exact" : "simulée"}. `, d.std ? shapeWords(d) : ""),
+    ...order.flatMap(k => [el("h2", {}, FACES[k].title(d)), profileChart(d, k, true), ...(k === "pdf" ? [el("p", {}, "Trait plein : 𝔼. Pointillés : médiane.")] : []), el("p", {}, FACES[k].note(d))]),
+    el("h2", {}, "Nombres clés"), table(["", "Valeur"], [["Moyenne 𝔼", show(d.mean)], ["Écart-type σ", show(d.std)], ["Variance", show(d.std === null ? null : d.std ** 2)], ["Médiane", show(d.median)], ["Mode (le plus probable)", d.mode === null ? "pas de pic unique" : fmt(d.mode)],
+      ["Écart interquartile", show(d.iqr)], ["Asymétrie", d.std ? show(d.skew) : "—"], ["Kurtosis (gaussienne : 3)", d.std ? show(d.kurtosis) : "—"], [d.sticks ? "Entropie (bits)" : "Entropie différentielle (bits)", d.entropy === null ? "—" : fmt(d.entropy)],
+      [d.exact ? "Valeurs possibles" : "Valeurs tirées", `${ends[0]} à ${ends[1]}`]]),
+    el("h2", {}, "Quantiles"), table(["p", "P(X ≤ x) = p pour x ="], d.levels.map(([p, x]) => [pct(p), fmt(x)])),
+    el("div", { className: "actions" }, button("Télécharger les courbes (CSV)", () => {
+      const rows = d.sticks ? d.x.map((x, i) => [x, d.pdf[i], d.cdf[i]]) : d.x.map((x, i) => [x, d.pdf[i], (d.cdf[i] + d.cdf[i + 1]) / 2]);
+      download([`x,${d.sticks ? "probabilite" : "densite"},repartition`, ...rows.map(q => q.join(","))].join("\n") + "\n", n.name + ".csv", "text/csv");
+    }))];
 }
 
 // --- Courbe : un résultat selon une variable --------------------------------------------
@@ -856,7 +945,7 @@ function renderNode(n) {
   name.onchange = () => { n.name = name.value.trim() || b.label; name.value = n.name; changed({ redraw: false }); };
   const close = el("button", { className: "remove", title: "Supprimer (Suppr)", "aria-label": "Supprimer " + n.name }, "×");
   close.onclick = () => remove(n.id);
-  const box = el("div", { className: "node" + (n.id === selected ? " selected" : "") + (["scope", "curve"].includes(n.type) ? " scope-node" : "") },
+  const box = el("div", { className: "node" + (n.id === selected ? " selected" : "") + (["scope", "curve", "profile"].includes(n.type) ? " scope-node" : "") },
     el("div", { className: "head" }, name, close), el("div", { className: "kind" }, ...(b.law ? [lawPicker(n)] : [el("b", {}, b.label), el("br")]), b.help));
   box.dataset.id = n.id;
   box.style.left = n.x + "px"; box.style.top = n.y + "px";
@@ -906,8 +995,9 @@ function renderNode(n) {
       box.querySelector(".law").after(el("label", { className: "law" }, el("b", {}, "dim"), input));
       continue;
     }
-    const row = el("label", { className: "param" + (p.kind === "text" || p.name === "agg" || n.type === "apply" || n.type === "scope" ? " wide" : "") }, el("span", {}, p.label), input);
-    if (n.type === "likelihood" && p.name === "im" || ["qq", "joint"].includes(n.type) && p.name === "part") row.dataset.plane = "";      // seulement entre complexes, voir showResult
+    const row = el("label", { className: "param" + (p.kind === "text" || p.name === "agg" || n.type === "apply" || ["scope", "profile"].includes(n.type) ? " wide" : "") }, el("span", {}, p.label), input);
+    if (n.type === "likelihood" && p.name === "im" || ["qq", "joint", "profile"].includes(n.type) && p.name === "part") row.dataset.plane = "";      // seulement entre complexes, voir showResult
+    if (n.type === "profile" && p.name === "element") row.dataset.many = "";
     box.append(row);
   }
   const ring = svg("svg", { class: "ring", "aria-hidden": "true" });
@@ -926,6 +1016,8 @@ function showResult(n) {
   card.classList.toggle("by-formula", !!known && r.exact); card.classList.toggle("by-draws", !!known && !r.exact);
   showPorts(n);
   for (const row of card.querySelectorAll("[data-plane]")) row.hidden = !graph.edges.some(e => e.to === n.id && source(e)?.complex);
+  for (const row of card.querySelectorAll("[data-many]")) row.hidden = !graph.edges.some(e => e.to === n.id && source(e)?.vector);
+  if (n.type === "profile") return showProfile(n, box);
   if (n.type === "scope") return showScope(n, box);
   if (n.type === "curve") return showCurve(n, box);
   if (!r) return box.replaceChildren();
@@ -1628,7 +1720,49 @@ function table(head, rows) {
   return el("table", {}, el("thead", {}, el("tr", {}, ...head.map(h => el("th", {}, h)))),
     el("tbody", {}, ...rows.map(r => el("tr", {}, ...r.map(c => el("td", {}, c))))));
 }
+const slug = t => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\w-]+/g, "-").replace(/^-|-$/g, "").toLowerCase() || "image";
+async function shoot(make, name) {
+  try { await photo.give(await make(), slug(name) + ".png", small.matches); }
+  catch (e) { console.error(e); status("Ce navigateur n'a pas pu fabriquer l'image.", true); }
+}
+/** Un graphique du panneau, avec son titre et sa légende. */
+function shootChart(chart, name) {
+  let h = chart.previousElementSibling; while (h && h.tagName !== "H2") h = h.previousElementSibling;
+  const n = node(selected), keys = chart.nextElementSibling?.matches(".keys") ? chart.nextElementSibling : null, w = chart.clientWidth, box = el("div", { id: "inspector" });
+  const title = el("h1", {}, n.name), sub = h ? el("h2", {}, h.textContent) : "", copy = photo.twin(chart), legend = keys ? photo.twin(keys) : "";
+  copy.style.width = w + "px"; copy.style.height = chart.clientHeight + "px";
+  for (const e of copy.querySelectorAll(".cross")) e.remove();
+  legend && legend.querySelectorAll("input").forEach(i => i.checked || i.closest(".key")?.remove());
+  legend && legend.querySelectorAll("input, .parts").forEach(i => i.remove());
+  Object.assign(box.style, { position: "absolute", left: "-9999px", top: 0, display: "block", width: w + 32 + "px", height: "auto", maxHeight: "none", padding: "14px 16px", border: 0, transform: "none", overflow: "visible", background: "var(--surface)" });
+  box.append(title, sub, copy, legend);
+  document.body.append(box);              // le temps de mesurer sa hauteur
+  const height = box.offsetHeight; box.remove(); box.style.left = 0;
+  return shoot(() => photo.draw(box, w + 32, height, 3), `${n.name}${h ? " " + h.textContent : ""}`);
+}
+/** Tout le projet, même ce qui dépasse de l'écran. */
+function snapshotAll() {
+  const boxes = [...layer.querySelectorAll(".node")];
+  if (!boxes.length) return status("Le projet est vide : rien à photographier.", true);
+  const x0 = Math.min(...boxes.map(b => b.offsetLeft)), y0 = Math.min(...boxes.map(b => b.offsetTop)), m = 30;
+  const w = Math.max(560, Math.max(...boxes.map(b => b.offsetLeft + b.offsetWidth)) - x0 + 2 * m), h = Math.max(...boxes.map(b => b.offsetTop + b.offsetHeight)) - y0 + 2 * m + 30;
+  const before = view, chosenOne = selected;
+  view = { x: m - x0, y: m - y0, k: 1 }; applyView();         // les fils se placent d'après l'écran
+  layer.querySelectorAll(".selected").forEach(b => b.classList.remove("selected"));
+  const box = photo.twin(canvas);
+  view = before; applyView();
+  layer.querySelector(`[data-id="${chosenOne}"]`)?.classList.add("selected");
+  box.querySelector("#over")?.remove(); box.querySelector("#empty")?.remove();
+  box.querySelectorAll("[hidden], .wire-hit, .remove").forEach(e => e.remove());
+  Object.assign(box.style, { width: w + "px", height: h + "px", flex: "none" });
+  return shoot(() => photo.draw(box, w, h, Math.min(2, 8000 / Math.max(w, h))), root.name ?? $("#file").textContent.replace(/\.json$/, ""));
+}
 function inspect() {
+  detail();
+  for (const chart of $("#inspector").querySelectorAll("svg.chart"))
+    (chart.nextElementSibling?.matches(".keys") ? chart.nextElementSibling : chart).after(button("Enregistrer l'image", () => shootChart(chart), { className: "shoot" }));
+}
+function detail() {
   const box = $("#inspector"), n = node(selected), r = n && results[keyOf(selected)];
   const focused = document.activeElement?.id === "ask", open = box.querySelector("details")?.open;
   $("#tip").hidden = true;
@@ -1646,7 +1780,7 @@ function inspect() {
   drop.onclick = () => { remove(n.id); sheet(""); };
   const parts = [el("h1", {}, n.name, ...(r && !r.error && !b.panel ? [" ", way(r)] : [])), el("div", { className: "actions" }, twin, drop), el("p", {}, (b.law ? "Source : " + b.label.toLowerCase() : b.label) + ". " + b.help),
     el("table", { className: "io" }, io(flows.length > 1 ? "Entrées" : "Entrée", flows), b.outputs?.length > 1 ? io("Sorties", b.outputs) : io("Sortie", [b.output + (typeOf(r) ? " : " + typeName(r) : "")]))];
-  if (b.panel) return box.replaceChildren(parts[0], parts[1], el("p", {}, b.help), ...(n.type === "scope" ? inspectScope(n) : n.type === "curve" ? inspectCurve(n) : []));
+  if (b.panel) return box.replaceChildren(parts[0], parts[1], el("p", {}, b.help), ...(n.type === "scope" ? inspectScope(n) : n.type === "curve" ? inspectCurve(n) : n.type === "profile" ? inspectProfile(n) : []));
   if (b.custom) parts.splice(2, 0, el("div", { className: "actions" }, button("Voir et modifier l'intérieur", () => enter(n.type)), keeper(n.type)));
   if (b.outputs?.length > 1) parts.push(el("div", { className: "modes" }, ...b.outputs.map((label, k) => {
     const x = button(label, () => { shown[n.id] = k; showResult(n); inspect(); });
@@ -2030,7 +2164,13 @@ $("#share-it").onclick = share;
 $("#undo").onclick = () => travel(past, future);
 $("#redo").onclick = () => travel(future, past);
 $("#fit").onclick = fit;
-$("#example").onclick = () => { inside = []; shown = {}; pick(null); root = graph = normalize(structuredClone(project.detection)); results = {}; quest = {}; selected = "n6"; changed(); fit(); };
+$("#photo").onclick = snapshotAll;
+function openExample(e) {
+  inside = []; shown = {}; pick(null); root = graph = normalize(structuredClone(e.graph)); results = {}; quest = {}; selected = e.select; changed(); fit();
+  $("#look").replaceChildren(el("p", {}, el("b", {}, e.title + (/[?!]$/.test(e.title) ? " " : ". ")), e.look), button("×", () => { $("#look").hidden = true; }, { "aria-label": "Fermer l'explication", className: "remove" }));
+  $("#look").hidden = false;
+}
+$("#example").onclick = () => $("#examples").showModal();
 $("#python").onclick = async () => {
   clearTimeout(evalTimer); await compute();
   $("#code pre").textContent = python; $("#copy").textContent = "Copier"; $("#code").showModal();
@@ -2054,8 +2194,14 @@ register();
 snapshot = JSON.stringify(root);
 const broken = await receive();
 addEventListener("hashchange", () => location.hash.startsWith("#p=") && location.reload());
+for (const group of new Set(project.examples.map(e => e.group)))
+  $("#examples .body").append(el("h3", {}, group), el("div", { className: "cards" }, ...project.examples.filter(e => e.group === group).map(e => {
+    const b = button("", () => { $("#examples").close(); openExample(e); });
+    b.dataset.example = e.id; b.append(el("b", {}, e.title), el("span", {}, e.text));
+    return b;
+  })));
 $("#file").textContent = project.file; document.title = project.file + " · distgraph";
-$("#palette").append(el("h2", {}, "Affichage"), paletteItem("scope", "Scope", PANELS.scope.help), paletteItem("curve", "Courbe", PANELS.curve.help));
+$("#palette").append(el("h2", {}, "Affichage"), paletteItem("scope", "Scope", PANELS.scope.help), paletteItem("profile", PANELS.profile.label, PANELS.profile.help), paletteItem("curve", "Courbe", PANELS.curve.help));
 for (const g of new Set(project.blocks.map(b => b.group))) {
   if (g === "Entrées et sorties") { $("#edges").append(el("h2", {}, g), ...project.blocks.filter(b => b.group === g).map(b => paletteItem(b.type, b.label, b.help))); continue; }
   $("#palette").append(el("h2", {}, g));

@@ -37,6 +37,8 @@ class Graph:
         self.data = data
         scopes = {n["id"] for n in data.get("nodes", []) if n.get("type") == "scope"}
         self.scoped = {f"{e['from']}:{e['out']}" if e.get("out") else e["from"] for e in data.get("edges", []) if e["to"] in scopes}
+        wired = {e["to"]: f"{e['from']}:{e['out']}" if e.get("out") else e["from"] for e in data.get("edges", [])}
+        self.profiled = {n["id"]: (wired[n["id"]], n.get("params") or {}) for n in data.get("nodes", []) if n.get("type") == "profile" and n["id"] in wired}
         nodes, edges = without_panels(data.get("nodes", []), data.get("edges", []))
         self.top = {n["id"]: n for n in nodes}      # tels que dessinés, blocs composés compris
         flat = Flat(data) if any(map(is_custom, self.top.values())) else None
@@ -247,7 +249,30 @@ class Graph:
                         out[i]["expectation"] = expectation(self._built[i][0], self.solver)
         for p, i in self.ports.items():
             out[p] = {"error": str(self.laws[p])} if isinstance(self.laws[p], ValueError) else out[i]
-        return {i: r for i, r in out.items() if i in self.top or i in self.ports}
+        return {i: r for i, r in out.items() if i in self.top or i in self.ports} | {i: self._profile(*p, nature, options) for i, p in self.profiled.items()}
+
+    def _profile(self, source, params, nature, options):
+        """Les courbes et nombres clés de la loi branchée sur un bloc « Scope d'une loi »."""
+        from .profile import PARTS, profile
+        law, rv = self.laws.get(source), self._built.get(self.real(source))
+        if law is None or isinstance(law, ValueError) or isinstance(rv, ValueError):
+            return {"error": LATE}
+        try:
+            if rv.dim:
+                i = int(params.get("element", 1))
+                if not 1 <= i <= rv.dim:
+                    raise ValueError(f"Élément : un numéro de 1 à {rv.dim}.")
+                rv = rv[i - 1]
+            if rv.is_complex:
+                part = params.get("part", "abs")
+                rv = rv.apply(part if part in PARTS else "abs")
+            if rv is not self._built.get(self.real(source)):
+                law, = engine.evaluate([rv], solver=self.solver, **options)
+                if isinstance(law, ValueError):
+                    raise law
+            return {"exact": law.exact, "profile": profile(law, nature(rv, law))}
+        except (ValueError, TypeError) as e:
+            return {"error": str(e)}
 
     def _cut(self, node_id):
         """La valeur fixe à laquelle un bloc « Comparer » compare A, ou None : le Scope y trace un seuil."""

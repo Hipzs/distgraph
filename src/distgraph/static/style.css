@@ -233,3 +233,8 @@ table.io th, table.io td { text-align: left; vertical-align: top; } table.io th 
 #legend i.square, #legend i.round { width: 12px; height: 12px; background: var(--ink-2); } #legend i.round { border-radius: 50%; }
 .port.n-continuous::after { border-radius: 50%; } .port.n-mixed::after { border-radius: 2px 7px 7px 2px; }
 .real-pfa { display: block; color: var(--ink-2); font-size: 11px; }
+.shoot { display: block; margin: 6px 0 10px; font-size: 12px; } .facts { display: flex; flex-wrap: wrap; gap: 0 10px; }
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) { .shoot { min-height: 40px; } #photo { order: 1; } }
+#examples { width: min(760px, 94vw); } #examples .body { max-height: 62vh; overflow: auto; } #examples h3 { margin: 12px 0 6px; font-size: 13px; color: var(--ink-2); }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; } .cards button { display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; text-align: left; white-space: normal; height: auto; } .cards span { color: var(--ink-2); font-size: 12px; }
+#look { flex-wrap: nowrap !important; align-items: flex-start !important; } #look p { margin: 0; flex: 1; }

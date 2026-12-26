@@ -237,7 +237,7 @@ d.mean()                 # probabilité de détection
 ```
 
 Le seuil est réglé sur la loi de H0, puis appliqué à H1. Le bloc « Test de détection » affiche Pd, le
-seuil et la courbe COR ; le bouton « Exemple : détection » charge un montage complet. Pour cumuler
+seuil et la courbe COR ; l'exemple « Détecter un signal dans le bruit » charge un montage complet. Pour cumuler
 K observations, place « Répéter n fois » (somme) devant chaque entrée. Avec un H0 simulé, la fausse
 alarme ne peut pas descendre sous 1e-4 pour 200 000 tirages.
 
@@ -341,7 +341,11 @@ formules, la recherche de variable et le script Python marchent aussi à travers
   élément par élément pour un vecteur.
 - **Courbe** : un bloc qui trace un résultat selon une variable, par exemple Pd selon le SNR. Une deuxième variable donne
   une courbe par valeur. Traits pleins : calcul exact ; tirets et bande : simulation et sa marge d'erreur. Touche le graphique
-  à une hauteur pour lire la valeur de la variable qui y mène. « Exemple : détection » en contient une ;
+  à une hauteur pour lire la valeur de la variable qui y mène. L'exemple « Détecter un signal dans le bruit » en contient une ;
+- **Scope d'une loi** : tout sur une seule distribution. Densité, répartition, queue en échelle log, quantiles, taux de risque, puis
+  moyenne, écart-type, mode, asymétrie, kurtosis et entropie. Pour un complexe, choisis le module, la phase ou une des parties ;
+- **Photo** enregistre une image de tout le projet ; « Enregistrer l'image », sous chaque graphique du panneau, celle du graphique ;
+- **Exemples** : des projets tout prêts, du lancer de dés à la détection radar, avec ce qu'il faut y regarder ;
 - Ces deux blocs montrent sans calculer : ils n'apparaissent ni dans le script Python ni dans les tirages.
 - **Partager** : tout le projet est dans le lien, rien n'est envoyé à un serveur. Celui qui l'ouvre voit une copie, et
   son propre projet reste intact tant qu'il ne choisit pas de le remplacer.

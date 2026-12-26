@@ -43,7 +43,7 @@ le script Python équivalent au graphe et le CSV des tirages.
 
 - [ ] Parcours pas à pas, du lancer de dés aux cas avancés.
 
-Déjà là : deux exemples sans guidage, celui du premier lancement (dés) et « Exemple : détection ».
+Déjà là : le menu « Exemples », treize projets tout prêts avec une explication chacun.
 
 ### 4. Page d'accueil et mode simple (2/10)
 

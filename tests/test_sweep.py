@@ -38,7 +38,7 @@ def test_simulated_point_has_an_error_bar():
 
 
 def test_example_button_has_the_curve():
-    e = api.project("x")["detection"]
+    [e] = [e["graph"] for e in api.project("x")["examples"] if e["id"] == "detection-snr"]
     [c] = [n for n in e["nodes"] if n["type"] == "curve"]
     assert c["params"]["x"] == "SNR" and any(w["to"] == c["id"] and w["from"] == "n6" for w in e["edges"])
     assert Graph(e).summaries()["n6"]["literal"]
