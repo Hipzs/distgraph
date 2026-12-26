@@ -46,3 +46,8 @@ def test_the_guide_reaches_every_scalar_law(data):
 def test_words(data):
     words = [w for t in data["TERMS"].values() for w in t["match"]]
     assert len(words) == len(set(words)) and not any("NaN" in t["pic"] or not t["say"] for t in data["TERMS"].values())
+
+
+def test_the_lexicon_is_sorted_by_chapter(data):
+    ids = [t for group in data["CHAPTERS"].values() for t in group]
+    assert sorted(ids) == sorted(data["TERMS"])     # chaque mot, une seule fois

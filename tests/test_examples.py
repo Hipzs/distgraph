@@ -71,3 +71,11 @@ def test_what_the_block_examples_claim():
     either = json.loads(json.dumps(by["deux-des-reussis"]))
     next(n for n in either["graph"]["nodes"] if n["id"] == "l")["params"]["op"] = "or"
     assert run(either)["l"]["mean"] == pytest.approx(5 / 9)
+
+
+def test_examples_follow_the_chapters_of_the_blocks():
+    from distgraph.blocks import CHAPTERS
+    order = [CHAPTERS[0], "Représentation des lois", "Analyse de sensibilité", *CHAPTERS[1:]]
+    groups = list(dict.fromkeys(e["group"] for e in EXAMPLES))
+    assert groups == [c for c in order if c in groups]
+    assert len({e["id"] for e in EXAMPLES}) == len(EXAMPLES) == 31

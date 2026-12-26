@@ -1940,7 +1940,8 @@ function trade(t) {
     el("p", {}, "Les chiffres de ces projets sont inventés pour l'exemple : remplace-les par les tiens.")];
 }
 const lexicon = () => [el("h2", {}, "Lexique"), el("p", {}, "Dans le panneau de détail, les mots soulignés en pointillés ouvrent la même explication."),
-  cards(Object.entries(L.TERMS).map(([id, t]) => [t.name, t.say.split(/(?<=[.:?]) /)[0].replace(/ :$/, "."), () => teach(() => term(id))]))];
+  ...Object.entries(L.CHAPTERS).flatMap(([chapter, ids]) => [el("h3", {}, chapter),
+    cards(ids.map(id => [L.TERMS[id].name, L.TERMS[id].say.split(/(?<=[.:?]) /)[0].replace(/ :$/, "."), () => teach(() => term(id))]))])];
 const sheets = () => [el("h2", {}, "Fiches des lois"), ...[...new Set(Object.keys(L.LAWS).map(t => blocks[t].law))].flatMap(g => [el("h3", {}, g), cards(Object.keys(L.LAWS).filter(t => blocks[t].law === g).map(t => [blocks[t].label, L.LAWS[t].life, () => teach(() => lawSheet(t))]))])];
 function lawSheet(type) {
   const b = blocks[type], s = L.LAWS[type], labels = p => p.label === "dim" ? "Nombre de mesures" : p.label;

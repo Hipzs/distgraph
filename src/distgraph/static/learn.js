@@ -101,4 +101,13 @@ export const TERMS = {
   roc: { name: "Courbe ROC (ou COR)", say: "Tous les compromis possibles entre bien détecter (en hauteur) et se tromper (en largeur). Plus elle colle au coin en haut à gauche, mieux on distingue. La diagonale : pur hasard.", pic: roc, match: ["Courbe ROC", "Courbe COR : détection selon la fausse alarme", "Aire"] },
 };
 for (const t of Object.values(TERMS)) t.pic = `<svg viewBox="0 0 ${W} ${H}" class="sketch" aria-hidden="true">${t.pic}${base}</svg>`;
+/** Le lexique suit les mêmes chapitres que les blocs. */
+export const CHAPTERS = {
+  "Lois de probabilité": ["discrete", "continuous", "pmf", "pdf", "cdf", "tail", "hazard"],
+  "Caractéristiques d'une loi": ["mean", "variance", "std", "median", "mode", "quantile", "iqr", "skew", "kurtosis", "entropy"],
+  "Dépendance et corrélation": ["correlation"],
+  "Tests et décision": ["threshold", "pfa", "pd", "roc"],
+  "Signal et transmission": ["clipping", "quantization"],
+  "Calcul et simulation": ["exact", "montecarlo"],
+};
 export const BY_WORD = Object.fromEntries(Object.entries(TERMS).flatMap(([id, t]) => t.match.map(w => [w, id])));

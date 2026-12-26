@@ -51,7 +51,19 @@ Graph.load("mon_projet.json")["Victoire"].mean()    # un bloc fait dans l'interf
 `from_scipy(...)` accepte toute loi de `scipy.stats` ; `discrete({valeur: poids})` toute table.
 Le bouton « Exporter », puis « Code Python », écrit le script équivalent au graphe.
 
-## Gaussiennes complexes et tirages
+## Lois de probabilité
+
+### Lire un bloc
+
+Chaque bloc indique ce qu'il représente, le nom et le type de ses entrées et sorties, et la formule
+analytique quand le calcul est exact (détail à droite ; `x.formula()` la rend en LaTeX).
+L'espérance est donnée avec sa formule et sa valeur (`x.mean()`, `x.mean_formula()`) ; en simulation,
+seule la valeur est connue, avec son erreur type.
+Couleurs des ports et des fils, comme dans GNU Radio : complexe en bleu, réel en orange.
+La forme du port dit la nature de la loi : **carré**, discrète (des valeurs séparées : dé, Poisson, un nombre fixe) ; **rond**,
+continue ; à moitié arrondi, **mixte** : une part continue et des valeurs précises de probabilité non nulle, comme max(X, 0).
+
+### Gaussiennes complexes et tirages
 
 ```python
 from distgraph import complex_normal, sample
@@ -67,20 +79,7 @@ Les complexes n'étant pas ordonnés, maximum et k-ième élément demandent d'a
 `z.abs2()`, `z.real()`, `z.imag()` ou `z.phase()` (bloc « Fonction d'une variable f(X) »).
 Dans l'interface, « Tirer des points » télécharge un CSV, pour un bloc ou pour tous à la fois.
 
-## Saturation et quantification
-
-Le bloc du même nom, ou `x.convert(A, bits)` en Python, fait ce que fait un convertisseur analogique-numérique : bloquer la valeur
-entre −A et A, puis l'arrondir au milieu d'une des 2^bits tranches. Sans `bits`, il sature seulement. Un complexe est converti partie
-par partie. La loi quantifiée d'une loi réelle exacte est exacte. Le panneau donne la part saturée, l'erreur efficace, le rapport
-signal sur erreur et la pleine échelle qui le rend le meilleur.
-
-## Décibels
-
-`x.db()` vaut 10·log₁₀(x), pour une puissance ; `x.db("amplitude")` vaut 20·log₁₀|x| et accepte un complexe
-(bloc « Décibels »). La moyenne des dB n'est pas la moyenne convertie en dB : pour une puissance
-exponentielle, elle est 2,51 dB plus bas. Pour convertir une moyenne, écris `constant(x.mean()).db()`.
-
-## Module constant
+### Module constant
 
 ```python
 from distgraph import constant_modulus
@@ -93,7 +92,19 @@ v = constant_modulus(1, dim=64)          # 64 composantes de phases indépendant
 Dans l'interface : bloc « Variable aléatoire », loi « Module constant ». Multiplié par une gaussienne complexe centrée
 indépendante, le résultat est exact : c'est encore une gaussienne complexe.
 
-## Vecteurs de composantes indépendantes
+### Lois à queues épaisses et lois radar
+
+Le bloc « Variable aléatoire » (et Python : `student`, `weibull`, `rayleigh`, `rice`, `nakagami`, `k_law`) propose aussi :
+
+- **Student** : des valeurs extrêmes plus fréquentes que la gaussienne. Variance infinie jusqu'à 2 degrés, moyenne non définie jusqu'à 1.
+- **Weibull** : durées de vie, vent, fouillis de mer.
+- **Rayleigh** et **Rice** : module d'un bruit gaussien complexe, seul ou avec un signal d'amplitude fixe.
+- **Nakagami** : amplitude reçue après évanouissements.
+- **Loi K** : amplitude d'un fouillis dont la puissance fluctue.
+
+Ce sont des amplitudes : pour une puissance, ajoute « module carré ». L'import de mesures essaie aussi Student, Weibull et Rayleigh.
+
+### Vecteurs de composantes indépendantes
 
 ```python
 x = exponential(2).vector(64)            # 64 tirages indépendants, sans matrice
@@ -103,7 +114,7 @@ x.reduce("kth_largest", 4)               # 4e plus grand : exact
 Dans l'interface : paramètre « dim » du bloc « Variable aléatoire », pour toute loi. Les opérations composante
 par composante entre de tels vecteurs, comme signal + bruit, gardent des résumés exacts.
 
-## Vecteurs corrélés
+### Vecteurs corrélés
 
 ```python
 import numpy as np
@@ -123,32 +134,15 @@ La covariance se saisit à la main (jusqu'à 12 × 12) ou s'importe en CSV ou `.
 virgule, point-virgule, tabulation ou espaces ; complexes écrits `0.5+0.2i` ou `0.5+0.2j`.
 Pendant les modifications, un brouillon à 20 000 tirages s'affiche avant le calcul complet.
 
-## Lire un bloc
+## Opérations sur les variables
 
-Chaque bloc indique ce qu'il représente, le nom et le type de ses entrées et sorties, et la formule
-analytique quand le calcul est exact (détail à droite ; `x.formula()` la rend en LaTeX).
-L'espérance est donnée avec sa formule et sa valeur (`x.mean()`, `x.mean_formula()`) ; en simulation,
-seule la valeur est connue, avec son erreur type.
-Couleurs des ports et des fils, comme dans GNU Radio : complexe en bleu, réel en orange.
-La forme du port dit la nature de la loi : **carré**, discrète (des valeurs séparées : dé, Poisson, un nombre fixe) ; **rond**,
-continue ; à moitié arrondi, **mixte** : une part continue et des valeurs précises de probabilité non nulle, comme max(X, 0).
+### Tirage partagé ou nouveau tirage
 
-## Probabilités conditionnelles
+- Un bloc branché à deux endroits garde **le même tirage** : `x - x` vaut toujours 0.
+- « Copie indépendante de X » (`x.fresh()`) en fait une copie indépendante, en retirant tout l'amont.
+- « Échantillon de n tirages » (`x.repeat(n, …)`) fait n nouveaux tirages, indépendants aussi de `x` lui-même.
 
-```python
-from distgraph import given
-
-given(x, x > 2)                  # loi de x sachant x > 2
-given(cible, alarme).mean()      # P(cible | alarme)
-given(x, (x + y).eq(3))          # gaussiennes : x sachant x + y = 3
-```
-
-Bloc « Loi conditionnelle X | C ». Le résultat est un **nouveau tirage**, indépendant de `x`. Pour « et », multiplie les
-conditions ; pour « ou », prends leur maximum. Exact si `x` est discrète, si la condition ne porte que sur `x`,
-ou pour une égalité entre gaussiennes ; sinon simulé, en ne gardant que les tirages où la condition est vraie.
-« Valeur selon un événement » fait l'inverse : il construit Y à partir de sa loi sachant X.
-
-## Variables littérales
+### Variables littérales
 
 ```python
 from distgraph import complex_normal, variable
@@ -164,47 +158,30 @@ alors une expression, `sigma^2` ou `2*n+1`. La formule littérale existe pour le
 constant avec ou sans bruit, les modules et modules carrés, leurs sommes et le k-ième parmi n ; ailleurs,
 seule la formule chiffrée s'affiche. Elle est recoupée avec le calcul numérique avant d'être montrée.
 
-## Seuil calculé
+### Espérance en fonction des variables
+
+Quand un réglage utilise une variable, l'espérance s'écrit avec elle : `𝔼 = a² + b`, puis sa valeur du moment. C'est possible
+même pour un bloc simulé : une somme ou un produit indépendant n'a pas besoin de la loi du résultat. Chaque formule est
+comparée au calcul numérique avant d'être montrée. Sans forme simple, le panneau de droite le dit. Voir `expected.py`.
+
+## Conditionnement et dépendance
+
+### Probabilités conditionnelles
 
 ```python
-from distgraph import threshold, prob
+from distgraph import given
 
-t = normal(0, 1).repeat(16, "max")      # n'importe quelle statistique
-s = threshold(t, 1e-3)                  # P(t > s) = 0,001
-prob(normal(2, 1) > s)                  # probabilité de dépasser ce seuil
-threshold(t, 0.05, "below")             # P(t < s) = 0,05
+given(x, x > 2)                  # loi de x sachant x > 2
+given(cible, alarme).mean()      # P(cible | alarme)
+given(x, (x + y).eq(3))          # gaussiennes : x sachant x + y = 3
 ```
 
-Bloc « Quantile (calculer un seuil) » : `s` est un nombre, à brancher où tu veux, en général sur « Événement : comparer A et B ». Avec des variables,
-la formule de `s` s'affiche pour les lois gaussiennes, gamma, Rayleigh, Rice, uniformes, log-normales et
-en dB, ainsi que pour le maximum, le minimum et le k-ième de n tirages de ces lois. Le seuil est simulé quand la
-loi de X l'est. Si X est discrète, la probabilité obtenue peut être plus petite que celle demandée.
+Bloc « Loi conditionnelle X | C ». Le résultat est un **nouveau tirage**, indépendant de `x`. Pour « et », multiplie les
+conditions ; pour « ou », prends leur maximum. Exact si `x` est discrète, si la condition ne porte que sur `x`,
+ou pour une égalité entre gaussiennes ; sinon simulé, en ne gardant que les tirages où la condition est vraie.
+« Valeur selon un événement » fait l'inverse : il construit Y à partir de sa loi sachant X.
 
-## Trouver une variable, par exemple le SNR
-
-```python
-g = Graph.load("projet.json")
-g.solve("Détection", "snr", 0.9)        # valeur de snr pour laquelle Pd = 0,9
-```
-
-Dans l'interface : « Trouver un réglage », dans le détail d'un bloc. Toute variable convient (SNR, amplitude,
-nombre d'éléments…), et la cible est l'espérance du bloc, donc Pd pour un test. La recherche part de la valeur
-actuelle et rend la solution la plus proche ; la formule s'affiche quand l'équation a une forme close.
-Pour un SNR en dB, crée `snr` et écris l'amplitude `sigma*10^(snr/20)`.
-
-## Lois à queues épaisses et lois radar
-
-Le bloc « Variable aléatoire » (et Python : `student`, `weibull`, `rayleigh`, `rice`, `nakagami`, `k_law`) propose aussi :
-
-- **Student** : des valeurs extrêmes plus fréquentes que la gaussienne. Variance infinie jusqu'à 2 degrés, moyenne non définie jusqu'à 1.
-- **Weibull** : durées de vie, vent, fouillis de mer.
-- **Rayleigh** et **Rice** : module d'un bruit gaussien complexe, seul ou avec un signal d'amplitude fixe.
-- **Nakagami** : amplitude reçue après évanouissements.
-- **Loi K** : amplitude d'un fouillis dont la puissance fluctue.
-
-Ce sont des amplitudes : pour une puissance, ajoute « module carré ». L'import de mesures essaie aussi Student, Weibull et Rayleigh.
-
-## Deux variables ensemble
+### Deux variables ensemble
 
 Le bloc « Loi jointe de X et Y » (`dependence(x, y)` en Python) regarde X et Y sur les mêmes tirages : nuage des couples,
 Y moyen selon X, corrélation, corrélation des rangs, et part de Y expliquée par X, qui voit aussi les liens qui ne sont pas des
@@ -212,7 +189,9 @@ droites (X et X² : corrélation nulle, mais Y entièrement expliqué). Les mesu
 sans tirage commun et pour des combinaisons de gaussiennes ; sinon elles sont simulées. D'une entrée complexe, on regarde le module
 ou une des deux parties.
 
-## Comparer deux lois
+## Comparaison de lois, tests et décision
+
+### Comparer deux lois
 
 Cinq blocs prennent deux entrées A et B, et ne regardent que leurs lois. Chacun sort un nombre, réutilisable ailleurs.
 
@@ -232,7 +211,23 @@ complexes, et entre lois invariantes par rotation (bruit, signal de module const
 Le calcul est exact quand les deux lois le sont. `method="simulation"` (réglage « Calcul ») force les tirages, pour vérifier.
 Le test sur échantillons n'a de forme exacte qu'avec Student entre deux normales de même écart-type ; sinon il est simulé.
 
-## Test de détection à fausse alarme fixée
+### Seuil calculé
+
+```python
+from distgraph import threshold, prob
+
+t = normal(0, 1).repeat(16, "max")      # n'importe quelle statistique
+s = threshold(t, 1e-3)                  # P(t > s) = 0,001
+prob(normal(2, 1) > s)                  # probabilité de dépasser ce seuil
+threshold(t, 0.05, "below")             # P(t < s) = 0,05
+```
+
+Bloc « Quantile (calculer un seuil) » : `s` est un nombre, à brancher où tu veux, en général sur « Événement : comparer A et B ». Avec des variables,
+la formule de `s` s'affiche pour les lois gaussiennes, gamma, Rayleigh, Rice, uniformes, log-normales et
+en dB, ainsi que pour le maximum, le minimum et le k-ième de n tirages de ces lois. Le seuil est simulé quand la
+loi de X l'est. Si X est discrète, la probabilité obtenue peut être plus petite que celle demandée.
+
+### Test de détection à fausse alarme fixée
 
 ```python
 from distgraph import constant_modulus, detect
@@ -248,13 +243,36 @@ seuil et la courbe COR ; l'exemple « Détecter un signal dans le bruit » charg
 K observations, place « Échantillon de n tirages » (somme) devant chaque entrée. Avec un H0 simulé, la fausse
 alarme ne peut pas descendre sous 1e-4 pour 200 000 tirages.
 
-## Tirage partagé ou nouveau tirage
+### Trouver une variable, par exemple le SNR
 
-- Un bloc branché à deux endroits garde **le même tirage** : `x - x` vaut toujours 0.
-- « Copie indépendante de X » (`x.fresh()`) en fait une copie indépendante, en retirant tout l'amont.
-- « Échantillon de n tirages » (`x.repeat(n, …)`) fait n nouveaux tirages, indépendants aussi de `x` lui-même.
+```python
+g = Graph.load("projet.json")
+g.solve("Détection", "snr", 0.9)        # valeur de snr pour laquelle Pd = 0,9
+```
 
-## Exact ou simulé
+Dans l'interface : « Trouver un réglage », dans le détail d'un bloc. Toute variable convient (SNR, amplitude,
+nombre d'éléments…), et la cible est l'espérance du bloc, donc Pd pour un test. La recherche part de la valeur
+actuelle et rend la solution la plus proche ; la formule s'affiche quand l'équation a une forme close.
+Pour un SNR en dB, crée `snr` et écris l'amplitude `sigma*10^(snr/20)`.
+
+## Signal et transmission
+
+### Saturation et quantification
+
+Le bloc du même nom, ou `x.convert(A, bits)` en Python, fait ce que fait un convertisseur analogique-numérique : bloquer la valeur
+entre −A et A, puis l'arrondir au milieu d'une des 2^bits tranches. Sans `bits`, il sature seulement. Un complexe est converti partie
+par partie. La loi quantifiée d'une loi réelle exacte est exacte. Le panneau donne la part saturée, l'erreur efficace, le rapport
+signal sur erreur et la pleine échelle qui le rend le meilleur.
+
+### Décibels
+
+`x.db()` vaut 10·log₁₀(x), pour une puissance ; `x.db("amplitude")` vaut 20·log₁₀|x| et accepte un complexe
+(bloc « Décibels »). La moyenne des dB n'est pas la moyenne convertie en dB : pour une puissance
+exponentielle, elle est 2,51 dB plus bas. Pour convertir une moyenne, écris `constant(x.mean()).db()`.
+
+## Calcul exact et simulation
+
+### Exact ou simulé
 
 Chaque résultat indique sa méthode (`.exact` en Python).
 
@@ -276,7 +294,7 @@ Chaque résultat indique sa méthode (`.exact` en Python).
 « Exact » veut dire sans simulation, à la précision numérique près. Un moment qui n'existe pas
 ou n'est pas fiable (queue très lourde) s'affiche « — » ; en simulation, ce cas n'est pas détecté.
 
-## SymPy : calcul développé et règles apprises
+### SymPy : calcul développé et règles apprises
 
 Le bouton **Développer le calcul** d'un bloc (`.derivation()` en Python) montre les étapes : lois de
 départ, convolution, changement de variable, intégrales, densité, espérance et variance. Le résultat
@@ -301,72 +319,9 @@ et la règle dure le temps de la visite.
 
 Au plus 4 paramètres par règle. Sans forme simple (produit d'exponentielles, par exemple), le bloc reste simulé.
 
-## Assistant : créer des blocs en parlant
+## Utiliser l'interface
 
-Le bouton **Assistant** ouvre une conversation, à la voix ou au clavier : « lance 4 dés, garde les 3 meilleurs, et
-regarde si ça dépasse 12 ». Un petit modèle d'IA (Qwen3.5, par WebLLM) crée, règle et relie les blocs ;
-« Annuler » défait toute son action.
-
-- Le modèle tourne **dans la page**, sur la carte graphique : pas de serveur, pas de clé, rien à payer. Deux
-  tailles au choix, téléchargées une fois sur demande puis gardées par le navigateur : 2B (1,1 Go) ou 4B (2,4 Go).
-- Il faut un navigateur avec WebGPU (Chrome ou Edge récents) et assez de mémoire graphique :
-  environ 2,5 Go pour le 2B, 4 à 5 Go pour le 4B.
-- Il ne calcule rien : il propose des actions, limitées au catalogue par une grammaire, vérifiées par `assistant.js`,
-  puis appliquées toutes ensemble ou pas du tout. Il peut mal comprendre : le résumé dit ce qui a été fait.
-- La **dictée** tourne aussi dans la page (`static/voice.js`) : ni le son ni le texte ne sont envoyés. Le bouton
-  « Parler » télécharge une fois un modèle de français de 71 Mo, puis s'arrête seul à la fin de la phrase.
-  Modèle : [Kroko ASR](https://huggingface.co/Banafo/Kroko-ASR) de Banafo, licence CC-BY-SA, converti par sherpa-onnx.
-- La lecture à voix haute, éteinte au départ, n'utilise que les voix installées sur l'appareil.
-- La touche micro du *clavier* d'un téléphone est une autre dictée, celle du clavier : utilise le bouton « Parler ».
-
-## Blocs composés : fabriquer ses propres blocs
-
-Dans « Mes blocs », **Créer un bloc** : touche les blocs à réunir (ou Maj+clic), puis « Réunir ». Ce qui entrait
-dans ces blocs devient ses **entrées**, ce qui en sortait ses **sorties**, et les variables utilisées ses **réglages**.
-Les résultats ne changent pas : avant le calcul, le bloc est remplacé par son contenu, donc le calcul exact, les
-formules, la recherche de variable et le script Python marchent aussi à travers lui.
-
-- « Partir d'un bloc vide » ouvre un bloc avec une entrée et une sortie, à remplir.
-- « Voir et modifier l'intérieur » change tous les exemplaires du bloc dans le projet. La loi d'essai d'une entrée ne
-  sert qu'à voir des résultats pendant la construction.
-- Un bloc composé peut en contenir d'autres, mais pas lui-même.
-- La **librairie** garde tes blocs pour tous tes projets, dans ce navigateur seulement. Un projet enregistré ou
-  partagé emporte les blocs qu'il utilise.
-
-## Curseurs, Scope, partage et mesures
-
-- **Curseurs** : un bloc, dans la section « Variables ». Choisis les variables à y mettre ; chacune a son curseur, et
-  tous les résultats suivent le mouvement (simulation réduite pendant le geste, complète au relâchement).
-- **Scope** : un bloc qui superpose jusqu'à 8 distributions, réelles, complexes ou vecteurs, ou les cumuls des réelles. Branche-lui les sorties à comparer ;
-  chaque fil garde sa couleur. Une loi discrète est en bâtons, une loi continue en courbe. Ensemble, les probabilités sont divisées par l'écart
-  entre deux valeurs, pour partager l'échelle des densités.
-  Les lois complexes se superposent en nuages de points, dans un second graphique. D'un **vecteur**,
-  chaque élément a son tracé (au plus 12 ; les éléments de même loi n'en font qu'un). Un **seuil** est une barre
-  verticale : branche un bloc « Quantile (calculer un seuil) », une constante, un « Test de détection (Pfa, Pd) », ou un « Événement : comparer A et B » à valeur fixe.
-  Dans le plan complexe, c'est un **module** : un cercle autour de zéro. Une constante donne directement le module ; le
-  seuil d'un test sur |z|² est converti. Les cases de la légende choisissent ce qui s'affiche,
-  élément par élément pour un vecteur.
-- **Courbe** : un bloc qui trace un résultat selon une variable, par exemple Pd selon le SNR. Une deuxième variable donne
-  une courbe par valeur. Traits pleins : calcul exact ; tirets et bande : simulation et sa marge d'erreur. Touche le graphique
-  à une hauteur pour lire la valeur de la variable qui y mène. L'exemple « Détecter un signal dans le bruit » en contient une ;
-- **Scope d'une loi** : tout sur une seule distribution. Densité, répartition, queue en échelle log, quantiles, taux de risque, puis
-  moyenne, écart-type, mode, asymétrie, kurtosis et entropie. Pour un complexe, choisis le module, la phase ou une des parties ;
-- **Photo** enregistre une image de tout le projet ; « Enregistrer l'image », sous chaque graphique du panneau, celle du graphique ;
-- **Apprendre**, dans la palette : « Quelle loi choisir ? » pose quelques questions et propose une loi, « Fiches des lois » montre
-  un exemple courant et l'effet de chaque réglage, « Lexique » explique les mots. Les mots soulignés en pointillés du panneau l'ouvrent aussi ;
-- **Usages par métier**, dans la palette : pour dix-neuf domaines, une question typique, des projets prêts à ouvrir et ce qui manque encore ;
-- **Exemples** : des projets tout prêts, du lancer de dés à la détection radar, avec ce qu'il faut y regarder ;
-- Ces deux blocs montrent sans calculer : ils n'apparaissent ni dans le script Python ni dans les tirages.
-- **Partager** : tout le projet est dans le lien, rien n'est envoyé à un serveur. Celui qui l'ouvre voit une copie, et
-  son propre projet reste intact tant qu'il ne choisit pas de le remplacer.
-- **Mesures (CSV)** : choisis une colonne ; les lois du catalogue sont ajustées (maximum de vraisemblance) et classées
-  (critère d'Akaike). « Compatible » veut dire que l'écart maximal entre les cumuls reste sous 1,36/√n. C'est un repère
-  indulgent, puisque la loi a été ajustée sur ces mêmes mesures : il écarte les mauvaises lois, il ne prouve pas la bonne.
-
-Dans un fichier de durées, « 120+ » veut dire « marchait encore à 120 » : la loi en tient compte (exponentielle, Weibull, log-normale, gamma).
-Au-delà de 300 valeurs différentes, « Garder les mesures » en retient 1 000 quantiles : c'est aussi la façon d'utiliser les résultats d'un autre logiciel.
-
-## Blocs de métier
+### Blocs de métier
 
 Chacun affiche, sous son résultat, un petit rapport : chiffres clés, courbe, tableau et une phrase pour les lire.
 
@@ -400,7 +355,77 @@ En Python, `with_function(x, f)` applique ta propre fonction à une variable, et
 Les simulations répartissent leurs tirages par tranches (échantillonnage stratifié) : pour une somme ou une formule régulière, l'erreur
 est souvent dix fois plus petite qu'avec le même nombre de tirages libres. L'erreur affichée est mesurée, pas supposée.
 
-## Étudier un projet
+### Un exemple pour chaque bloc
+
+Choisis un bloc : le « ? » de son en-tête ouvre un exemple qui l'utilise. Ton projet est mis de côté ; « Revenir à mon projet » le
+rouvre, même après un rechargement de la page. Un test vérifie que chaque bloc a son exemple.
+
+### Assistant : créer des blocs en parlant
+
+Le bouton **Assistant** ouvre une conversation, à la voix ou au clavier : « lance 4 dés, garde les 3 meilleurs, et
+regarde si ça dépasse 12 ». Un petit modèle d'IA (Qwen3.5, par WebLLM) crée, règle et relie les blocs ;
+« Annuler » défait toute son action.
+
+- Le modèle tourne **dans la page**, sur la carte graphique : pas de serveur, pas de clé, rien à payer. Deux
+  tailles au choix, téléchargées une fois sur demande puis gardées par le navigateur : 2B (1,1 Go) ou 4B (2,4 Go).
+- Il faut un navigateur avec WebGPU (Chrome ou Edge récents) et assez de mémoire graphique :
+  environ 2,5 Go pour le 2B, 4 à 5 Go pour le 4B.
+- Il ne calcule rien : il propose des actions, limitées au catalogue par une grammaire, vérifiées par `assistant.js`,
+  puis appliquées toutes ensemble ou pas du tout. Il peut mal comprendre : le résumé dit ce qui a été fait.
+- La **dictée** tourne aussi dans la page (`static/voice.js`) : ni le son ni le texte ne sont envoyés. Le bouton
+  « Parler » télécharge une fois un modèle de français de 71 Mo, puis s'arrête seul à la fin de la phrase.
+  Modèle : [Kroko ASR](https://huggingface.co/Banafo/Kroko-ASR) de Banafo, licence CC-BY-SA, converti par sherpa-onnx.
+- La lecture à voix haute, éteinte au départ, n'utilise que les voix installées sur l'appareil.
+- La touche micro du *clavier* d'un téléphone est une autre dictée, celle du clavier : utilise le bouton « Parler ».
+
+### Blocs composés : fabriquer ses propres blocs
+
+Dans « Mes blocs », **Créer un bloc** : touche les blocs à réunir (ou Maj+clic), puis « Réunir ». Ce qui entrait
+dans ces blocs devient ses **entrées**, ce qui en sortait ses **sorties**, et les variables utilisées ses **réglages**.
+Les résultats ne changent pas : avant le calcul, le bloc est remplacé par son contenu, donc le calcul exact, les
+formules, la recherche de variable et le script Python marchent aussi à travers lui.
+
+- « Partir d'un bloc vide » ouvre un bloc avec une entrée et une sortie, à remplir.
+- « Voir et modifier l'intérieur » change tous les exemplaires du bloc dans le projet. La loi d'essai d'une entrée ne
+  sert qu'à voir des résultats pendant la construction.
+- Un bloc composé peut en contenir d'autres, mais pas lui-même.
+- La **librairie** garde tes blocs pour tous tes projets, dans ce navigateur seulement. Un projet enregistré ou
+  partagé emporte les blocs qu'il utilise.
+
+### Curseurs, Scope, partage et mesures
+
+- **Curseurs** : un bloc, dans la section « Variables ». Choisis les variables à y mettre ; chacune a son curseur, et
+  tous les résultats suivent le mouvement (simulation réduite pendant le geste, complète au relâchement).
+- **Scope** : un bloc qui superpose jusqu'à 8 distributions, réelles, complexes ou vecteurs, ou les cumuls des réelles. Branche-lui les sorties à comparer ;
+  chaque fil garde sa couleur. Une loi discrète est en bâtons, une loi continue en courbe. Ensemble, les probabilités sont divisées par l'écart
+  entre deux valeurs, pour partager l'échelle des densités.
+  Les lois complexes se superposent en nuages de points, dans un second graphique. D'un **vecteur**,
+  chaque élément a son tracé (au plus 12 ; les éléments de même loi n'en font qu'un). Un **seuil** est une barre
+  verticale : branche un bloc « Quantile (calculer un seuil) », une constante, un « Test de détection (Pfa, Pd) », ou un « Événement : comparer A et B » à valeur fixe.
+  Dans le plan complexe, c'est un **module** : un cercle autour de zéro. Une constante donne directement le module ; le
+  seuil d'un test sur |z|² est converti. Les cases de la légende choisissent ce qui s'affiche,
+  élément par élément pour un vecteur.
+- **Courbe** : un bloc qui trace un résultat selon une variable, par exemple Pd selon le SNR. Une deuxième variable donne
+  une courbe par valeur. Traits pleins : calcul exact ; tirets et bande : simulation et sa marge d'erreur. Touche le graphique
+  à une hauteur pour lire la valeur de la variable qui y mène. L'exemple « Détecter un signal dans le bruit » en contient une ;
+- **Scope d'une loi** : tout sur une seule distribution. Densité, répartition, queue en échelle log, quantiles, taux de risque, puis
+  moyenne, écart-type, mode, asymétrie, kurtosis et entropie. Pour un complexe, choisis le module, la phase ou une des parties ;
+- **Photo** enregistre une image de tout le projet ; « Enregistrer l'image », sous chaque graphique du panneau, celle du graphique ;
+- **Apprendre**, dans la palette : « Quelle loi choisir ? » pose quelques questions et propose une loi, « Fiches des lois » montre
+  un exemple courant et l'effet de chaque réglage, « Lexique » explique les mots. Les mots soulignés en pointillés du panneau l'ouvrent aussi ;
+- **Usages par métier**, dans la palette : pour dix-neuf domaines, une question typique, des projets prêts à ouvrir et ce qui manque encore ;
+- **Exemples** : des projets tout prêts, du lancer de dés à la détection radar, avec ce qu'il faut y regarder ;
+- Ces deux blocs montrent sans calculer : ils n'apparaissent ni dans le script Python ni dans les tirages.
+- **Partager** : tout le projet est dans le lien, rien n'est envoyé à un serveur. Celui qui l'ouvre voit une copie, et
+  son propre projet reste intact tant qu'il ne choisit pas de le remplacer.
+- **Mesures (CSV)** : choisis une colonne ; les lois du catalogue sont ajustées (maximum de vraisemblance) et classées
+  (critère d'Akaike). « Compatible » veut dire que l'écart maximal entre les cumuls reste sous 1,36/√n. C'est un repère
+  indulgent, puisque la loi a été ajustée sur ces mêmes mesures : il écarte les mauvaises lois, il ne prouve pas la bonne.
+
+Dans un fichier de durées, « 120+ » veut dire « marchait encore à 120 » : la loi en tient compte (exponentielle, Weibull, log-normale, gamma).
+Au-delà de 300 valeurs différentes, « Garder les mesures » en retient 1 000 quantiles : c'est aussi la façon d'utiliser les résultats d'un autre logiciel.
+
+### Étudier un projet
 
 Dans le détail d'un résultat :
 
@@ -433,25 +458,14 @@ optimize(g, [{"name": "finesse", "from": 0.001, "to": 0.1}], {"text": "1/finesse
          {"node": "n4", "stat": "mean", "op": "<=", "value": 0.01})
 ```
 
-## Unités
+### Unités
 
 Écris `5 mV`, `3 km`, `50 ohm` ou `36 km/h` dans un réglage ou une variable : la valeur est ramenée aux unités de base, et l'unité suit
 le calcul (`A^2/R` d'une tension et d'une résistance sort en watts). Ajouter ou comparer des volts et des mètres est refusé, comme
 l'exponentielle d'une valeur en volts. Un nombre écrit sans unité reste accepté partout. Les températures s'écrivent en kelvins, et
 les unités ne sont pas suivies à l'intérieur d'un bloc composé.
 
-## Un exemple pour chaque bloc
-
-Choisis un bloc : le « ? » de son en-tête ouvre un exemple qui l'utilise. Ton projet est mis de côté ; « Revenir à mon projet » le
-rouvre, même après un rechargement de la page. Un test vérifie que chaque bloc a son exemple.
-
-## Espérance en fonction des variables
-
-Quand un réglage utilise une variable, l'espérance s'écrit avec elle : `𝔼 = a² + b`, puis sa valeur du moment. C'est possible
-même pour un bloc simulé : une somme ou un produit indépendant n'a pas besoin de la loi du résultat. Chaque formule est
-comparée au calcul numérique avant d'être montrée. Sans forme simple, le panneau de droite le dit. Voir `expected.py`.
-
-## Exporter
+### Exporter
 
 Le bouton **Exporter** donne :
 

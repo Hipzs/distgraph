@@ -20,10 +20,20 @@ Les notes sur 10 sont celles du propriétaire du projet ; sans note, l'ordre n'e
 
 ## Déjà possible
 
-Lois usuelles et mélange de deux lois, import de mesures, comparaison de deux distributions, taille d'échantillon, détection et courbes ROC,
-saturation et quantification, formule libre, liens entre lois quelconques, avis d'expert, loi dessinée au doigt, événements très rares,
-mise à jour bayésienne, précision d'une estimation, vérification de prévisions, essais surveillés ou accélérés, durées incomplètes, crue du siècle,
-tolérances et Cpk, systèmes de pièces, réparations, indice β, pertes cumulées et au-delà du pire cas, décisions avec des coûts, planning, files d'attente,
-évolution pas à pas, cibles de Swerling, CFAR, taux d'erreur, zone d'une position, et / ou / non, tirages stratifiés, courbe selon une variable, calcul exact quand il existe, blocs réutilisables, partage par lien,
-calcul à l'envers (moyenne, quantile, probabilité), meilleur réglage sous contrainte, scénarios, carte en couleurs, origine de l'incertitude et budget GUM,
-hasard séparé de l'ignorance, preuve du calcul, unités (5 mV, 3 km), chiffres en CSV, Python ou Excel, document LaTeX, lois importées d'un classeur, script Python, images, exemples, usages par métier, fiches des lois et lexique.
+| Chapitre | Ce que l'outil sait faire |
+|---|---|
+| Lois de probabilité | Lois usuelles, avis d'expert, loi dessinée au doigt, vecteurs ; fiches des lois et lexique |
+| Analyse de sensibilité | Courbe selon une variable, carte en couleurs, origine de l'incertitude et budget GUM, hasard séparé de l'ignorance |
+| Opérations sur les variables | Somme, produit, formule libre, fonctions ; unités (5 mV, 3 km) ; espérance avec les symboles |
+| Échantillons et ordre | n tirages, maximum, minimum, k-ième ; taille d'échantillon |
+| Événements et conditionnement | Comparer, et / ou / non, loi conditionnelle, mélange de deux lois |
+| Dépendance et corrélation | Liens entre lois quelconques, loi jointe |
+| Comparaison de lois | Distances, diagramme quantile-quantile |
+| Tests et décision | Détection et courbes ROC, essais surveillés, décisions avec des coûts |
+| Estimation et inférence | Import de mesures, durées incomplètes, mise à jour bayésienne, précision d'une estimation, vérification de prévisions, zone d'une position |
+| Processus stochastiques | Évolution pas à pas, chaînes de Markov, files d'attente |
+| Valeurs extrêmes | Événements très rares, crue du siècle |
+| Fiabilité et risque | Tolérances et Cpk, systèmes de pièces, réparations, essais accélérés, indice β, pertes cumulées et au-delà du pire cas, planning |
+| Signal et transmission | Saturation et quantification, cibles de Swerling, CFAR, taux d'erreur |
+| Calcul et simulation | Calcul exact quand il existe, tirages stratifiés, calcul à l'envers, meilleur réglage sous contrainte, scénarios, preuve du calcul |
+| Partage | Blocs réutilisables, partage par lien, chiffres en CSV, Python ou Excel, document LaTeX, images, exemples, usages par métier |
