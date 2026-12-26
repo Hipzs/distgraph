@@ -31,7 +31,7 @@ class _Driven(Sampler):
         if node.op == "source":
             return _from_normal(node.params["law"], self.feed, self.n)
         if node.op in ("given", "compound", "made"):
-            raise ValueError("Un bloc placé avant fait ses tirages à sa façon (« Sachant que », pertes cumulées, file…) : cette méthode ne peut pas le piloter.")
+            raise ValueError("Un bloc placé avant fait ses tirages à sa façon (« Loi sous condition », pertes cumulées, file…) : cette méthode ne peut pas le piloter.")
         if node.op in NUMBERS:
             return np.full(self.n, Sampler(20_000, 0).sample(node)[0])
         return super()._draw(node)

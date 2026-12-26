@@ -3,11 +3,11 @@
 
 // Le modèle parle français : blocs, réglages et choix portent pour lui les mots de l'interface, ou ceux-ci quand
 // ils sont plus proches de ce que les gens disent. Un petit modèle confond `abs2` et `square`, pas leurs noms.
-const TYPES = { bernoulli: "oui ou non", constant: "constante", modulus: "signal tournant", component: "élément", reduce: "résumer", repeat: "répéter", affine: "multiplier et ajouter", where: "si", db: "décibels", convert: "convertisseur", detect: "détection", distance: "écart", roc: "séparabilité", qq: "quantiles", likelihood: "vraisemblance", power: "puissance", joint: "lien" };
+const TYPES = { logic: "et, ou, non", compare: "comparer", given: "sachant que", mixture: "mélange", kth: "k-ième élément", sub: "différence", div: "quotient", threshold: "seuil", best_order: "combien prévoir", linked: "lier des entrées", response: "table de réponse", apply: "fonction", fresh: "nouveau tirage", tolerance: "tolérances", system: "système de pièces", shortfall: "au-delà du pire cas", return_level: "période de retour", zone: "zone d'une position", bernoulli: "oui ou non", constant: "constante", modulus: "signal tournant", reduce: "résumer", repeat: "répéter", affine: "multiplier et ajouter", where: "si", db: "décibels", convert: "convertisseur", detect: "détection", distance: "écart", roc: "séparabilité", qq: "quantiles", likelihood: "vraisemblance", power: "puissance", joint: "lien" };
 const SYNONYMS = { normal: ["gaussienne"], die: ["dés"], bernoulli: ["pile ou face"], exponential: ["exponentiel"] };
 const PARAMS = {
   modulus: { radius: "module", m: "phases" }, complex_normal: { var: "variance", re: "partie réelle", im: "partie imaginaire" }, compare: { value: "valeur" }, affine: { a: "facteur", b: "ajout" },
-  vector: { kind: "nature", n: "taille", mean: "moyenne" }, component: { i: "numéro" }, mixture: { p: "probabilité" }, threshold: { side: "côté", p: "probabilité" }, detect: { pfa: "fausse alarme" }, likelihood: { x: "valeur", prior: "probabilité" }, power: { n: "mesures", alpha: "risque", goal: "cible" }, table: { table: "lignes" },
+  vector: { kind: "nature", n: "taille", mean: "moyenne" }, reduce: { i: "numéro", k: "k" }, repeat: { k: "k" }, logic: { k: "k" }, rare: { limit: "valeur" }, mixture: { p: "probabilité" }, threshold: { side: "côté", p: "probabilité" }, detect: { pfa: "fausse alarme" }, likelihood: { x: "valeur", prior: "probabilité" }, power: { n: "mesures", alpha: "risque", goal: "cible" }, table: { table: "lignes" },
   lognormal: { mu: "mu", sigma: "sigma" }, beta: { a: "alpha", b: "beta" }, student: { df: "degrés", loc: "centre" }, rayleigh: { power: "puissance" }, rice: { var: "variance" }, nakagami: { shape: "forme", power: "puissance" }, k_law: { shape: "forme", power: "puissance" }, db: { kind: "nature" },
 };
 const KEEP = { sum_top: "les k plus grands", sum_bottom: "les k plus petits", kth_largest: "seulement le k-ième plus grand", kth_smallest: "seulement le k-ième plus petit" };
@@ -26,7 +26,7 @@ const open = p => !["matrix", "drawing", "lines"].includes(p.kind);      // se m
 
 // Une ligne par bloc : nom (réglage=défaut) entrees : précision.
 function catalogText(blocks) {
-  return Object.values(blocks).map(b => {
+  return Object.values(blocks).filter(b => !b.old).map(b => {
     const params = b.params.filter(p => open(p) && p.name !== "dim").map(p => `${paramWord(b, p)}=${p.kind === "choice" ? p.choices.map(([k, l]) => choiceWord(b, k, l)).join("|") : p.default}`);
     const ins = b.variadic ? " entrees: plusieurs" : b.inputs.length ? ` entrees: ${b.inputs.map(p => p.name).join(", ")}` : "";
     return `${typeWord(b)}${params.length ? ` (${params.join(", ")})` : ""}${ins}${HINTS[b.type] ? ` — ${HINTS[b.type]}` : ""}`;
@@ -85,7 +85,7 @@ export const question = (text, project) => `Projet actuel :\n${project}\n\nDeman
 /** Grammaire imposée au modèle : il ne peut écrire que des types, des réglages et des blocs existants (`nodes`).
  *  Une grammaire plutôt qu'un schéma JSON : avec tous les blocs, WebLLM n'arrive pas à compiler le schéma. */
 export function grammar(blocks, nodes) {
-  const lit = JSON.stringify, key = k => lit(`"${k}":`), all = Object.values(blocks).map((b, i) => [b, `b${i}`]), rule = new Map(all.map(([b, name]) => [b.type, name])), rules = [];
+  const lit = JSON.stringify, key = k => lit(`"${k}":`), all = Object.values(blocks).filter(b => !b.old).map((b, i) => [b, `b${i}`]), rule = new Map(all.map(([b, name]) => [b.type, name])), rules = [];
   const any = list => list.join(" | ");
   // Un petit modèle peut se répéter sans fin : listes bornées. (« {1,6} » serait très lent à compiler.)
   const upTo = (one, n) => n > 1 ? `${one} ("," ${upTo(one, n - 1)})?` : one;

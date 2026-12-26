@@ -48,8 +48,10 @@ class NotExact(Exception):
     """Pas de calcul exact disponible : passer à la simulation."""
 
 
-def _tag(rv, literal, size=None):
+def _tag(rv, literal, size=None, symbols=None):
     rv.literal, rv.size = literal, size
+    if symbols and any(hasattr(a, "names") for a in symbols[1]):
+        rv.symbols = symbols
     return rv
 
 
@@ -81,7 +83,7 @@ class RV:
     un vecteur est le même tirage pour toutes les composantes.
     """
 
-    __slots__ = ("op", "inputs", "params", "is_complex", "dim", "literal", "size", "_law", "detail")
+    __slots__ = ("op", "inputs", "params", "is_complex", "dim", "literal", "symbols", "size", "_law", "detail")
     __array_ufunc__ = None      # laisse numpy céder la main à nos opérateurs
 
     def __init__(self, op, inputs=(), **params):
@@ -89,6 +91,7 @@ class RV:
         self.detail = None      # (tirages, détail) d'une comparaison de lois, voir versus.py
         self.size = None        # nombre de composantes d'origine, pour les formules littérales
         self.literal = None     # (nom, arguments d'origine), pour les formules littérales
+        self.symbols = None     # pareil pour les lois sans formule littérale complète : sert à l'espérance
         self.inputs = tuple(as_rv(i) for i in inputs)
         self.is_complex = _complexity(op, self.inputs, params)
         self.dim = _dimension(op, self.inputs, params)
@@ -147,7 +150,7 @@ class RV:
 
         def clone(n):
             if id(n) not in memo:
-                memo[id(n)] = _tag(RV(n.op, [clone(i) for i in n.inputs], **n.params), n.literal, n.size)
+                memo[id(n)] = _tag(RV(n.op, [clone(i) for i in n.inputs], **n.params), n.literal, n.size, n.symbols)
             return memo[id(n)]
         return clone(self)
 
@@ -176,7 +179,7 @@ class RV:
             law = VectorNormal(np.full(n, law.normal[0]), law.normal[1] ** 2 * np.eye(n), False)
         else:
             law = IidVector(law, n)
-        return _tag(RV("source", law=law, draw=lambda rng, m: one(rng, (m, n))), self.literal, size)
+        return _tag(RV("source", law=law, draw=lambda rng, m: one(rng, (m, n))), self.literal, size, self.symbols)
 
     def __len__(self):
         if self.dim is None:
@@ -321,7 +324,7 @@ def _complexity(op, inputs, params):
         return False
     if op == "given":
         if inputs[1].is_complex:
-            raise ValueError("La condition doit valoir 0 ou 1 : utilise « Comparer ».")
+            raise ValueError("La condition doit valoir 0 ou 1 : utilise « Comparer A et B ».")
         return first
     ordered = (op in ("kth", "gt", "ge", "detect", "threshold") and any(i.is_complex for i in inputs)
                or op in ("repeat", "reduce") and first and params["agg"] not in ("sum", "mean"))
@@ -347,6 +350,8 @@ def discrete(values, probs=None):
     """Loi discrète quelconque ; `values` peut aussi être un dict {valeur: poids}."""
     if isinstance(values, dict):
         values, probs = list(values), list(values.values())
+    values = list(values)
+    symbols = "discrete", (*values, *([1] * len(values) if probs is None else probs))
     values = np.asarray(values, float)
     probs = np.ones(len(values)) if probs is None else np.asarray(probs, float)
     if not len(values) or len(values) != len(probs):
@@ -356,7 +361,12 @@ def discrete(values, probs=None):
     if (probs < 0).any() or probs.sum() <= 0:
         raise ValueError("Les poids doivent être positifs, et non tous nuls.")
     law = Discrete(values, probs)
-    return RV("source", law=law, draw=lambda rng, n: rng.choice(law.values, n, p=law.probs))
+    return _tag(RV("source", law=law, draw=lambda rng, n: rng.choice(law.values, n, p=law.probs)), None, symbols=symbols if len(values) <= 12 else None)
+
+
+def die(sides=6):
+    """Dé équilibré à `sides` faces."""
+    return _tag(discrete(range(1, sides + 1)), None, symbols=("die", (sides,)))
 
 
 def from_scipy(dist):
@@ -375,7 +385,8 @@ def from_scipy(dist):
             law.family = dist.dist.name, dist.args
     else:
         law = Continuous.from_scipy(dist)
-    return RV("source", law=law, draw=lambda rng, n: dist.rvs(size=n, random_state=rng).astype(float))
+    known = getattr(dist, "dist", None) is not None and not dist.kwds and (dist.dist.name, len(dist.args)) in (("binom", 2), ("poisson", 1), ("beta", 2))
+    return _tag(RV("source", law=law, draw=lambda rng, n: dist.rvs(size=n, random_state=rng).astype(float)), None, symbols=(dist.dist.name, dist.args) if known else None)
 
 
 def normal(mu=0, sigma=1):
@@ -533,6 +544,7 @@ def extreme_law(loc=0, scale=1, shape=0):
     """Loi des valeurs extrêmes (GEV) : le maximum d'un grand nombre de tirages. Forme 0 : Gumbel ; positive : queue lourde."""
     from scipy.special import gamma as G
     _positive(Échelle=scale)
+    symbols = "gumbel" if abs(float(shape)) < 1e-9 else "gev", (loc, scale, shape)
     m, s, k = float(loc), float(scale), float(shape)
     if not -1 <= k <= 2:
         raise ValueError("Forme : un nombre entre -1 et 2.")
@@ -548,7 +560,7 @@ def extreme_law(loc=0, scale=1, shape=0):
         mean = m + s * (G(1 - k) - 1) / k if k < 1 else np.inf
         std = s / abs(k) * np.sqrt(max(G(1 - 2 * k) - G(1 - k) ** 2, 0)) if k < .5 else np.inf
         lo, hi = (m - s / k, np.inf) if k > 0 else (-np.inf, m - s / k)
-    return _shaped(F, Q, lo, hi, mean, std, ("gev", (m, s, k)))
+    return _tag(_shaped(F, Q, lo, hi, mean, std, ("gev", (m, s, k))), None, symbols=symbols)
 
 
 def _shaped(F, Q, lo, hi, mean=None, std=None, family=None):
@@ -564,6 +576,7 @@ def expert_law(low, mode, high, kind="pert"):
     "pert" et "triangle" : `low` et `high` sont les bornes, `mode` la valeur la plus probable ;
     "quantiles" : une fois sur dix en dessous de `low`, une fois sur deux de `mode`, neuf fois sur dix de `high`.
     """
+    symbols = kind, (low, mode, high)
     a, m, b = float(low), float(mode), float(high)
     if not (a <= m <= b and a < b):
         raise ValueError("Range les trois valeurs dans l'ordre : la plus petite, la probable, la plus grande.")
@@ -574,11 +587,11 @@ def expert_law(low, mode, high, kind="pert"):
             u = np.clip((np.asarray(x, float) - a) / (b - a), 0, 1)
             return np.where(u < c, u * u / c if c else 0, 1 - (1 - u) ** 2 / (1 - c) if c < 1 else u * u)
         Q = lambda u: a + (b - a) * np.where(u < c, np.sqrt(u * c), 1 - np.sqrt((1 - u) * (1 - c)))
-        return _shaped(F, Q, a, b, (a + m + b) / 3, np.sqrt((a * a + m * m + b * b - a * m - a * b - m * b) / 18), ("triangle", (a, m, b)))
+        return _tag(_shaped(F, Q, a, b, (a + m + b) / 3, np.sqrt((a * a + m * m + b * b - a * m - a * b - m * b) / 18), ("triangle", (a, m, b))), None, symbols=symbols)
     if kind == "pert":
         p, q = 1 + 4 * (m - a) / (b - a), 1 + 4 * (b - m) / (b - a)
         d = stats.beta(p, q, a, b - a)
-        return RV("source", law=Continuous.from_scipy(d, ("pert", (a, m, b))), draw=lambda rng, n: a + (b - a) * rng.beta(p, q, n))
+        return _tag(RV("source", law=Continuous.from_scipy(d, ("pert", (a, m, b))), draw=lambda rng, n: a + (b - a) * rng.beta(p, q, n)), None, symbols=symbols)
     if kind != "quantiles":
         raise ValueError('Avis : choisis "pert", "triangle" ou "quantiles".')
     if not a < m < b:
@@ -594,7 +607,7 @@ def expert_law(low, mode, high, kind="pert"):
         with np.errstate(all="ignore"):
             logit = np.log(u) - np.log1p(-u)
         return m + s2 * logit + s3 * (u - .5) * logit
-    return _shaped(None, Q, -np.inf, np.inf, family=("metalog", (a, m, b)))
+    return _tag(_shaped(None, Q, -np.inf, np.inf, family=("metalog", (a, m, b))), None, symbols=symbols)
 
 
 def exponential(mean=1):
@@ -887,7 +900,7 @@ def given(x, cond):
     """
     x, cond = as_rv(x), as_rv(cond)
     if x.dim or cond.dim:
-        raise ValueError("« Sachant que » porte sur des nombres : résume d'abord le vecteur, ou prends un élément.")
+        raise ValueError("« Loi sous condition » porte sur des nombres : résume d'abord le vecteur, ou prends un élément.")
     return RV("given", (x, cond))
 
 

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 import re
+from functools import lru_cache
 
 import sympy as sp
 from scipy import special, stats
@@ -138,6 +139,7 @@ def notes(s):
 DB = 10 / sp.log(10)
 
 
+@lru_cache(4096)          # bouger un curseur change les valeurs, pas les formules
 def tex(e):
     e = sp.simplify(e)
     names = {s: _name(s.name) for s in e.free_symbols}
@@ -454,7 +456,7 @@ def values_of(node):
             continue
         seen.add(n)
         todo.extend(n.inputs)
-        for a in (*(n.literal or ("", ()))[1], n.size):
+        for a in (*(n.literal or ("", ()))[1], *(n.symbols or ("", ()))[1], n.size):
             for name, v in getattr(a, "names", {}).items():
                 out[sp.Symbol(name, positive=True) if v > 0 else sp.Symbol(name, real=True)] = v
     return out

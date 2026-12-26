@@ -93,7 +93,7 @@ def test_every_source_is_offered_as_a_law():
 
 def test_web_entry_point():
     ok = json.loads(handle_json("/api/evaluate", json.dumps({"graph": EXAMPLE})))["ok"]
-    assert ok["results"]["n1"]["mean"] == 3.5 and "discrete" in ok["python"]
+    assert ok["results"]["n1"]["mean"] == 3.5 and "die" in ok["python"]
     csv = json.loads(handle_json("/api/sample", json.dumps({"graph": EXAMPLE, "nodes": ["n1"], "n": 3})))["ok"]
     assert csv.count("\n") == 4
     assert "vide" in json.loads(handle_json("/api/matrix", '{"name": "a.csv", "data": ""}'))["error"]

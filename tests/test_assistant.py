@@ -52,7 +52,7 @@ def test_nested_blocks_are_created_wired_and_computed():
     g = Graph(out["graph"])
     assert g[g.nodes[out["last"]]["name"]].law().mean == pytest.approx(10 / 36)
     assert "Deux dés" in g.names()
-    assert out["text"] == "J'ajoute « Dé », « Deux dés » (tirages 2, somme) et « Comparer » (>, b = 8)."
+    assert out["text"] == "J'ajoute « Dé », « Deux dés » (tirages 2, somme) et « Comparer A et B » (>, valeur de b 8)."
     spots = [(n["x"], n["y"]) for n in out["graph"]["nodes"]]
     assert len(set(spots)) == 3 and spots[0][0] < spots[1][0] < spots[2][0]
 
@@ -68,7 +68,7 @@ def test_every_french_word_is_understood():
     """Les mots donnés au modèle (blocs, réglages, choix) sont sans ambiguïté et reviennent au bon identifiant."""
     out = node("""const lines = Object.fromEntries(A.grammar(B, []).split("\\n").map(l => [l.split(" ::= ")[0], l]));
         const bad = [];
-        D.blocks.forEach((b, i) => {
+        D.blocks.filter(b => !b.old).forEach((b, i) => {
           const word = lines["b" + i].match(/type\\\\":" \\("\\\\"(.+?)\\\\"/)[1], alts = (lines["b" + i + "p"] ?? "").matchAll(/"\\\\"([^"]+?)\\\\":" (\\([^)]*(?:\\)[^)|]*)*\\)|val|str)/g);
           const params = [...alts]; if (params.length !== b.params.filter(p => !["matrix", "drawing", "lines"].includes(p.kind)).length) bad.push([b.type, params.length]);
           b.params.filter(p => !["matrix", "drawing", "lines"].includes(p.kind)).forEach((p, j) => {
@@ -119,7 +119,7 @@ def test_impossible_actions_change_nothing(action):
 def test_model_is_told_and_limited_to_the_catalog():
     out = node("console.log(JSON.stringify({ i: A.instructions(B), g: A.grammar(B, D.graph.nodes), e: A.grammar(B, []), p: A.projectText(D.graph, B, { n1: { mean: 3.5, std: 1.70783 }, n2: { error: 'cassé' } }, 'n2') }));", graph=PROJECT)
     types = re.findall(r'^b\d+ ::= "\{\\"type\\":" \("\\"(.+?)\\""', out["g"], re.M)
-    assert len(set(types)) == len(catalog())
+    assert len(set(types)) == sum(not b["old"] for b in catalog())
     names = re.findall(r"^(\w+) ::=", out["g"], re.M)
     assert len(set(names)) == len(names) and "root" in names
     assert '\nid ::= "\\"Dé\\"" | "\\"Bruit\\"" | "\\"Écart\\""\n' in out["g"]

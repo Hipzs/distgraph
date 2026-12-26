@@ -1,0 +1,600 @@
+"""Espérance écrite avec les variables du projet : E[X] = a² + b, et non 7.
+
+Elle n'a pas besoin de la loi du résultat : la linéarité suffit pour une somme, l'indépendance pour un produit.
+Un bloc simulé peut donc avoir une espérance exacte. Chaque formule est comparée au calcul numérique,
+et abandonnée si elle ne donne pas la même valeur.
+"""
+from __future__ import annotations
+
+import math
+from functools import lru_cache
+from itertools import combinations
+
+import sympy as sp
+
+from .derivation import Phi
+from .engine import NUMBERS, OPAQUE, RV, NotExact, _is_event
+from .formulas import num
+from .laws import Discrete
+from .literal import DB, HALF, moments, size_of, tex, values_of
+from .literal import expectation as known_line
+from .variables import to_sympy
+
+MOST_TERMS, MOST_POWER, MOST_OPS = 40, 8, 90
+PLAIN = ("detect", "tail")          # lois littérales qui sont des probabilités
+ONE = sp.Integer(1)
+
+
+class Unknown(Exception):
+    """Pas de formule simple."""
+
+
+def _need(ok):
+    if not ok:
+        raise Unknown
+
+
+def bell(x):
+    return sp.exp(-x ** 2 / 2) / sp.sqrt(2 * sp.pi)
+
+
+@lru_cache(2048)
+def _short(e):
+    """La plus courte des deux écritures : telle quelle, ou simplifiée. En LaTeX."""
+    _need(e.count_ops() <= MOST_OPS)
+    e = e.xreplace({f: sp.Symbol(f"@{num(float(f))}@") for f in e.atoms(sp.Float)})
+    plain = e
+    # Développer (1 − x)^100 donnerait des centaines de termes énormes.
+    huge = any(x.base.is_Add and x.exp.is_number and abs(x.exp) > MOST_POWER for x in e.atoms(sp.Pow))
+    if not e.has(sp.Sum) and not huge:
+        e = min((plain, sp.factor_terms(plain), sp.simplify(plain)), key=lambda x: x.count_ops())
+    from .literal import _name
+    names = {s: s.name.strip("@") if s.name.startswith("@") else _name(s.name) for s in e.free_symbols}
+    return sp.latex(e, ln_notation=True, symbol_names=names).replace(r"\operatorname{polygamma}\left(0,", r"\psi\left(").replace(r"\psi^{\left(0\right)}", r"\psi")
+
+
+class Expected:
+    def __init__(self, literal):
+        self.literal, self.solver, self.memo, self.polys = literal, literal.solver, {}, {}
+
+    # --- ce que l'interface affiche --------------------------------------------
+    def line(self, node, law):
+        """{"tex", "value"} : l'espérance en fonction des variables ; {"tex": None} sans forme simple ; None si aucune n'intervient."""
+        if node.dim:
+            if not self.solver.iid(node):
+                return None
+            node, law = node[0], None
+        env = values_of(node)
+        if not env or node.op in ("metric", "versus", "detect") or node.op == "threshold" and not self.literal.law(node):
+            return None
+        try:
+            e = self.mean(node)
+            value = complex(sp.N(e.subs(env).doit()))
+            if law is None:
+                law = self.solver.law(node)
+            self._check(value, law)
+            known = self.literal.law(node)
+            if known and known[0] in ("order", "dbgamma", "rice"):       # écritures habituelles, déjà soignées
+                body = known_line(known, value.real).split(" = ", 1)[-1].rsplit(r" \approx ", 1)[0]
+            else:
+                body = _short(e)
+        except (Unknown, NotExact, ValueError, TypeError, ArithmeticError, AttributeError, IndexError, RecursionError):
+            return {"tex": None}
+        return {"tex": body, "value": [value.real, value.imag] if node.is_complex else value.real} if body else {"tex": None}
+
+    @staticmethod
+    def _check(value, law):
+        got, std = complex(law.mean), float(law.std)
+        _need(math.isfinite(abs(got)) and math.isfinite(abs(value)))
+        # `std` d'une queue très lourde ne se mesure pas bien : la formule n'est alors pas vérifiable
+        margin = 1e-4 * max(std, abs(got), 1e-300) if law.exact else 6 * std / math.sqrt(len(law.samples)) + 1e-9 * abs(got)
+        _need(math.isfinite(margin) and abs(value - got) <= margin)
+
+    # --- calcul ----------------------------------------------------------------
+    def mean(self, node):
+        if node not in self.memo:
+            self.memo[node] = None
+            try:
+                self.memo[node] = self._mean(node)
+            except (Unknown, NotExact):
+                pass
+        _need(self.memo[node] is not None)
+        return self.memo[node]
+
+    def _mean(self, node):
+        law = self.literal.law(node)
+        if law and law[0] not in PLAIN:
+            return self.raw(law, ONE, values_of(node))
+        return self.total(self.poly(node))
+
+    def total(self, poly):
+        """Espérance d'un polynôme en variables aléatoires."""
+        return sp.Add(*(c * self.monomial(dict(m)) for m, c in poly.items()))
+
+    def monomial(self, powers):
+        # Les facteurs doivent être indépendants : aucun tirage commun.
+        leaves = [self.leaves(n) for n in powers]
+        for a, b in combinations(leaves, 2):
+            _need(not any(x is y and (i is None or j is None or i == j) for x, i in a for y, j in b))
+        return sp.Mul(*(self.moment(n, r) for n, r in powers.items()))
+
+    def leaves(self, node):
+        """Tirages de départ : (source, None), ou (vecteur, i) pour un élément indépendant des autres."""
+        out, todo, seen = set(), [node], set()
+        while todo:
+            n = todo.pop()
+            if n in seen or n.op in NUMBERS:
+                continue
+            seen.add(n)
+            if n.op == "component" and n.inputs[0].op in ("source", *OPAQUE):
+                out.add((n.inputs[0], n.params["i"] if self.solver.iid(n.inputs[0]) else None))
+            elif n.op == "source" or n.op in OPAQUE:
+                if not self.point(n):
+                    out.add((n, None))
+            else:
+                todo.extend(n.inputs)
+        return out
+
+    @staticmethod
+    def point(n):
+        return n.op == "source" and isinstance(n.params["law"], Discrete) and n.params["law"].is_point
+
+    def poly(self, node):
+        """{((bloc, puissance), …): coefficient}."""
+        if node not in self.polys:
+            self.polys[node] = self._poly(node)
+        return self.polys[node]
+
+    def _poly(self, node):
+        law, op = self.literal.law(node), node.op
+        if law and law[0] == "const":
+            return {(): law[1]}
+        if self.point(node):
+            return {(): to_sympy(float(node.params["law"].values[0]))}
+        if op in ("add", "sub"):
+            out = {}
+            for k, i in enumerate(node.inputs):
+                for m, c in self.poly(i).items():
+                    out[m] = out.get(m, 0) + (-c if op == "sub" and k else c)
+            _need(len(out) <= MOST_TERMS)
+            return out
+        if op in ("mul", "div"):
+            out = self.poly(node.inputs[0])
+            for i in node.inputs[1:]:
+                p = self.poly(i)
+                if op == "div":
+                    _need(len(p) == 1)
+                    (m, c), = p.items()
+                    p = {tuple((n, -r) for n, r in m): 1 / c}
+                out = self.times(out, p)
+            return out
+        if op == "apply":
+            f, p = node.params["f"], self.poly(node.inputs[0])
+            if f == "square":
+                return self.times(p, p)
+            if len(p) == 1 and f in ("sqrt", "abs") and not node.inputs[0].is_complex:
+                (m, c), = p.items()
+                if all(self.positive(n) for n, _ in m) and float(sp.N(c.subs(values_of(node)))) > 0:
+                    return {tuple((n, r * (HALF if f == "sqrt" else 1)) for n, r in m): sp.sqrt(c) if f == "sqrt" else c}
+        return {((node, ONE),): ONE}
+
+    @staticmethod
+    def times(p, q):
+        out = {}
+        for m, c in p.items():
+            for n, d in q.items():
+                powers = dict(m)
+                for a, r in n:
+                    powers[a] = powers.get(a, 0) + r
+                key = tuple(sorted(((a, r) for a, r in powers.items() if r != 0), key=lambda x: id(x[0])))
+                _need(all(abs(r) <= MOST_POWER for _, r in key))
+                out[key] = out.get(key, 0) + c * d
+        _need(len(out) <= MOST_TERMS)
+        return out
+
+    def positive(self, node):
+        try:
+            law = self.solver.law(node)
+        except NotExact:
+            return False
+        return float(law.values.min() if isinstance(law, Discrete) else law.lo) >= 0
+
+    # --- un seul bloc, à la puissance r ----------------------------------------
+    def moment(self, node, r):
+        if node.op == "apply" and not node.is_complex and node.inputs[0].is_complex:
+            return self.from_complex(node, r)
+        if _is_event(node) and not (node.op == "source" and not node.symbols):
+            _need(r > 0)
+            return self.chance(node)
+        law = self.literal.law(node)
+        if law:
+            return self.raw(law, r, values_of(node))
+        source = node.inputs[0] if node.op == "component" else node
+        if source.symbols:
+            return self.symbolic(*source.symbols, r)
+        way = getattr(self, "_" + node.op, None)
+        if way:
+            try:
+                return way(node, r)
+            except Unknown:
+                pass
+        _need(not values_of(node) and not node.is_complex and r in (1, 2))      # aucune variable ici : un nombre
+        law = self.solver.law(node)
+        mean, std = float(law.mean), float(law.std)
+        _need(math.isfinite(mean) and math.isfinite(std))
+        return sp.Float(mean if r == 1 else mean ** 2 + std ** 2)
+
+    def raw(self, law, r, env):
+        """E[Xʳ] d'une loi littérale."""
+        kind, *p = law
+        real = lambda e: float(sp.N(sp.sympify(e).subs(env)))
+        whole = r.is_Integer and r >= 0
+        if kind == "const":
+            return p[0] ** r
+        if kind == "tail":
+            return self.beyond(law, env)
+        if kind == "normal":
+            _need(whole)
+            return sp.Add(*(sp.binomial(r, 2 * j) * sp.factorial2(2 * j - 1) * p[1] ** j * p[0] ** (r - 2 * j) for j in range(int(r) // 2 + 1)))
+        if kind == "gamma":
+            _need(real(p[0] + r) > 0)
+            return p[1] ** r * (sp.Mul(*(p[0] + j for j in range(int(r)))) if whole else 1 / (p[0] - 1) if r == -1 else sp.gamma(p[0] + r) / sp.gamma(p[0]))
+        if kind == "rayleigh":
+            _need(r > -2)
+            return p[0] ** (r / 2) * sp.gamma(1 + r / 2)
+        if kind == "weibull":
+            _need(real(1 + r / p[0]) > 0)
+            return p[1] ** r * sp.gamma(1 + r / p[0])
+        if kind == "lognormal":
+            return sp.exp(r * p[0] + r ** 2 * p[1] / 2)
+        if kind == "nakagami" and r != 1:
+            return self.raw(("gamma", p[0], p[1] / p[0]), r / 2, env)
+        if kind == "k" and r != 1:
+            _need(r > -2)
+            return sp.gamma(1 + r / 2) * self.raw(("gamma", p[0], p[1] / p[0]), r / 2, env)
+        if kind == "uniform":
+            a, b = p
+            if whole:
+                return sp.Add(*(a ** i * b ** (r - i) for i in range(int(r) + 1))) / (r + 1)
+            _need(real(a) > 0 or real(a) == 0 and r > -1)
+            return sp.log(b / a) / (b - a) if r == -1 else (b ** (r + 1) - a ** (r + 1)) / ((r + 1) * (b - a))
+        if kind == "rice" and whole and r % 2 == 0:
+            return self.raw(("ncx2", ONE, p[0] ** 2, p[1]), r / 2, env)
+        if kind == "order":
+            return self.ranked(*p, r)
+        if kind in ("circle", "noisy", "cn"):
+            _need(whole)
+            return p[0] ** r if kind == "cn" else sp.Integer(0)
+        _need(r in (1, 2) and kind != "detect")
+        if kind == "student":
+            _need(real(p[0]) > r)
+        mean, var = moments(law)
+        return mean if r == 1 else mean ** 2 + var
+
+    def ranked(self, inner, n, k, r):
+        """Le k-ième plus grand de n tirages."""
+        kind, *p = inner
+        if sp.simplify(n - k) == 0:         # le plus petit
+            if kind == "gamma" and p[0] == 1:
+                return self.raw(("gamma", ONE, p[1] / n), r, {})
+            if kind == "rayleigh":
+                return self.raw(("rayleigh", p[0] / n), r, {})
+            if kind == "weibull":
+                return self.raw(("weibull", p[0], p[1] * n ** (-1 / p[0])), r, {s: 1 for s in p[0].free_symbols})
+        _need(r == 1)
+        if kind == "gamma" and p[0] == 1:
+            j = sp.Symbol("j", integer=True, positive=True)
+            return p[1] * (sp.Add(*(sp.Rational(1, i) for i in range(int(k), int(n) + 1))) if n.is_Integer and k.is_Integer and n <= 50 else sp.Sum(1 / j, (j, k, n)))
+        _need(kind == "uniform")
+        return p[0] + (p[1] - p[0]) * (n - k + 1) / (n + 1)
+
+    @staticmethod
+    def symbolic(name, args, r):
+        """Lois de départ qui n'ont pas de formule littérale complète."""
+        p = list(map(to_sympy, args))
+        whole = r.is_Integer and r > 0
+        if name == "discrete":
+            values, probs = p[:len(p) // 2], p[len(p) // 2:]
+            _need(whole)
+            mass = sp.simplify(sp.Add(*probs))
+            return sp.Add(*(v ** r * q for v, q in zip(values, probs))) / mass
+        if name == "beta":
+            _need(whole)
+            return sp.Mul(*((p[0] + j) / (p[0] + p[1] + j) for j in range(int(r))))
+        _need(r == 1 or r == 2 and name in ("die", "binom", "poisson"))
+        if name == "die":
+            return (p[0] + 1) / 2 if r == 1 else (p[0] + 1) * (2 * p[0] + 1) / 6
+        if name == "binom":
+            return p[0] * p[1] if r == 1 else p[0] * p[1] * (1 - p[1]) + p[0] ** 2 * p[1] ** 2
+        if name == "poisson":
+            return p[0] if r == 1 else p[0] + p[0] ** 2
+        if name == "gumbel":
+            return p[0] + sp.EulerGamma * p[1]
+        if name == "gev":
+            return p[0] + p[1] * (sp.gamma(1 - p[2]) - 1) / p[2]
+        if name == "pert":
+            return (p[0] + 4 * p[1] + p[2]) / 6
+        if name == "triangle":
+            return sp.Add(*p) / 3
+        _need(name == "quantiles")
+        return p[1] + (p[0] + p[2] - 2 * p[1]) / (sp.Rational(8, 5) * sp.log(9))
+
+    def from_complex(self, node, r):
+        """Module carré, partie réelle ou imaginaire d'une somme de complexes indépendants."""
+        law = self.literal.law(node)
+        if law:
+            return self.raw(law, r, values_of(node))
+        x, f = node.inputs[0], node.params["f"]
+        _need(r == 1 and f in ("abs2", "real", "imag"))
+        if f != "abs2":
+            return self.mean(x) if f == "real" else sp.Integer(0)       # toutes les constantes littérales sont réelles
+        p = self.poly(x)
+        _need(all(sum(k for _, k in m) <= 1 for m in p))
+        parts = [(m[0][0], c) for m, c in p.items() if m]
+        self.monomial({n: ONE for n, _ in parts})       # refuse les tirages communs
+        laws = [self.literal.law(n) for n, _ in parts]
+        _need(all(laws))
+        return self.mean(x) ** 2 + sp.Add(*(c ** 2 * moments(l)[1] for (_, c), l in zip(parts, laws)))
+
+    # --- probabilités ----------------------------------------------------------
+    def chance(self, node):
+        if node.op == "source":
+            if node.symbols:
+                return self.symbolic(*node.symbols, ONE)
+            return to_sympy(float(node.params["law"].mean))
+        if node.op == "sub":
+            return 1 - self.chance(node.inputs[1])
+        if node.op in ("gt", "ge"):
+            return self.compared(*node.inputs)
+        _need(node.op in ("kth", "mul"))
+        xs, k = node.inputs, node.params["k"] if node.op == "kth" else len(node.inputs)
+        if len(xs) == 1:
+            return self.chance(xs[0])
+        try:
+            self.monomial({x: ONE for x in xs})
+        except Unknown:
+            return self.outside(xs, k)
+        ps = [self.chance(x) for x in xs]
+        if k == len(xs):
+            return sp.Mul(*ps)
+        if k == 1:
+            return 1 - sp.Mul(*(1 - p for p in ps))
+        _need(len(xs) <= 4)
+        return sp.Add(*(sp.Mul(*(p if i in s else 1 - p for i, p in enumerate(ps))) for j in range(k, len(xs) + 1) for s in combinations(range(len(xs)), j)))
+
+    def outside(self, xs, k):
+        """X < bas ou X > haut, avec bas < haut : les deux cas s'excluent. Et bas < X < haut, le contraire."""
+        _need(len(xs) == 2 and all(x.op in ("gt", "ge") for x in xs))
+        low = next((x for x in xs if self.point(x.inputs[0])), None)        # (seuil > X)
+        high = next((x for x in xs if self.point(x.inputs[1])), None)       # (X > seuil)
+        _need(low is not None and high is not None and low.inputs[1] is high.inputs[0])
+        a, b = (float(n.params["law"].values[0]) for n in (low.inputs[0], high.inputs[1]))
+        p = self.chance(low) + self.chance(high)
+        _need(a < b if k == 1 else a > b)
+        return p if k == 1 else p - 1
+
+    def compared(self, a, b):
+        """P(a > b)."""
+        gap = self.literal.law(RV("sub", (a, b)))
+        if gap and gap[0] == "normal":
+            return Phi(gap[1] / sp.sqrt(gap[2]))
+        la, lb = self.literal.law(a), self.literal.law(b)
+        _need(la and lb)
+        env = values_of(a) | values_of(b)
+        if "const" in (la[0], lb[0]):
+            above = lb[0] == "const"
+            x, l, s = (a, la, lb[1]) if above else (b, lb, la[1])
+            low = float(self.solver.law(x).cdf(float(sp.N(s.subs(env)))))
+            _need(0 < low < 1)          # hors du support, la formule ne vaut plus
+            F = self.cdf(l, s)
+            return 1 - F if above else F
+        self.monomial({a: ONE, b: ONE})
+        _need(la[0] == lb[0] == "gamma" and la[1] == lb[1] == 1)
+        return la[2] / (la[2] + lb[2])
+
+    def beyond(self, law, env):
+        _, l, s, above = law
+        F = self.cdf(l, s)
+        return 1 - F if above else F
+
+    def cdf(self, l, s):
+        kind, *p = l
+        if kind == "normal":
+            return Phi((s - p[0]) / sp.sqrt(p[1]))
+        if kind == "lognormal":
+            return Phi((sp.log(s) - p[0]) / sp.sqrt(p[1]))
+        if kind == "gamma":
+            return 1 - sp.exp(-s / p[1]) if p[0] == 1 else sp.lowergamma(p[0], s / p[1]) / sp.gamma(p[0])
+        if kind == "rayleigh":
+            return 1 - sp.exp(-s ** 2 / p[0])
+        if kind == "weibull":
+            return 1 - sp.exp(-(s / p[1]) ** p[0])
+        if kind == "nakagami":
+            return self.cdf(("gamma", p[0], p[1] / p[0]), s ** 2)
+        if kind == "uniform":
+            return (s - p[0]) / (p[1] - p[0])
+        if kind == "dbgamma":
+            return self.cdf(("gamma", *p), 10 ** (s / 10))
+        _need(kind == "order" and (p[2] == 1 or sp.simplify(p[1] - p[2]) == 0))
+        F = self.cdf(p[0], s)
+        return F ** p[1] if p[2] == 1 else 1 - (1 - F) ** p[1]
+
+    # --- blocs, à la puissance r -----------------------------------------------
+    def power(self, node, r):
+        """E[nodeʳ]."""
+        if r == 1:
+            return self.mean(node)
+        p = self.poly(node)
+        if r.is_Integer and r > 0:
+            out = p
+            for _ in range(int(r) - 1):
+                out = self.times(out, p)
+            return self.total(out)
+        _need(len(p) == 1)
+        (m, c), = p.items()
+        return c ** r * self.monomial({n: k * r for n, k in m})
+
+    def _where(self, node, r):
+        cond, a, b = node.inputs
+        _need(_is_event(cond))
+        for x in (a, b):
+            if not self.point(x):
+                self.monomial({cond: ONE}) if x is cond else None
+                _need(not {l for l, _ in self.leaves(cond)} & {l for l, _ in self.leaves(x)})
+        p = self.chance(cond)
+        return p * self.power(a, r) + (1 - p) * self.power(b, r)
+
+    def _compound(self, node, r):
+        _need(r == 1)
+        return self.mean(node.inputs[0]) * self.mean(node.inputs[1])
+
+    def _repeat(self, node, r):
+        return self.gathered(node.inputs[0], node.params["agg"], *map(to_sympy, node.literal[1]), r)
+
+    def _reduce(self, node, r):
+        x = node.inputs[0]
+        if not self.solver.iid(x):
+            _need(r == 1 and node.params["agg"] in ("sum", "mean") and x.dim <= 12)
+            out = sp.Add(*(self.mean(x[i]) for i in range(x.dim)))
+            return out / x.dim if node.params["agg"] == "mean" else out
+        return self.gathered(x[0], node.params["agg"], to_sympy(size_of(x)), to_sympy(node.literal[1][0]), r)
+
+    def _component(self, node, r):
+        x = node.inputs[0]
+        _need(x.op == "repeat")
+        return self.gathered(x.inputs[0][node.params["i"]], x.params["agg"], *map(to_sympy, x.literal[1]), r)
+
+    def gathered(self, x, agg, n, k, r):
+        if agg in ("sum", "mean"):
+            scale = 1 if agg == "sum" else n ** -r
+            if r == 1:
+                return scale * n * self.mean(x)
+            _need(r == 2)
+            return scale * (n * self.power(x, r) + n * (n - 1) * self.mean(x) ** 2)
+        _need(agg in ("kth_largest", "kth_smallest"))
+        k = k if agg == "kth_largest" else sp.simplify(n - k + 1)
+        if _is_event(x):
+            p = self.chance(x)
+            _need(k == 1 or k == n)
+            return p ** n if k == n else 1 - (1 - p) ** n
+        law = self.literal.law(x)
+        _need(law)
+        return self.ranked(law, n, k, r)
+
+    def _kth(self, node, r):
+        """Le plus grand ou le plus petit de plusieurs blocs."""
+        _need(r == 1)
+        xs, k = node.inputs, node.params["k"]
+        if len(xs) == 1:
+            return self.mean(xs[0])
+        laws = [self.literal.law(x) for x in xs]
+        if all(l and l[0] == "gamma" and l[1] == 1 for l in laws) and k in (1, len(xs)):
+            self.monomial({x: ONE for x in xs})
+            rates = [1 / l[2] for l in laws]
+            if k == len(xs):
+                return 1 / sp.Add(*rates)
+            _need(len(xs) <= 4)
+            return sp.Add(*((-1) ** (j + 1) / sp.Add(*s) for j in range(1, len(xs) + 1) for s in combinations(rates, j)))
+        _need(len(xs) == 2)
+        a, b = xs
+        gap = self.literal.law(RV("sub", (a, b)))
+        if gap and gap[0] == "normal":          # formule de Clark, entrées liées comprises
+            s = sp.sqrt(gap[2])
+            z = gap[1] / s
+            most = self.mean(a) * Phi(z) + self.mean(b) * Phi(-z) + s * bell(z)
+            least = self.mean(a) * Phi(-z) + self.mean(b) * Phi(z) - s * bell(z)
+            return most if k == 1 else least
+        if laws[0] and laws[0][0] == "const":
+            (a, b), laws = (b, a), laws[::-1]
+        _need(all(laws) and laws[1][0] == "const")
+        l, c = laws[0], laws[1][1]
+        cut = float(sp.N(c.subs(values_of(node))))
+        x = self.solver.law(a)
+        _need(x.lo < cut < x.hi)
+        if l[0] == "gamma" and l[1] == 1:
+            over = l[2] * sp.exp(-c / l[2])             # E[max(X − c, 0)]
+        elif l[0] == "uniform":
+            over = (l[2] - c) ** 2 / (2 * (l[2] - l[1]))
+        else:
+            raise Unknown
+        return c + over if k == 1 else self.mean(a) - over
+
+    def _apply(self, node, r):
+        x, f = node.inputs[0], node.params["f"]
+        _need(r == 1 and not x.is_complex)
+        law = self.literal.law(x)
+        if f == "abs":
+            _need(law and law[0] == "normal")
+            m, s = law[1], sp.sqrt(law[2])
+            return 2 * s * bell(m / s) + (m * (2 * Phi(m / s) - 1) if m != 0 else 0)
+        if f == "exp":
+            out, env = ONE, values_of(x)
+            p = self.poly(x)
+            self.monomial({n: ONE for m in p for n, _ in m})
+            for m, c in p.items():
+                _need(len(m) <= 1 and all(k == 1 for _, k in m))
+                out *= self.grown(m[0][0], c, env) if m else sp.exp(c)
+            return out
+        _need(f in ("log", "db", "db20"))
+        p = self.poly(x)
+        _need(len(p) == 1)
+        (m, c), = p.items()
+        out = sp.log(c) + sp.Add(*(k * self.logged(n) for n, k in m))
+        return out * (1 if f == "log" else DB if f == "db" else 2 * DB)
+
+    def grown(self, node, c, env):
+        """E[exp(c X)]."""
+        law = self.literal.law(node)
+        real = lambda e: float(sp.N(sp.sympify(e).subs(env)))
+        if law and law[0] == "normal":
+            return sp.exp(c * law[1] + c ** 2 * law[2] / 2)
+        if law and law[0] == "gamma":
+            _need(real(c * law[2]) < 1)
+            return (1 - c * law[2]) ** -law[1]
+        if law and law[0] == "uniform":
+            return (sp.exp(c * law[2]) - sp.exp(c * law[1])) / (c * (law[2] - law[1]))
+        _need(node.symbols and node.symbols[0] in ("poisson", "binom", "discrete"))
+        p = list(map(to_sympy, node.symbols[1]))
+        if node.symbols[0] == "poisson":
+            return sp.exp(p[0] * (sp.exp(c) - 1))
+        if node.symbols[0] == "binom":
+            return (1 - p[1] + p[1] * sp.exp(c)) ** p[0]
+        half = len(p) // 2
+        return sp.Add(*(q * sp.exp(c * v) for v, q in zip(p[:half], p[half:]))) / sp.simplify(sp.Add(*p[half:]))
+
+    def logged(self, node):
+        """E[ln X]."""
+        law = self.literal.law(node)
+        if not law:
+            _need(node.symbols and node.symbols[0] == "beta")
+            a, b = map(to_sympy, node.symbols[1])
+            return sp.digamma(a) - sp.digamma(a + b)
+        kind, *p = law
+        if kind == "gamma":
+            return sp.log(p[1]) + (-sp.EulerGamma if p[0] == 1 else sp.digamma(p[0]))
+        if kind == "lognormal":
+            return p[0]
+        if kind == "weibull":
+            return sp.log(p[1]) - sp.EulerGamma / p[0]
+        if kind == "rayleigh":
+            return (sp.log(p[0]) - sp.EulerGamma) / 2
+        _need(kind == "uniform" and self.positive(node))
+        return (p[1] * sp.log(p[1]) - p[0] * sp.log(p[0])) / (p[1] - p[0]) - 1
+
+    def _given(self, node, r):
+        """X sachant X > c, ou X < c."""
+        x, cond = node.inputs
+        _need(r == 1 and cond.op in ("gt", "ge") and x in cond.inputs)
+        above = cond.inputs[0] is x
+        law, cut = self.literal.law(x), self.literal.law(cond.inputs[1 if above else 0])
+        _need(law and cut and cut[0] == "const")
+        c, inside = cut[1], self.solver.law(x)
+        _need(inside.lo < float(sp.N(c.subs(values_of(node)))) < inside.hi)
+        if law[0] == "normal":
+            s = sp.sqrt(law[2])
+            z = (c - law[1]) / s
+            return law[1] + s * bell(z) / Phi(-z) if above else law[1] - s * bell(z) / Phi(z)
+        if law[0] == "uniform":
+            return (c + law[2 if above else 1]) / 2
+        _need(law[0] == "gamma" and law[1] == 1)
+        return c + law[2] if above else law[2] - c / (sp.exp(c / law[2]) - 1)

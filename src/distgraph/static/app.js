@@ -63,7 +63,7 @@ function register() {
 const typeOf = r => !r || r.error ? null : r.complex ? "complex" : "real";
 const NATURES = { point: "nombre fixe", discrete: "discret", continuous: "continu", mixed: "mixte" };
 const typeName = r => (r.complex ? "complexe " : "") + (NATURES[r.nature] ?? (r.complex ? "" : "réel")) + (r.vector ? " × " + r.dim : "");
-const mean = r => !r.complex ? withUnit(r.mean, r.unit)
+const mean = r => typeof r.mean === "number" || !r.complex ? withUnit(r.mean, r.unit)
   : `${fmt(r.mean[0], 3)} ${r.mean[1] < 0 ? "−" : "+"} ${fmt(Math.abs(r.mean[1]), 3)} i${r.unit ? " " + r.unit : ""}`;
 const node = id => graph.nodes.find(n => n.id === id);
 // Deux moteurs possibles : le serveur local, ou Python dans le navigateur (site web).
@@ -260,7 +260,7 @@ const PANELS = {
     params: [{ name: "view", label: "Affichage", default: "pdf", kind: "choice", min: null, max: null, choices: [["pdf", "densité (PDF)"], ["cdf", "répartition (CDF)"], ["tail", "queue 1 − F, échelle log"], ["quantiles", "quantiles"], ["hazard", "taux de risque"]] },
       { name: "part", label: "Regarder", default: "abs", kind: "choice", min: null, max: null, choices: [["abs", "module"], ["real", "partie réelle"], ["imag", "partie imaginaire"], ["phase", "phase"]] },
       { name: "element", label: "Élément", default: 1, kind: "int", min: 1, max: 256, choices: [] }] },
-  curve: { label: "Courbe", inputs: [{ name: "résultats", accepts: "réel" }], variadic: true, help: "Recalcule les blocs branchés pour chaque valeur d'une variable, et trace leur résultat." },
+  curve: { label: "Courbe selon une variable", inputs: [{ name: "résultats", accepts: "réel" }], variadic: true, help: "Recalcule les blocs branchés pour chaque valeur d'une variable, et trace leur résultat." },
   map: { label: "Carte en couleurs", inputs: [{ name: "résultat", accepts: "réel" }], help: "Colore un résultat selon deux variables : tu vois d'un coup d'œil la zone qui marche." },
 };
 for (const [type, p] of Object.entries(PANELS)) Object.assign(p, { type, group: "Affichage", panel: true, output: "", outputs: [], fallback: {}, variadic: !!p.variadic, law: null, params: p.params ?? [] });
@@ -901,7 +901,7 @@ function renderVariables() {
   add.onclick = () => {
     newVariable(); changed(); $("#variables .row:last-of-type input").select();
   };
-  $("#variables").replaceChildren(el("h2", {}, inside.length ? "Réglages du bloc" : "Variables"), ...list.map((v, i) => {
+  $("#variables").replaceChildren(folding(inside.length ? "Réglages du bloc" : "Variables", ...list.map((v, i) => {
     const name = el("input", { value: v.name, "aria-label": "Nom de la variable" }), value = el("input", { value: valueText(v), inputMode: v.unit ? "text" : "decimal", title: "Tu peux écrire une unité : 5 mV", "aria-label": "Valeur de " + v.name });
     name.dataset.key = `var${i}:name`; value.dataset.key = `var${i}:value`;
     name.onchange = () => {
@@ -929,7 +929,7 @@ function renderVariables() {
     const drop = el("button", { className: "remove", "aria-label": "Supprimer la variable " + v.name }, "×");
     drop.onclick = () => { list.splice(i, 1); changed(); };
     return el("div", { className: "row" }, name, "=", value, drop);
-  }), add, paletteItem("sliders", "Curseurs", PANELS.sliders.help));
+  }), add, paletteItem("sliders", "Curseurs", PANELS.sliders.help)));
 }
 
 // --- graphe ----------------------------------------------------------------
@@ -941,6 +941,28 @@ function add(type, at) {
   insert(type, b.label, defaults(b), (x - r.x - view.x) / view.k - 124, (y - r.y - view.y) / view.k - (at ? 16 : 90));
   if (small.matches) { sheet(""); zoomTo(selected); }
 }
+// Groupes de la colonne de gauche : repliables, et ce choix reste dans ce navigateur.
+const FOLDS = "distgraph-replis", LATER = new Set(["Évolution et files", "Risque et fiabilité", "Mesures et essais", "Radar et télécoms"]);        // groupes de métier, repliés au départ
+let folds = {};
+try { folds = JSON.parse(localStorage.getItem(FOLDS)) ?? {}; } catch { /* stockage refusé : réglage de départ */ }
+const unfolded = title => folds[title] ?? !LATER.has(title);
+function folding(title, ...rows) {
+  const d = el("details", { open: unfolded(title) }, el("summary", {}, el("h2", {}, title)), el("div", { className: "fold" }, ...rows));
+  d.dataset.group = title;
+  d.ontoggle = () => { if (d.isConnected && d.open !== unfolded(title)) { folds[title] = d.open; keepFolds(); } };
+  return d;
+}
+const groups = () => [...document.querySelectorAll("#palette details")];
+function keepFolds() {
+  try { localStorage.setItem(FOLDS, JSON.stringify(folds)); } catch { /* le choix ne vaut que pour cette visite */ }
+  foldLabel();
+}
+function foldLabel() { $("#fold-all").textContent = groups().some(d => unfolded(d.dataset.group)) ? "Tout replier" : "Tout déplier"; }
+$("#fold-all").onclick = () => {
+  const open = !groups().some(d => d.open);
+  for (const d of groups()) { folds[d.dataset.group] = open; d.open = open; }
+  keepFolds();
+};
 // Entrée de la palette : un clic ajoute au centre, un glissement pose le bloc où on le lâche.
 function paletteItem(type, label, title) {
   const b = el("button", { className: "item", title: title + " Clique, ou glisse vers le graphe." }, label);
@@ -1073,6 +1095,7 @@ function renderNode(n) {
   if (n.type === "map") box.append(...mapRows(n));
   for (const p of b.params) {
     if (p.name === "k" && (n.type === "repeat" || n.type === "reduce") && !/^(kth|sum_)/.test(n.params.agg)) continue;
+    if (n.type === "reduce" && p.name === "i" && n.params.agg !== "element") continue;
     if (WHEN[n.type]?.[p.name]?.(n.params) === false) continue;
     if (p.name === "m" && n.type === "modulus" && n.params.phase !== "psk") continue;
     if (n.type === "vector" && (p.name === "cov" ? n.params.corr === "iid" : ["n", "var"].includes(p.name) && n.params.corr !== "iid")) continue;
@@ -1147,8 +1170,15 @@ function showResult(n) {
   if (r.versus) return box.replaceChildren(versusChart(n, r.versus, true) ?? "", el("div", { className: "mean" }, el("span", {}, VERSUS[r.versus.kind].label(r.versus) + " ", el("b", {}, versusValue(r))), way(r)));
   const head = r.report && R.headline(r.report);
   if (r.metric !== undefined && head) return box.replaceChildren(R.mini(r.report) ?? "", el("div", { className: "mean" }, el("span", {}, head[0] + " ", el("b", {}, head[1])), way(r)));
+  const symbolic = r.expected?.tex && !r.vector && !r.detection && /[a-zA-Z]/.test(r.expected.tex);
   box.replaceChildren(r.detection ? rocChart(r.detection, true) : sparkline(r.plot), ...(head ? [el("div", { className: "mean" }, el("span", {}, head[0] + " ", el("b", {}, head[1])))] : []),
-    el("div", { className: "mean" }, r.vector ? el("span", {}, "dim = ", el("b", {}, r.dim)) : r.detection ? el("span", { title: "Probabilité de détection" }, "Pd ", el("b", {}, prob(r.detection.pd)), ...(offTarget(r.detection) ? [el("small", { className: "real-pfa", title: "Le seuil ne peut pas atteindre exactement la fausse alarme demandée" }, `Pfa réelle ${prob(r.detection.pfa)}, demandée ${prob(r.detection.target)}`)] : [])) : el("span", { title: "Espérance" }, "𝔼 = ", el("b", {}, mean(r))), way(r)));
+    el("div", { className: "mean" }, r.vector ? el("span", {}, "dim = ", el("b", {}, r.dim)) : r.detection ? el("span", { title: "Probabilité de détection" }, "Pd ", el("b", {}, prob(r.detection.pd)), ...(offTarget(r.detection) ? [el("small", { className: "real-pfa", title: "Le seuil ne peut pas atteindre exactement la fausse alarme demandée" }, `Pfa réelle ${prob(r.detection.pfa)}, demandée ${prob(r.detection.target)}`)] : [])) : symbolic ? el("span", { title: "Valeur actuelle de l'espérance" }, "≈ ", el("b", {}, mean({ ...r, mean: r.expected.value }))) : el("span", { title: "Espérance" }, "𝔼 = ", el("b", {}, mean(r))), way(r)));
+  if (symbolic) {
+    const f = el("span", {}, "𝔼 = ", el("b", {}, math(r.expected.tex, false))), line = el("div", { className: "symbolic", title: "Espérance en fonction de tes variables ; en entier dans le panneau de droite" }, f);
+    box.querySelector(".mean:last-of-type").before(line);
+    const k = line.clientWidth / f.offsetWidth;
+    if (k < 1) f.style.transform = `scale(${Math.max(k, .6)})`;
+  }
   const main = r.literal?.lines[0] ?? r.formula[0] ?? r.marginal?.[0];
   if (main) {
     const f = el("span", {}, math(main, false), r.formula.length && !r.iid ? "" : " (chaque élément)"), line = el("div", { className: "formula", title: "Formule exacte ; détail dans le panneau de droite" }, f);
@@ -1992,10 +2022,13 @@ function detail() {
   if (r?.expectation && !r.detection) formulas.push(el("h2", {}, r.marginal?.length || r.iid ? "𝔼 de chaque élément" : "𝔼"), el("div", { className: "formulas" }, math(r.expectation)));
   if (r?.given > 0) formulas.push(el("p", {}, `La condition est vraie dans ${pct(r.given)} des cas. La sortie est un nouveau tirage, indépendant de X.`));
   if (r?.literal) {
-    formulas[0].textContent = "Avec les valeurs actuelles";
+    formulas[0].textContent = "Formule avec les valeurs actuelles";
     formulas.unshift(el("h2", {}, "Formule avec tes variables"),
-      el("div", { className: "formulas" }, ...r.literal.lines.map(f => math(f)), ...(r.literal.expectation ? [math(r.literal.expectation)] : [])));
+      el("div", { className: "formulas" }, ...r.literal.lines.map(f => math(f)), ...(!r.expected?.tex && r.literal.expectation ? [math(r.literal.expectation)] : [])));
   }
+  if (r?.expected && !r.detection) formulas.unshift(el("h2", {}, (r.vector ? "𝔼 de chaque élément" : "𝔼") + " en fonction de tes variables"), r.expected.tex
+    ? el("div", { className: "formulas" }, math("E[X] = " + r.expected.tex), el("p", {}, "Avec les valeurs actuelles : ", el("b", {}, mean({ ...r, mean: r.expected.value })), r.exact ? "" : ". Cette formule est exacte, même si le reste du bloc est simulé."))
+    : el("p", {}, "Pas de formule simple avec tes variables ici : seule la valeur est connue."));
   if (r && !r.error && !r.vector && !r.complex && !r.versus && r.metric === undefined) formulas.push(...developing(n, r));
   if (r?.report && r.metric === undefined) parts.push(...R.full(r.report));
   if (r?.error) parts.push(el("div", { className: "error" }, r.error));
@@ -2006,7 +2039,7 @@ function detail() {
     parts.push(...formulas, el("h2", {}, of + " : 5 à 95 %, et médiane"), bandChart(r),
       el("h2", {}, r.complex ? "Corrélation entre éléments (module)" : "Corrélation entre éléments"), ...heatmap(r));
     if (!r.exact) parts.push(el("p", {}, `Simulé sur ${r.n.toLocaleString("fr-FR")} tirages ; quantiles et corrélations estimés sur ${r.rows.toLocaleString("fr-FR")}.`));
-    parts.push(el("p", {}, "Branche « Résumer le vecteur » pour un maximum ou un k-ième élément, ou « Élément i » pour une seule valeur."), ...sampling(n),
+    parts.push(el("p", {}, "Branche « Résumer le vecteur » pour un maximum, un k-ième élément ou un seul de ses éléments."), ...sampling(n),
       el("details", { open: !!open }, el("summary", {}, "Table des éléments"), el("div", { className: "scroll" },
         table(["i", "𝔼", "Écart-type", "5 %", "50 %", "95 %"], r.std.map((s, i) => [i + 1, r.complex ? mean({ complex: true, mean: [r.mean.re[i], r.mean.im[i]] }) : fmt(r.mean.re[i]), fmt(s), ...["lo", "mid", "hi"].map(k => fmt(r.plot[k][i], 3))])))));
   } else if (r?.versus) {
@@ -2022,7 +2055,7 @@ function detail() {
     const stat = (l, v) => el("div", {}, el("span", {}, l), el("b", {}, v));
     parts.push(el("div", { className: "stats two" }, stat("𝔼", mean(r)), stat("Écart-type √E|z − μ|²", fmt(r.std))), ...(r.adc ? converted(r.adc) : []), ...formulas, cloud(r.plot),
       el("p", {}, `${r.plot.x.length} points tirés. ` + (r.exact ? "𝔼 et écart-type exacts." : `𝔼 et écart-type simulés sur ${r.n.toLocaleString("fr-FR")} tirages.`)),
-      el("p", {}, "Pour une courbe, un maximum ou un k-ième élément, ajoute un bloc « Fonction » : module, module carré, partie réelle…"),
+      el("p", {}, "Pour une courbe, un maximum ou un k-ième élément, ajoute un bloc « Appliquer une fonction » : module, module carré, partie réelle…"),
       ...sampling(n),
       el("details", { open: !!open }, el("summary", {}, "Table des points"),
         el("div", { className: "scroll" }, table(["Re", "Im", "Module"], r.plot.x.map((x, i) => [fmt(x), fmt(r.plot.y[i]), fmt(Math.hypot(x, r.plot.y[i]))])))));
@@ -2156,7 +2189,7 @@ function assistant() {
 const button = (label, run, props = {}) => { const b = el("button", props, label); b.onclick = run; return b; };
 const SHELF = "distgraph-blocs";        // la librairie de cette personne, dans son navigateur, commune à tous ses projets
 let library = {}, picked = null;
-try { library = JSON.parse(localStorage.getItem(SHELF)) ?? {}; } catch { /* stockage refusé : librairie vide */ }
+try { library = JSON.parse(localStorage.getItem(SHELF)) ?? {}; for (const p of Object.values(library)) p.custom = normalize({ custom: p.custom }).custom; } catch { /* stockage refusé : librairie vide */ }
 function shelve(change) {
   const before = { ...library };
   change();
@@ -2170,11 +2203,11 @@ function renderMine() {
   const all = { ...Object.fromEntries(Object.entries(library).map(([id, p]) => [id, C.describe(id, p.custom[id])])), ...Object.fromEntries(Object.keys(root.custom).map(id => [id, blocks[id]])) };
   // Un bloc ne peut pas se contenir lui-même.
   const fits = id => !inside.some(p => p in C.closure([{ type: id }], { ...library[id]?.custom, ...root.custom }));
-  $("#mine").replaceChildren(el("h2", {}, "Mes blocs"), ...Object.entries(all).filter(([id]) => fits(id)).map(([id, b]) => {
+  $("#mine").replaceChildren(folding("Mes blocs", ...Object.entries(all).filter(([id]) => fits(id)).map(([id, b]) => {
     const item = paletteItem(id, b.label, b.help);
     if (!library[id]) return item;
     return el("div", { className: "row" }, item, button("×", () => confirm(`Retirer « ${b.label} » de ta librairie ? Les projets qui l'utilisent le gardent.`) && shelve(() => { delete library[id]; }), { className: "remove", "aria-label": `Retirer ${b.label} de la librairie` }));
-  }), button("Créer un bloc", () => { if (small.matches) sheet(""); graph.nodes.length ? pick(selected ? [selected] : []) : make([]); }));
+  }), button("Créer un bloc", () => { if (small.matches) sheet(""); graph.nodes.length ? pick(selected ? [selected] : []) : make([]); })));
   $("#edges").hidden = !inside.length;
   // Bandeau : où l'on est.
   const def = graph, bar = $("#inside");
@@ -2376,7 +2409,7 @@ function editMatrix(n) {
 function normalize(g) {
   const { matrices: _, ...rest } = g, out = { ...rest, nodes: g.nodes ?? [], edges: g.edges ?? [], variables: g.variables ?? [] };
   if (!("label" in g)) out.custom = Object.fromEntries(Object.entries(g.custom ?? {}).map(([k, def]) => [k, normalize({ label: "Bloc", help: "", inputs: [], outputs: [], ...def })]));
-  out.nodes.forEach((n, i) => { n.params ??= {}; if (n.type === "vector" && n.params.cov) n.params.corr ??= "matrix"; n.x ??= 40 + 290 * (i % 4); n.y ??= 40 + 300 * Math.floor(i / 4); });
+  out.nodes.forEach((n, i) => { n.params ??= {}; if (n.type === "vector" && n.params.cov) n.params.corr ??= "matrix"; if (n.type === "component") { n.type = "reduce"; n.params = { agg: "element", k: 2, i: n.params.i ?? 1 }; } n.x ??= 40 + 290 * (i % 4); n.y ??= 40 + 300 * Math.floor(i / 4); });
   out.edges.forEach(e => e.port ??= 0);
   return out;
 }
@@ -2443,17 +2476,14 @@ for (const group of new Set(project.examples.map(e => e.group)))
     return b;
   })));
 $("#file").textContent = project.file; document.title = project.file + " · distgraph";
-$("#palette").append(el("h2", {}, "Apprendre"), button("Usages par métier", () => teach(trades)), button("Quelle loi choisir ?", () => teach(() => guide("start"))), button("Fiches des lois", () => teach(sheets)), button("Lexique", () => teach(lexicon)));
-$("#palette").append(el("h2", {}, "Affichage"), paletteItem("scope", "Scope", PANELS.scope.help), paletteItem("profile", PANELS.profile.label, PANELS.profile.help), paletteItem("curve", "Courbe", PANELS.curve.help), paletteItem("map", "Carte en couleurs", PANELS.map.help));
-const LATER = new Set(["Évolution et files", "Risque et fiabilité", "Mesures et essais", "Radar et télécoms"]);        // groupes de métier, repliés
-for (const g of new Set(project.blocks.map(b => b.group))) {
-  if (g === "Entrées et sorties") { $("#edges").append(el("h2", {}, g), ...project.blocks.filter(b => b.group === g).map(b => paletteItem(b.type, b.label, b.help))); continue; }
-  const quiet = LATER.has(g), fold = quiet ? el("details", {}, el("summary", {}, el("h2", {}, g))) : null, rows = fold && el("div", { className: "fold" }), put = (...x) => (rows ?? $("#palette")).append(...x);
-  fold?.append(rows);
-  if (fold) $("#palette").append(fold); else $("#palette").append(el("h2", {}, g));
-  if (g === "Sources") $("#palette").append(paletteItem("normal", "Source", "Une valeur aléatoire ; la loi se choisit dans le bloc."), button("Mesures (CSV, Excel)…", measures, { title: "Importe tes mesures et trouve la loi qui leur ressemble." }));
-  else for (const b of project.blocks.filter(b => b.group === g)) put(paletteItem(b.type, b.label, b.help));
+$("#palette").append(folding("Apprendre", button("Usages par métier", () => teach(trades)), button("Quelle loi choisir ?", () => teach(() => guide("start"))), button("Fiches des lois", () => teach(sheets)), button("Lexique", () => teach(lexicon))));
+$("#palette").append(folding("Affichage", paletteItem("scope", "Scope", PANELS.scope.help), paletteItem("profile", PANELS.profile.label, PANELS.profile.help), paletteItem("curve", PANELS.curve.label, PANELS.curve.help), paletteItem("map", "Carte en couleurs", PANELS.map.help)));
+for (const g of new Set(project.blocks.filter(b => !b.old).map(b => b.group))) {
+  const items = project.blocks.filter(b => b.group === g && !b.old).map(b => paletteItem(b.type, b.label, b.help));
+  if (g === "Entrées et sorties") { $("#edges").append(folding(g, ...items)); continue; }
+  $("#palette").append(folding(g, ...(g === "Sources" ? [paletteItem("normal", "Source", "Une valeur aléatoire, ou un vecteur ; la loi se choisit dans le bloc."), button("Mesures (CSV, Excel)…", measures, { title: "Importe tes mesures et trouve la loi qui leur ressemble." })] : items)));
 }
+foldLabel();
 $("#undo").disabled = $("#redo").disabled = true;
 $("#empty").hidden = graph.nodes.length > 0;
 selected = graph.nodes.at(-1)?.id ?? null;

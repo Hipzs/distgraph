@@ -202,6 +202,8 @@ def document(graph, seed=0, draws=engine.DEFAULT_SAMPLES, title="projet", budget
         rv = graph._built[graph.real(i)]
         if r.get("literal") and r["literal"].get("lines"):
             out.append("\\paragraph{Formule, avec les variables}\n" + equations(r["literal"]["lines"]))
+        if (r.get("expected") or {}).get("tex"):
+            out.append("\\paragraph{Espérance, avec les variables}\n" + equations(["E[X] = " + r["expected"]["tex"]]))
         if r.get("formula"):
             out.append("\\paragraph{Formule, avec les valeurs}\n" + equations([*r["formula"], *([r["expectation"]] if r.get("expectation") else [])]))
         elif not r["exact"]:

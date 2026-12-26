@@ -64,7 +64,7 @@ pts, gains = sample(1000, z, z.abs2(), seed=0)   # mêmes tirages pour les deux
 
 `var` est la variance **totale** ; pour un écart-type s sur chaque partie, prends `var = 2 * s**2`.
 Les complexes n'étant pas ordonnés, maximum et k-ième élément demandent d'abord `abs(z)`,
-`z.abs2()`, `z.real()`, `z.imag()` ou `z.phase()` (bloc « Fonction »).
+`z.abs2()`, `z.real()`, `z.imag()` ou `z.phase()` (bloc « Appliquer une fonction »).
 Dans l'interface, « Tirer des points » télécharge un CSV, pour un bloc ou pour tous à la fois.
 
 ## Saturation et quantification
@@ -77,7 +77,7 @@ signal sur erreur et la pleine échelle qui le rend le meilleur.
 ## Décibels
 
 `x.db()` vaut 10·log₁₀(x), pour une puissance ; `x.db("amplitude")` vaut 20·log₁₀|x| et accepte un complexe
-(bloc « Décibels »). La moyenne des dB n'est pas la moyenne convertie en dB : pour une puissance
+(bloc « Convertir en décibels »). La moyenne des dB n'est pas la moyenne convertie en dB : pour une puissance
 exponentielle, elle est 2,51 dB plus bas. Pour convertir une moyenne, écris `constant(x.mean()).db()`.
 
 ## Module constant
@@ -117,8 +117,8 @@ z.sample(1000)                           # tableau (1000, nombre de composantes)
 ```
 
 Dans l'interface, un vecteur passe sur **un seul fil** (épais), jusqu'à 256 composantes. Les
-opérations s'appliquent à chaque composante ; « Résumer le vecteur » les combine et
-« Élément i » en extrait un (numéroté à partir de 1, contre 0 en Python).
+opérations s'appliquent à chaque composante ; « Résumer le vecteur » les combine, ou
+en extrait un avec le choix « élément i » (numéroté à partir de 1, contre 0 en Python).
 La covariance se saisit à la main (jusqu'à 12 × 12) ou s'importe en CSV ou `.npy`. Fichiers CSV :
 virgule, point-virgule, tabulation ou espaces ; complexes écrits `0.5+0.2i` ou `0.5+0.2j`.
 Pendant les modifications, un brouillon à 20 000 tirages s'affiche avant le calcul complet.
@@ -143,10 +143,10 @@ given(cible, alarme).mean()      # P(cible | alarme)
 given(x, (x + y).eq(3))          # gaussiennes : x sachant x + y = 3
 ```
 
-Bloc « Sachant que ». Le résultat est un **nouveau tirage**, indépendant de `x`. Pour « et », multiplie les
+Bloc « Loi sous condition ». Le résultat est un **nouveau tirage**, indépendant de `x`. Pour « et », multiplie les
 conditions ; pour « ou », prends leur maximum. Exact si `x` est discrète, si la condition ne porte que sur `x`,
 ou pour une égalité entre gaussiennes ; sinon simulé, en ne gardant que les tirages où la condition est vraie.
-« Si / sinon » fait l'inverse : il construit Y à partir de sa loi sachant X.
+« Choisir selon une condition » fait l'inverse : il construit Y à partir de sa loi sachant X.
 
 ## Variables littérales
 
@@ -175,7 +175,7 @@ prob(normal(2, 1) > s)                  # probabilité de dépasser ce seuil
 threshold(t, 0.05, "below")             # P(t < s) = 0,05
 ```
 
-Bloc « Seuil » : `s` est un nombre, à brancher où tu veux, en général sur « Comparer ». Avec des variables,
+Bloc « Calculer un seuil » : `s` est un nombre, à brancher où tu veux, en général sur « Comparer A et B ». Avec des variables,
 la formule de `s` s'affiche pour les lois gaussiennes, gamma, Rayleigh, Rice, uniformes, log-normales et
 en dB, ainsi que pour le maximum, le minimum et le k-ième de n tirages de ces lois. Le seuil est simulé quand la
 loi de X l'est. Si X est discrète, la probabilité obtenue peut être plus petite que celle demandée.
@@ -206,7 +206,7 @@ Ce sont des amplitudes : pour une puissance, ajoute « module carré ». L'impor
 
 ## Deux variables ensemble
 
-Le bloc « Deux variables ensemble » (`dependence(x, y)` en Python) regarde X et Y sur les mêmes tirages : nuage des couples,
+Le bloc « Lien entre X et Y » (`dependence(x, y)` en Python) regarde X et Y sur les mêmes tirages : nuage des couples,
 Y moyen selon X, corrélation, corrélation des rangs, et part de Y expliquée par X, qui voit aussi les liens qui ne sont pas des
 droites (X et X² : corrélation nulle, mais Y entièrement expliqué). Les mesures sont exactes pour deux variables
 sans tirage commun et pour des combinaisons de gaussiennes ; sinon elles sont simulées. D'une entrée complexe, on regarde le module
@@ -251,7 +251,7 @@ alarme ne peut pas descendre sous 1e-4 pour 200 000 tirages.
 ## Tirage partagé ou nouveau tirage
 
 - Un bloc branché à deux endroits garde **le même tirage** : `x - x` vaut toujours 0.
-- « Nouveau tirage » (`x.fresh()`) en fait une copie indépendante, en retirant tout l'amont.
+- « Refaire un tirage de X » (`x.fresh()`) en fait une copie indépendante, en retirant tout l'amont.
 - « Répéter n fois » (`x.repeat(n, …)`) fait n nouveaux tirages, indépendants aussi de `x` lui-même.
 
 ## Exact ou simulé
@@ -342,7 +342,7 @@ formules, la recherche de variable et le script Python marchent aussi à travers
   entre deux valeurs, pour partager l'échelle des densités.
   Les lois complexes se superposent en nuages de points, dans un second graphique. D'un **vecteur**,
   chaque élément a son tracé (au plus 12 ; les éléments de même loi n'en font qu'un). Un **seuil** est une barre
-  verticale : branche un bloc « Seuil », une constante, un « Test de détection », ou un « Comparer » à valeur fixe.
+  verticale : branche un bloc « Calculer un seuil », une constante, un « Test de détection », ou un « Comparer A et B » à valeur fixe.
   Dans le plan complexe, c'est un **module** : un cercle autour de zéro. Une constante donne directement le module ; le
   seuil d'un test sur |z|² est converti. Les cases de la légende choisissent ce qui s'affiche,
   élément par élément pour un vecteur.
@@ -436,6 +436,12 @@ optimize(g, [{"name": "finesse", "from": 0.001, "to": 0.1}], {"text": "1/finesse
 le calcul (`A^2/R` d'une tension et d'une résistance sort en watts). Ajouter ou comparer des volts et des mètres est refusé, comme
 l'exponentielle d'une valeur en volts. Un nombre écrit sans unité reste accepté partout. Les températures s'écrivent en kelvins, et
 les unités ne sont pas suivies à l'intérieur d'un bloc composé.
+
+## Espérance en fonction des variables
+
+Quand un réglage utilise une variable, l'espérance s'écrit avec elle : `𝔼 = a² + b`, puis sa valeur du moment. C'est possible
+même pour un bloc simulé : une somme ou un produit indépendant n'a pas besoin de la loi du résultat. Chaque formule est
+comparée au calcul numérique avant d'être montrée. Sans forme simple, le panneau de droite le dit. Voir `expected.py`.
 
 ## Exporter
 

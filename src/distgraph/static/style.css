@@ -146,7 +146,7 @@ table.io th, table.io td { text-align: left; vertical-align: top; } table.io th 
 #web { display: flex; gap: 8px; }
 .port-row.right { white-space: nowrap; }
 #variables .row { display: flex; align-items: center; gap: 3px; margin-bottom: 4px; } #variables input { width: 0; flex: 1; padding: 2px 5px; }
-#palette #variables .remove { width: auto; padding: 0 3px; border: 0; color: var(--ink-2); } #palette #variables > button { border-color: var(--axis); }
+#palette #variables .remove { width: auto; padding: 0 3px; border: 0; color: var(--ink-2); } #palette #variables .fold > button:not(.item) { border-color: var(--axis); }
 [aria-invalid=true] { border-color: var(--bad); }
 #palette .item { touch-action: pan-y; user-select: none; cursor: grab; }
 #ghost { position: fixed; z-index: 20; pointer-events: none; transform: translate(-50%, -50%); padding: 6px 12px; font-weight: 600; background: var(--surface); border: 1px dashed var(--axis); border-radius: 8px; opacity: .7; }
@@ -173,7 +173,7 @@ table.io th, table.io td { text-align: left; vertical-align: top; } table.io th 
 .scope-node { width: 360px; } .chart.scope { height: auto; } .bead { fill: var(--series); stroke: var(--surface); stroke-width: 1.5; } .atom { stroke: var(--series); stroke-width: 2; stroke-dasharray: 3 3; }
 .cut { stroke: var(--series); stroke-width: 2.5; } .chart .cut-value { fill: var(--ink); font-weight: 600; paint-order: stroke; stroke: var(--surface); stroke-width: 3px; } .key.bar i { width: 3px; height: 13px; margin: 0 4.5px; }
 .keys { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 4px; } .key { display: flex; align-items: center; gap: 6px; } .key i { flex: none; width: 12px; height: 4px; border-radius: 2px; } #tip .key b { display: inline; font-size: 13px; margin-left: auto; } .scope-node .result p { margin: 4px 0; color: var(--ink-2); }
-#mine .row { display: flex; } #palette #mine .remove { width: auto; color: var(--ink-2); } #mine > button:last-child { border-color: var(--axis) !important; margin-top: 4px; }
+#mine .row { display: flex; } #palette #mine .remove { width: auto; color: var(--ink-2); } #mine .fold > button:last-child { border-color: var(--axis) !important; margin-top: 4px; }
 .main { font-weight: 600; background: var(--ink); color: var(--surface); } .main:hover:not(:disabled) { background: var(--ink-2); }
 #over { position: absolute; z-index: 4; inset: 0 0 auto; display: grid; cursor: default; }
 #over > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; background: var(--surface); border-bottom: 1px solid var(--grid); }
@@ -201,7 +201,7 @@ table.io th, table.io td { text-align: left; vertical-align: top; } table.io th 
   #palette, #inspector { display: none; position: absolute; z-index: 5; inset: auto 0 0; width: auto; max-height: 68%; padding: 8px 14px 16px;
     border: 0; border-top: 1px solid var(--axis); border-radius: 14px 14px 0 0; box-shadow: 0 -4px 20px rgb(0 0 0 / .15); overscroll-behavior: contain; }
   [data-sheet=palette] #palette { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; } [data-sheet=detail] #inspector { display: block; }
-  #palette h2, #variables { grid-column: 1 / -1; } #mine, #edges { display: contents; } #palette #mine .remove { min-width: 42px; } #over button, dialog button, dialog .file { min-height: 40px; } #palette h2 { margin: 8px 0 0; }
+  #palette h2, #variables { grid-column: 1 / -1; } #mine, #edges { grid-column: 1 / -1; } #palette #fold-all { grid-column: 1 / -1; } #palette #mine .remove { min-width: 42px; } #over button, dialog button, dialog .file { min-height: 40px; } #palette h2 { margin: 8px 0 0; }
   #palette button { min-height: 42px; padding: 6px 10px; border-color: var(--grid); } #palette #variables .remove { min-width: 42px; }
   #variables input { padding: 8px; }
   #bar { display: flex; gap: 8px; padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--grid); }
@@ -248,11 +248,12 @@ table.io th, table.io td { text-align: left; vertical-align: top; } table.io th 
 .param textarea { width: 100%; font: 13px/1.4 ui-monospace, monospace; padding: 4px 6px; color: var(--ink); background: var(--surface); border: 1px solid var(--axis); border-radius: 5px; resize: vertical; white-space: pre; overflow-x: auto; }
 .pad { width: 100%; display: block; border: 1px solid var(--axis); border-radius: 6px; touch-action: none; cursor: crosshair; } .param .param.span { padding: 0; }
 .words th:first-child, .words td:first-child { text-align: left; } .chart-title { font-size: 13px; font-weight: 600; margin: 14px 0 4px; }
-#palette details > summary { margin-top: 10px; } #palette details > summary h2 { display: inline; } .stats b { overflow-wrap: anywhere; }
+#palette details > summary { margin: 4px -4px 0; padding: 5px 4px; border-radius: 6px; cursor: pointer; } #palette details > summary:hover { background: var(--grid); } #palette details > summary h2 { display: inline; } #palette #fold-all { color: var(--ink-2); font-size: 12px; }
+.symbolic { overflow: hidden; margin: 2px 0; } .symbolic > span { display: inline-block; transform-origin: 0 50%; white-space: nowrap; color: var(--ink-2); } .symbolic b { color: var(--ink); } .symbolic math { font-size: 14px; } .stats b { overflow-wrap: anywhere; }
 @media (pointer: coarse) { .param textarea { font-size: 16px; } }
 .mean b { white-space: nowrap; }
 .far .node .pad, .far .node textarea { pointer-events: none; }
-@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) { #palette details { grid-column: 1 / -1; } #palette .fold { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; } #palette details > summary { min-height: 36px; padding-top: 8px; margin: 0; } }
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) { #palette details { grid-column: 1 / -1; } #palette .fold { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; } #palette #variables .fold { display: block; } #palette details > summary { min-height: 36px; padding-top: 8px; margin: 0; } }
 
 /* Étudier : barres, intervalles, scénarios, carte */
 #study { width: min(760px, 96vw); } #study .body > * { margin-bottom: 10px; } #study h3 { margin: 16px 0 6px; font-size: 14px; } #study h3 label { display: flex; gap: 6px; align-items: center; }

@@ -24,7 +24,7 @@ from .variables import check_name, variable
 MORE = {"accelerated_life": trials, "adaptive_threshold": radar, "function_of": expression, "interpolate": expression, "learned": processes, "linked": processes, "position_zone": rare, "power_of": expression,
         "queue_time": processes, "radar_echo": radar, "random_path": processes, "rare_event": rare, "schedule": planning, "state_chain": processes, "symbol_errors": radar, "value_of": expression}
 API = {n: getattr(engine, n) for n in (
-    "complex_normal", "complex_normal_vector", "constant", "constant_modulus", "dependence", "discrete", "exponential", "from_scipy", "gamma", "k_law", "kth_largest", "kth_smallest", "maximum", "minimum",
+    "complex_normal", "complex_normal_vector", "constant", "constant_modulus", "dependence", "die", "discrete", "exponential", "from_scipy", "gamma", "k_law", "kth_largest", "kth_smallest", "maximum", "minimum",
     "detect", "given", "law_distance", "likely_first", "mixture", "nakagami", "normal", "normal_vector", "product", "quantile_match", "rayleigh", "rice", "roc_area", "student", "test_power", "threshold", "total", "uniform", "weibull", "where",
     "all_of", "any_of", "at_least", "best_cut", "best_order", "compound_sum", "drawn_law", "estimate_precision", "expected_shortfall", "expert_law", "extreme_law", "forecast_check", "interim_risk", "none_of",
     "out_of_range", "return_level", "uptime")} | {n: getattr(m, n) for n, m in MORE.items()}
@@ -229,11 +229,13 @@ class Graph:
         """Tout ce que l'interface affiche, par bloc."""
         out, literal = {}, None
         if self.variables:
+            from .expected import Expected
             from .literal import LiteralSolver, describe_literal      # charge sympy
         self.laws = self.evaluate(**options)
         nature = Nature(self.solver)
         if self.variables:
             literal = LiteralSolver(self.solver)
+            expected = Expected(literal)
         scoped = {self.real(i) for i in self.scoped}
         for i in [i for i in self.laws if i in self.nodes]:
             law = self.laws[i]
@@ -254,6 +256,8 @@ class Graph:
                     out[i]["learn"] = {"key": form[0], "values": form[1]}
                 if literal and law.exact:
                     out[i]["literal"] = describe_literal(self._built[i], literal)
+                if literal and (line := expected.line(self._built[i], law)):
+                    out[i]["expected"] = line
                 if self._built[i].op == "convert" and not self._built[i].dim:
                     out[i]["adc"] = adc.report(self.laws[self.wires[i][0][0]], **self._built[i].params)
                 if self.nodes[i]["type"] == "given":
@@ -323,7 +327,7 @@ class Graph:
             return {"error": str(e)}
 
     def _cut(self, node_id):
-        """La valeur fixe à laquelle un bloc « Comparer » compare A, ou None : le Scope y trace un seuil."""
+        """La valeur fixe à laquelle un bloc « Comparer A et B » compare A, ou None : le Scope y trace un seuil."""
         node, wired = self.nodes[node_id], self.wires[node_id].get(1)
         params = {p.name: p.read(node.get("params", {}).get(p.name, p.default), self.variables) for p in BLOCKS["compare"].params}
         if params["op"] == "==":
