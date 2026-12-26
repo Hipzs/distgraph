@@ -1088,6 +1088,17 @@ function freeName(base, except) {
   while (graph.nodes.some(n => n !== except && n.name === name)) name = `${base} ${i++}`;
   return name;
 }
+/** Une flèche à côté d'un nombre : un clic change de 1, rester appuyé continue. */
+function arrow(text, label, d, step) {
+  const b = button(text, e => { e.preventDefault(); if (!e.detail) step(d); }, { className: "step", title: label, "aria-label": label });      // detail 0 : au clavier
+  b.onpointerdown = e => {
+    if (e.button) return;
+    e.preventDefault(); b.setPointerCapture(e.pointerId); step(d);
+    let timer = setTimeout(function again() { if (!b.isConnected) return; step(d); timer = setTimeout(again, 90); }, 450);
+    b.onpointerup = b.onpointercancel = b.onlostpointercapture = () => clearTimeout(timer);
+  };
+  return b;
+}
 function insert(type, base, params, x, y, link = null) {
   const id = "n" + (1 + Math.max(0, ...graph.nodes.map(n => +n.id.slice(1) || 0)));
   const name = freeName(base);
@@ -1244,12 +1255,13 @@ function renderNode(n) {
       changed({ redraw });
     };
     if (p.kind === "choice") input.onchange = () => update(true); else input.oninput = () => update(false);
-    if (p.kind === "int") input.onkeydown = e => {
-      const d = { ArrowUp: 1, ArrowDown: -1 }[e.key], v = numeric(input.value);
-      if (d && typeof v === "number") { e.preventDefault(); input.value = Math.max(p.min ?? -Infinity, v + d); update(false); }
+    const step = d => {
+      const v = numeric(input.value);
+      if (typeof v === "number") { input.value = Math.min(p.max ?? Infinity, Math.max(p.min ?? -Infinity, v + d)); update(false); }
     };
+    if (p.kind === "int") input.onkeydown = e => { const d = { ArrowUp: 1, ArrowDown: -1 }[e.key]; if (d && typeof numeric(input.value) === "number") { e.preventDefault(); step(d); } };
     if (p.label === "dim") {        // juste sous la loi, dans l'en-tête
-      box.querySelector(".law").after(el("label", { className: "law" }, el("b", {}, "dim"), input));
+      box.querySelector(".law").after(el("label", { className: "law" }, el("b", {}, "dim"), input, arrow("▼", "Diminuer la dimension", -1, step), arrow("▲", "Augmenter la dimension", 1, step)));
       continue;
     }
     const row = el("label", { className: "param" + (["text", "lines", "formula"].includes(p.kind) || WIDE.has(p.name) && p.kind === "choice" && b.late || p.name === "agg" || n.type === "apply" || ["scope", "profile"].includes(n.type) ? " wide" : "") }, el("span", {}, p.label), input);

@@ -292,3 +292,5 @@ header .ico { width: 18px; height: 18px; } header #undo .short, header #redo .sh
 @media (min-width: 761px) { .in-ribbon { display: none; } header:has(#tabs) .grow { display: none; } header { padding: 5px 12px; } header > #undo, header > #redo { order: -1; } }
 @media (max-width: 760px), (max-height: 500px) and (pointer: coarse) { #ribbon { display: none; } .in-ribbon { display: block; } header .ico { display: none; } header #undo .short, header #redo .short { display: inline; } #undo, #redo { padding: 8px 12px; } }
 .group-name { display: flex; justify-content: center; gap: 3px; width: 0; min-width: 100%; } .group-name span { overflow: hidden; text-overflow: ellipsis; }
+.law .step { flex: none; width: 24px; padding: 1px 0; font-size: 9px; line-height: 18px; color: var(--ink-2); touch-action: none; } .law input + .step { margin-right: -5px; } .far .node .step { pointer-events: none; }
+@media (pointer: coarse) { .law .step { width: 38px; min-height: 34px; font-size: 12px; } }
