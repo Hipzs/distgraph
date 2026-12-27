@@ -294,3 +294,12 @@ header .ico { width: 18px; height: 18px; } header #undo .short, header #redo .sh
 .group-name { display: flex; justify-content: center; gap: 3px; width: 0; min-width: 100%; } .group-name span { overflow: hidden; text-overflow: ellipsis; }
 .law .step { flex: none; width: 24px; padding: 1px 0; font-size: 9px; line-height: 18px; color: var(--ink-2); touch-action: none; } .law input + .step { margin-right: -5px; } .far .node .step { pointer-events: none; }
 @media (pointer: coarse) { .law .step { width: 38px; min-height: 34px; font-size: 12px; } }
+.file { position: relative; }      /* sinon son champ caché sort de la barre et élargit la page */
+.node .name[readonly] { cursor: move; } .node .name:not([readonly]) { border-color: var(--axis); background: var(--surface); } .node .name[readonly]:hover { border-color: transparent; }
+#seek, #found, #quick { display: none; }
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
+  #palette #seek { display: block; grid-column: 1 / -1; padding: 9px 12px; position: sticky; top: -8px; z-index: 1; } #quick { display: block; grid-column: 1 / -1; } #found:not([hidden]) { display: grid; grid-column: 1 / -1; grid-template-columns: 1fr 1fr; gap: 6px; } #found p { grid-column: 1 / -1; color: var(--ink-2); }
+  .common { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 6px; } .common h2 { grid-column: 1 / -1; } #palette .common button { display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; padding: 6px 4px; }
+  #palette #found button { display: flex; align-items: center; gap: 8px; } #found .ico { width: 26px; height: 26px; }
+  .hunting > :not(#seek, #found) { display: none !important; }
+}

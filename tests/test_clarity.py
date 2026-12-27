@@ -32,3 +32,10 @@ def test_every_block_has_an_icon():
     text = (Path(__file__).parent.parent / "src/distgraph/static/icons.js").read_text("utf-8")
     drawn = set(re.findall(r"(?:^  |, )(\w+): ", text, re.M))
     assert {b["type"] for b in catalog() if not b["old"]} | {"scope", "profile", "curve", "map"} <= drawn
+
+
+def test_hidden_file_fields_stay_in_their_button():
+    """Un champ caché placé sans repère sort de la barre et élargit la page sur un téléphone."""
+    from pathlib import Path
+    css = (Path(__file__).parent.parent / "src/distgraph/static/style.css").read_text("utf-8")
+    assert ".file input { position: absolute" in css and re.search(r"^\.file \{[^}]*position: relative", css, re.M)

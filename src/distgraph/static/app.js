@@ -43,6 +43,15 @@ const fmt = (x, d = 4) => x == null ? "—"
     : x.toLocaleString("fr-FR", { maximumSignificantDigits: Math.max(d, String(Math.trunc(Math.abs(x))).length) });
 const pct = p => p > 0 && p < 1e-4 ? "< 0,01 %" : p < 1 && p > 0.9999 ? "> 99,99 %"
   : (100 * p).toLocaleString("fr-FR", { maximumFractionDigits: 2 }) + " %";
+/** La probabilité d'un événement : 8,3 %, et 8,3 × 10⁻³ sous 1 %. */
+const chance = p => {
+  if (p == null) return "—";
+  if (!(p > 0 && p < .01)) return p < 1 && p > .9999 ? "> 99,99 %" : (100 * p).toLocaleString("fr-FR", { maximumSignificantDigits: p > .99 ? 4 : 3 }) + " %";
+  const [m, e] = p.toExponential(2).split("e");
+  return `${(+m).toLocaleString("fr-FR")} × 10⁻${[...String(-e)].map(d => "⁰¹²³⁴⁵⁶⁷⁸⁹"[d]).join("")}`;
+};
+/** Ces blocs valent 1 si un événement arrive, 0 sinon : leur moyenne est une probabilité, et s'affiche ainsi. */
+const isEvent = n => ["compare", "logic", "tolerance", "strength", "bernoulli"].includes(n.type);
 // Le graphe et les seules matrices importées qu'il utilise encore.
 function payload(g = graph, defs = root.custom) {
   const custom = C.closure([...g.nodes, ...(g === graph ? [] : inside.map(type => ({ type })))], defs);
@@ -1021,15 +1030,33 @@ function renderVariables() {
 // --- graphe ----------------------------------------------------------------
 const defaults = b => Object.fromEntries(b.params.map(p => [p.name, structuredClone(p.default)]));
 // Ajoute un bloc sous le point (x, y) de l'écran, ou au centre.
+/** La place libre la plus proche du milieu de l'écran, de préférence visible : un nouveau bloc n'en recouvre aucun. */
+function freeSpot(b) {
+  const w = b.panel ? 340 : 248, h = b.panel ? 460 : 400, gap = 32, k = view.k;
+  const [x0, y0, x1, y1] = [-view.x / k, -view.y / k, (canvas.clientWidth - view.x) / k, (canvas.clientHeight - view.y) / k], home = [(x0 + x1 - w) / 2, (y0 + y1 - h) / 2];
+  const boxes = [...layer.querySelectorAll(".node")].map(e => [e.offsetLeft, e.offsetTop, e.offsetLeft + e.offsetWidth, e.offsetTop + e.offsetHeight]);
+  const xs = [home[0], ...boxes.flatMap(b => [b[0], b[0] - w - gap, b[2] + gap])], ys = [home[1], ...boxes.flatMap(b => [b[1], b[1] - h - gap, b[3] + gap])];
+  const free = xs.flatMap(x => ys.map(y => [x, y])).filter(([x, y]) => boxes.every(b => x + w + gap <= b[0] + 1 || x + 1 >= b[2] + gap || y + h + gap <= b[1] + 1 || y + 1 >= b[3] + gap));
+  const seen = ([x, y]) => x >= x0 && y >= y0 && x + w <= x1 && y + h <= y1 ? 0 : 1e6, far = p => seen(p) + Math.hypot(p[0] - home[0], p[1] - home[1]);
+  return free.reduce((a, b) => far(b) < far(a) ? b : a);
+}
+/** Montre le bloc qu'on vient de poser, avec son plus proche voisin pour pouvoir les relier. */
+function showNew() {
+  const box = layer.querySelector(`[data-id="${selected}"]`), away = e => Math.hypot(e.offsetLeft - box.offsetLeft, e.offsetTop - box.offsetTop);
+  const near = [...layer.querySelectorAll(".node")].filter(e => e !== box).sort((a, b) => away(a) - away(b))[0];
+  if (small.matches) sheet("");
+  reveal(selected, ...(near ? [near.dataset.id] : []));
+}
 function add(type, at) {
   if (C.isCustom(type) && !root.custom[type]) { type = C.bring(library[type], root.custom, matrices); register(); }
   if (!at && armed?.port.isConnected) return addBeside(type, armed);
-  const b = blocks[type], r = canvas.getBoundingClientRect(), [x, y] = at ?? [r.x + r.width / 2, r.y + r.height / 2];
-  insert(type, b.label, defaults(b), (x - r.x - view.x) / view.k - 124, (y - r.y - view.y) / view.k - (at ? 16 : 90));
+  const b = blocks[type], r = canvas.getBoundingClientRect();
+  if (!at) { insert(type, b.label, defaults(b), ...freeSpot(b)); return showNew(); }
+  insert(type, b.label, defaults(b), (at[0] - r.x - view.x) / view.k - 124, (at[1] - r.y - view.y) / view.k - 16);
   if (small.matches) { sheet(""); zoomTo(selected); }
 }
 // Groupes de la colonne de gauche : repliables, et ce choix reste dans ce navigateur.
-const FOLDS = "distgraph-replis", LATER = new Set(["Processus stochastiques", "Valeurs extrêmes", "Fiabilité et risque", "Signal et transmission"]);        // chapitres repliés au départ
+const FOLDS = "distgraph-replis", LATER = new Set(["Toutes les lois", "Processus stochastiques", "Valeurs extrêmes", "Fiabilité et risque", "Signal et transmission"]);        // chapitres repliés au départ
 let folds = {};
 try { folds = JSON.parse(localStorage.getItem(FOLDS)) ?? {}; } catch { /* stockage refusé : réglage de départ */ }
 const unfolded = title => folds[title] ?? !LATER.has(title);
@@ -1196,11 +1223,20 @@ function render() {
 // Réglages qui ne servent que pour certains choix.
 const WHEN = { logic: { k: p => p.op === "atleast" }, system: { k: p => p.kind === "k" }, path: { keep: p => p.kind === "memory" }, learned: { sigma: p => p.about === "mean" } };
 const WIDE = new Set(["kind", "about", "give", "rule", "model", "way", "target", "scheme", "what", "side"]);
+/** Le titre sert à déplacer le bloc ; il ne devient un champ que le temps de le renommer. */
+function rename(name) { if (picked) return; name.readOnly = false; name.focus(); name.select(); }
 function renderNode(n) {
   const b = blocks[n.type];
-  const name = el("input", { className: "name", value: n.name, title: "Renommer", "aria-label": "Nom du bloc" });
+  const name = el("input", { className: "name", value: n.name, title: "Tire pour déplacer ; double-clic pour renommer", "aria-label": "Nom du bloc", readOnly: true });
   name.dataset.key = n.id + ":name";
   name.onchange = () => { n.name = name.value.trim() || b.label; name.value = n.name; changed({ redraw: false }); };
+  name.ondblclick = () => rename(name);
+  name.onblur = () => { name.readOnly = true; };
+  name.onkeydown = e => {
+    if (name.readOnly ? e.key === "Enter" || e.key === "F2" : false) { e.preventDefault(); rename(name); }
+    else if (!name.readOnly && e.key === "Enter") name.blur();
+    else if (!name.readOnly && e.key === "Escape") { e.stopPropagation(); name.value = n.name; name.blur(); }
+  };
   const close = el("button", { className: "remove", title: "Supprimer (touche Suppr, ou clic molette sur le bloc)", "aria-label": "Supprimer " + n.name }, "×");
   close.onclick = () => remove(n.id);
   const how = helpFor(n.type).length ? [button("?", () => showExample(n.type), { className: "howto", title: "Voir un exemple qui utilise ce bloc", "aria-label": `Voir un exemple avec « ${b.label} »` })] : [];
@@ -1305,9 +1341,9 @@ function showResult(n) {
   if (r.metric !== undefined && head) return box.replaceChildren(R.mini(r.report) ?? "", el("div", { className: "mean" }, el("span", {}, head[0] + " ", el("b", {}, head[1])), way(r)));
   const symbolic = r.expected?.tex && !r.vector && !r.detection && /[a-zA-Z]/.test(r.expected.tex);
   box.replaceChildren(r.detection ? rocChart(r.detection, true) : sparkline(r.plot), ...(head ? [el("div", { className: "mean" }, el("span", {}, head[0] + " ", el("b", {}, head[1])))] : []),
-    el("div", { className: "mean" }, r.vector ? el("span", {}, "dim = ", el("b", {}, r.dim)) : r.detection ? el("span", { title: "Probabilité de détection" }, "Pd ", el("b", {}, prob(r.detection.pd)), ...(offTarget(r.detection) ? [el("small", { className: "real-pfa", title: "Le seuil ne peut pas atteindre exactement la fausse alarme demandée" }, `Pfa réelle ${prob(r.detection.pfa)}, demandée ${prob(r.detection.target)}`)] : [])) : symbolic ? el("span", { title: "Valeur actuelle de l'espérance" }, "≈ ", el("b", {}, mean({ ...r, mean: r.expected.value }))) : el("span", { title: "Espérance" }, "𝔼 = ", el("b", {}, mean(r))), way(r)));
+    el("div", { className: "mean" }, r.vector ? el("span", {}, "dim = ", el("b", {}, r.dim)) : r.detection ? el("span", { title: "Probabilité de détection" }, "Pd ", el("b", {}, prob(r.detection.pd)), ...(offTarget(r.detection) ? [el("small", { className: "real-pfa", title: "Le seuil ne peut pas atteindre exactement la fausse alarme demandée" }, `Pfa réelle ${prob(r.detection.pfa)}, demandée ${prob(r.detection.target)}`)] : [])) : symbolic ? el("span", { title: "Valeur actuelle de l'espérance" }, "≈ ", el("b", {}, isEvent(n) ? chance(r.expected.value) : mean({ ...r, mean: r.expected.value }))) : isEvent(n) ? el("span", { title: "Probabilité que ce soit vrai" }, "P = ", el("b", {}, chance(r.mean))) : el("span", { title: "Espérance" }, "𝔼 = ", el("b", {}, mean(r))), way(r)));
   if (symbolic) {
-    const f = el("span", {}, "𝔼 = ", el("b", {}, math(r.expected.tex, false))), line = el("div", { className: "symbolic", title: "Espérance en fonction de tes variables ; en entier dans le panneau de droite" }, f);
+    const f = el("span", {}, isEvent(n) ? "P = " : "𝔼 = ", el("b", {}, math(r.expected.tex, false))), line = el("div", { className: "symbolic", title: "Espérance en fonction de tes variables ; en entier dans le panneau de droite" }, f);
     box.querySelector(".mean:last-of-type").before(line);
     const k = line.clientWidth / f.offsetWidth;
     if (k < 1) f.style.transform = `scale(${Math.max(k, .6)})`;
@@ -1455,8 +1491,9 @@ canvas.addEventListener("pointerdown", e => {
   }
   if (port) return wire(e, box.dataset.id, port);
   if (box) {
+    const title = e.target.closest(".name[readonly]"), again = title && e.pointerType !== "mouse" && selected === box.dataset.id && !armed;
     if (selected !== box.dataset.id) select(box.dataset.id);
-    if (e.target.closest("input, select, button, .keys label")) return;
+    if (!title && e.target.closest("input, select, button, .keys label")) return;
     let still = true;
     e.preventDefault(); document.activeElement?.blur();
     const n = node(box.dataset.id), start = [e.clientX, e.clientY, n.x, n.y];
@@ -1469,7 +1506,7 @@ canvas.addEventListener("pointerdown", e => {
       changed({ redraw: false, compute: false });
       if (!still || ev.type !== "pointerup") return;
       const input = armed?.out && armed.id !== n.id && freeInput(box);
-      if (input) tapPort(n.id, input); else if (canvas.classList.contains("far")) setTimeout(zoomTo, 80, n.id);     // après le clic simulé, qui ouvrirait le clavier
+      if (input) tapPort(n.id, input); else if (again) setTimeout(rename, 0, title); else if (canvas.classList.contains("far")) setTimeout(zoomTo, 80, n.id);     // après le clic simulé, qui ouvrirait le clavier
     });
   }
   document.activeElement?.blur();
@@ -1497,14 +1534,15 @@ function addBeside(type, { id, port, out }) {
   const fits = out ? b.inputs.length > 0 : !b.panel, k = out ? +port.dataset.out : +port.dataset.port;
   arm(null);
   insert(type, b.label, defaults(b), x, y, fits && (made => out ? connect(id, made, bestInput(type, id, k), k) : connect(made, id, k)) || null);
-  if (small.matches) { sheet(""); zoomTo(selected); } else reveal(selected, id);
+  if (small.matches) sheet("");
+  reveal(selected, id);
   if (!fits) { const text = `« ${b.label} » n'a pas ${out ? "d'entrée" : "de sortie"} : posé à côté, sans fil.`; status(text, true); setTimeout(() => $("#status").textContent === text && status(""), 4000); }
 }
 /** Décale la vue, et recule s'il le faut, juste assez pour voir ces blocs ensemble. */
 function reveal(...ids) {
   const edge = 24, boxes = ids.map(id => layer.querySelector(`[data-id="${id}"]`)), { clientWidth: w, clientHeight: h } = canvas;
   const x0 = Math.min(...boxes.map(b => b.offsetLeft)), y0 = Math.min(...boxes.map(b => b.offsetTop)), x1 = Math.max(...boxes.map(b => b.offsetLeft + b.offsetWidth)), y1 = Math.max(...boxes.map(b => b.offsetTop + b.offsetHeight));
-  const k = Math.min(view.k, Math.max(0.35, Math.min((w - 2 * edge) / (x1 - x0), (h - 2 * edge) / (y1 - y0))));
+  const k = Math.min(small.matches ? 1 : view.k, Math.max(0.35, Math.min((w - 2 * edge) / (x1 - x0), (h - 2 * edge) / (y1 - y0))));
   const place = (at, from, size, room) => { const start = at + from * k; return start < edge || size * k > room - 2 * edge ? edge - from * k : Math.min(at, room - edge - size * k - from * k); };
   view = { k, x: place(view.x, x0, x1 - x0, w), y: place(view.y, y0, y1 - y0, h) };
   applyView();
@@ -2172,9 +2210,8 @@ function placer(type) {
   });
   return el("div", { className: "placer" }, ...rows, button("Poser sur le graphe", () => {
     $("#learn").close();
-    const r = canvas.getBoundingClientRect();
-    insert(type, b.label, params, (r.width / 2 - view.x) / view.k - 124, (r.height / 2 - view.y) / view.k - 90);
-    if (small.matches) { sheet(""); zoomTo(selected); }
+    insert(type, b.label, params, ...freeSpot(b));
+    showNew();
   }, { className: "main" }));
 }
 function guide(step) {
@@ -2263,7 +2300,9 @@ function detail() {
         el("div", { className: "scroll" }, table(["Re", "Im", "Module"], r.plot.x.map((x, i) => [fmt(x), fmt(r.plot.y[i]), fmt(Math.hypot(x, r.plot.y[i]))])))));
   } else if (r) {
     const stat = (l, v) => el("div", {}, el("span", {}, l), el("b", {}, withUnit(v, r.unit)));
-    parts.push(el("div", { className: "stats" }, stat("𝔼", r.mean), stat("Écart-type", r.std), stat("Médiane", r.quantiles[2][1])), ...(r.unit ? [el("p", {}, `Résultat en ${r.unit}. Les courbes et les autres chiffres sont dans cette unité, sans préfixe.`)] : []), ...(r.adc ? converted(r.adc) : []), ...formulas);
+    const spread = [stat("Écart-type", r.std), stat("Médiane", r.quantiles[2][1])], event = isEvent(n);
+    if (event) formulas.push(el("p", {}, "Le bloc vaut 1 si l'événement arrive, et 0 sinon. Sa moyenne 𝔼[Y] est donc exactement la probabilité de l'événement."), el("div", { className: "stats" }, stat("𝔼", r.mean), ...spread));
+    parts.push(event ? el("div", { className: "stats two" }, el("div", {}, el("span", {}, "Probabilité"), el("b", {}, chance(r.mean))), el("div", {}, el("span", {}, "Valeur précise"), el("b", {}, fmt(r.mean, 6)))) : el("div", { className: "stats" }, stat("𝔼", r.mean), ...spread), ...(r.unit ? [el("p", {}, `Résultat en ${r.unit}. Les courbes et les autres chiffres sont dans cette unité, sans préfixe.`)] : []), ...(r.adc ? converted(r.adc) : []), ...formulas);
     const btn = (m, l) => { const x = el("button", { "aria-pressed": mode === m }, l); x.onclick = () => { mode = m; inspect(); }; return x; };
     parts.push(el("div", { className: "modes" }, btn("y", r.plot.kind === "bars" ? "Probabilités" : "Densité"), btn("cdf", "Cumul")), chart(r.plot));
     if (r.plot.atoms?.length) parts.push(el("h2", {}, "Masses ponctuelles, hors courbe"),
@@ -2272,7 +2311,7 @@ function detail() {
     const ask = el("input", { id: "ask", type: "number", step: "any", value: asked[n.id] ?? "" });
     ask.oninput = () => { asked[n.id] = ask.value; clearTimeout(evalTimer); evalTimer = setTimeout(compute, 200); };
     parts.push(el("h2", {}, "Probabilité d'un seuil"), el("label", { className: "ask" }, "Seuil", ask));
-    if (r.query && asked[n.id] !== "") parts.push(table(["", "Probabilité"], [["X ≥ " + fmt(r.query.x), pct(r.query.ge)], ["X ≤ " + fmt(r.query.x), pct(r.query.le)]]));
+    if (r.query && asked[n.id] !== "") parts.push(table(["", "Probabilité"], [["X ≥ " + fmt(r.query.x), chance(r.query.ge)], ["X ≤ " + fmt(r.query.x), chance(r.query.le)]]));
     parts.push(el("h2", {}, "Quantiles"), table(r.quantiles.map(([p]) => Math.round(p * 100) + " %"), [r.quantiles.map(([, v]) => fmt(v))]));
     if (n.type !== "threshold" && !b.law) parts.splice(parts.indexOf(formulas[0]), 0, ...S.solving(n, r));
     parts.push(...sampling(n), el("details", { open: !!open }, el("summary", {}, "Table des valeurs"),
@@ -2482,7 +2521,7 @@ function make(ids) {
 function measures() {
   const box = $("#csv"), body = box.querySelector(".body"), file = box.querySelector("[type=file]");
   let text = "", title = "";
-  const poser = (type, params, name) => { insert(type, name, { ...defaults(blocks[type]), ...params }, (canvas.clientWidth / 2 - view.x) / view.k - 124, (canvas.clientHeight / 2 - view.y) / view.k - 90); box.close(); if (small.matches) { sheet(""); zoomTo(selected); } };
+  const poser = (type, params, name) => { insert(type, name, { ...defaults(blocks[type]), ...params }, ...freeSpot(blocks[type])); box.close(); showNew(); };
   async function read(column) {
     body.replaceChildren(el("p", {}, "Recherche de la loi…"));
     let r;
@@ -2736,11 +2775,30 @@ const listed = (title, items) => { const f = folding(title, ...items.map(i => i.
 for (const [title, items] of Object.entries(tools)) {
   if (title === "Entrées et sorties") { $("#edges").append(folding(title, ...items.map(i => i.make([i.label])))); continue; }
   if (title === "Lois de probabilité") {
-    $("#palette").append(listed(title, [asBlock("normal", "Variable aléatoire", "Une valeur au hasard, ou un vecteur ; sa loi se choisit dans le bloc.")]), listed("Représentation des lois", [views.scope, views.profile]), listed("Analyse de sensibilité", [views.curve, views.map]));
+    $("#palette").append(listed("Représentation des lois", [views.scope, views.profile]), listed("Analyse de sensibilité", [views.curve, views.map]));
     continue;
   }
   $("#palette").append(listed(title, items));
 }
+// En haut de la liste du téléphone : chercher un bloc, puis les lois courantes.
+const drawnItem = i => { const s = el("span", { className: "draw" }); s.innerHTML = icon(i.id); return i.make([s, el("span", {}, i.label, ...(i.made ? [" " + PUZZLE] : []))]); };
+const laws = tools["Lois de probabilité"], bare = t => t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+const everyTool = [...laws, ...Object.values(views), ...Object.entries(tools).filter(([t]) => !["Lois de probabilité", "Entrées et sorties"].includes(t)).flatMap(([, items]) => items)];
+const seek = $("#seek"), found = $("#found"), common = el("section", { className: "common" }, el("h2", {}, "Les plus courantes"), ...laws.filter(b => rank(b) < 99).map(drawnItem));
+$("#quick").append(common, listed("Toutes les lois", laws));
+/** D'abord le nom exact, puis un mot du nom, puis un mot de l'explication. */
+function hunt() {
+  // Un accent tapé compte : « dé » ne doit pas trouver tous les « de ».
+  const typed = seek.value.trim().toLowerCase().normalize("NFC"), form = bare(typed) === typed ? bare : t => t.toLowerCase().normalize("NFC"), q = form(typed);
+  const starts = t => form(t).split(/[^\p{L}\p{N}]+/u).some(w => w.startsWith(q));
+  const score = i => form(i.label) === q ? 0 : starts(i.label) || form(i.label).startsWith(q) ? 1 : q.length > 2 && (form(i.label).includes(q) || form(i.help).includes(q)) ? 2 : 9;
+  $("#palette").classList.toggle("hunting", !!q); found.hidden = !q;
+  if (!q) return;
+  const hits = everyTool.map(i => [score(i), i]).filter(([s]) => s < 9).sort((a, b) => a[0] - b[0]).slice(0, 14);
+  found.replaceChildren(...(hits.length ? hits.map(([, i]) => drawnItem(i)) : [el("p", {}, `Aucun bloc pour « ${seek.value.trim()} ». Essaie un mot plus court.`)]));
+}
+seek.oninput = hunt;
+$("#palette").addEventListener("click", e => { if (e.target.closest(".item, #found button") && seek.value) { seek.value = ""; hunt(); } });
 // Sur un grand écran, les onglets rejoignent la première ligne et quelques commandes vont dans le ruban.
 for (const id of ["undo", "redo", "choose", "fit", "studies"]) { const b = $("#" + id), text = b.textContent; b.setAttribute("aria-label", text); b.innerHTML = icon(id); b.append(el("span", { className: "short" }, text)); }
 const home = ["studies", "choose", "fit"].map(id => [$("#" + id), document.createComment(id)]);

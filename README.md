@@ -24,6 +24,8 @@ modification ; un nouveau projet démarre avec un exemple. Le serveur n'écoute 
   pose où tu veux. Sur téléphone, les mêmes blocs sont dans « + Bloc ».
 - Clic molette sur un onglet : le fermer (« Le rouvrir » reste proposé).
 - Clic sur une entrée ou une sortie, puis sur un bloc du ruban : le nouveau bloc se pose à côté, déjà relié.
+- Titre d'un bloc : tirer pour le déplacer, double-clic pour le renommer (au doigt : toucher le titre du bloc déjà choisi).
+- Un événement (« Comparer », « Et, ou »…) affiche sa probabilité : 8,3 %, ou 8,3 × 10⁻³ en dessous de 1 %.
 - Onglets : chaque onglet est un cas à part, avec ses blocs, ses variables et son propre « Annuler ». Cliquer sur l'onglet affiché le renomme.
   « Copier » puis « Coller » marche d'un onglet à l'autre ; une variable du même nom garde la valeur de l'onglet où l'on colle.
 - Sur téléphone : « + Bloc » ouvre la liste, « Résultat » le détail du bloc choisi. Pincer pour zoomer ; toucher une sortie, puis
