@@ -36,8 +36,8 @@ EXERCISES = [
          "Commence par calculer rouge moins bleu.", "Six couples conviennent sur 36 : (4,1), (5,1), (5,2), (6,1), (6,2) et (6,3).",
          [("r", "die", "Rouge", 0, 0, {}), ("b", "die", "Bleu", 0, 400, {}), ("d", "sub", "Rouge moins bleu", 320, 150, {}), ("c", "compare", "Au moins 3 d'avance", 640, 150, {"op": ">=", "value": 3})], "r>d:0 b>d:1 d>c", "c", traps=[(1 / 12, "C'est plus de 3 points. « Au moins 3 » compte aussi 3 : prends « ≥ ».")]),
 
-    _exo("pieces", "lycee", LAWS, "Douze pièces", "On lance douze fois une pièce équilibrée. Quelle est la chance d'avoir au moins 9 fois pile ?", 299 / 4096,
-         "Une loi compte les succès parmi plusieurs essais identiques.", "On additionne les chances de 9, 10, 11 et 12 piles : (220 + 66 + 12 + 1) / 4096.",
+    _exo("pieces", "lycee", LAWS, "Douze pièces", "On lance douze fois une pièce : pile et face ont la même chance. Quelle est la chance d'avoir au moins 9 fois pile ?", 299 / 4096,
+         "Dans le menu « Lois de probabilité », un bloc compte les succès parmi plusieurs essais. Ici, un succès est un pile.", "On additionne les chances de 9, 10, 11 et 12 piles : (220 + 66 + 12 + 1) / 4096.",
          [("n", "binomial", "Nombre de piles", 0, 0, {"n": 12, "p": 0.5}), ("c", "compare", "Au moins 9", 320, 0, {"op": ">=", "value": 9})], "n>c", "c", traps=[(79 / 4096, "C'est la chance de dépasser 9. « Au moins 9 » compte aussi le 9 : prends « ≥ ».")]),
     _exo("tailles", "lycee", LAWS, "Une porte trop basse", "Les tailles d'un groupe suivent une loi normale de moyenne 175 cm et d'écart-type 7 cm. Quelle part du groupe dépasse 185 cm ?", 0.0765637,
          "Règle la moyenne et l'écart-type de la loi, puis compare à 185.", "185 est à 1,43 écart-type au-dessus de la moyenne : environ 7,7 % des gens sont plus grands.",

@@ -55,10 +55,10 @@ export default function exercises({ el, button, project, openTab, solution, go, 
     [() => `${phone() ? "Touche" : "Clique"} le carré orange du dé, à droite, puis le carré « A » de « Comparer » : un fil les relie.`, wired],
     [() => "Dans « Comparer », écris 2 dans « Valeur de B » : la question devient « le dé dépasse-t-il 2 ? ».", g => wired(g) && has(g, "compare").some(n => String(n.params.value).replace(",", ".") === "2")],
   ];
-  let steps = null;
+  let steps = null, finished = false;
   function progress() {
     if (!steps?.isConnected) return;
-    const g = graph(), done = STEPS.map(([, ok]) => ok(g)), at = done.indexOf(false);
+    const g = graph(), done = finished ? [...STEPS, 0].map(() => true) : STEPS.map(([, ok]) => ok(g)), at = done.indexOf(false);
     const lines = [...STEPS.map(([say]) => say()), "Lis « P = » en bas de « Comparer », et écris cette réponse ci-dessous."];
     steps.replaceChildren(...lines.map((t, i) => el("li", { className: done[i] ? "ok" : i === (at < 0 ? STEPS.length : at) ? "now" : "" }, `${done[i] ? "✔" : i + 1 + "."} ${t}`)));
   }
@@ -67,13 +67,14 @@ export default function exercises({ el, button, project, openTab, solution, go, 
   function bar(id) {
     const e = of(id), look = document.querySelector("#look");
     if (!e) return;
-    const field = el("input", { "aria-label": "Ta réponse", placeholder: e.kind === "chance" ? "8,3 % ou 1/12" : e.unit || "un nombre", autocomplete: "off", spellcheck: false, value: typed[id] ?? "" }), say = el("p", { className: "verdict", role: "status" });
+    const field = el("input", { "aria-label": "Ta réponse", placeholder: e.kind === "chance" ? "par ex. 25 % ou 1/4" : e.unit || "un nombre", autocomplete: "off", spellcheck: false, value: typed[id] ?? "" }), say = el("p", { className: "verdict", role: "status" });
     const next = () => { const i = all.indexOf(e), todo = [...all.slice(i + 1), ...all.slice(0, i)].find(x => done[x.id] !== "right"); return todo ? [button("Exercice suivant", () => start(todo), { className: "main" })] : []; };
     const check = ev => {
       ev?.preventDefault();
       const v = judge(e, field.value);
       if (v !== "unread") mark(e.id, v === "right" ? "right" : "tried");
       say.className = "verdict " + (v.includes(" ") ? "wrong" : v);
+      if (e.guided) { finished = v === "right"; progress(); }
       if (v.includes(" ")) return say.replaceChildren(v);
       say.replaceChildren(...{ right: ["Juste ! " + e.why, ...next()], near: ["Presque. Donne un chiffre de plus, ou vérifie un réglage."], percent: [`Tu veux dire ${field.value.trim()} % ? Ajoute le signe %.`],
         wrong: ["Ce n'est pas ça. Relis la question, ou regarde l'indice."], unread: ["Écris un nombre : 0,25, 25 % ou 1/4."] }[v]);
@@ -84,7 +85,7 @@ export default function exercises({ el, button, project, openTab, solution, go, 
       el("div", { className: "actions" }, button("Indice", () => { mark(e.id, "tried"); say.className = "verdict"; say.replaceChildren("Indice : " + e.hint); }), button("Voir une solution", () => { mark(e.id, "tried"); solution(e); }), button("Tous les exercices", go)),
       button("×", () => { look.hidden = true; }, { title: "Cacher la question", "aria-label": "Cacher la question", className: "remove" }));
     look.hidden = false;
-    progress();
+    finished = false; progress();
   }
   return { page, bar, of, progress };
 }

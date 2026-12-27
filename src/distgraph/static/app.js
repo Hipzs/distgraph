@@ -177,7 +177,7 @@ function renderTabs() {
     box.onmousedown = e => { if (e.button === 1) e.preventDefault(); };
     box.onauxclick = e => { if (e.button === 1 && tabs.length > 1) { e.preventDefault(); closeTab(t); } };       // clic molette, comme dans un navigateur
     return box;
-  }), button("+ Onglet", () => openTab(newTab(freeTab("Cas 1"))), { title: "Un nouvel onglet, vide" }),
+  }), button("+ Onglet", () => openTab(newTab(freeTab("Cas 1"))), { title: "Un nouvel onglet, vide", className: "plus" }),
     button("Dupliquer l'onglet", () => openTab(Object.assign(newTab(freeTab(tab.name), structuredClone(root)), { view: { ...view } })), { title: "Une copie de cet onglet, pour essayer un autre cas" }),
     ...(copied ? [button(copied.nodes.length > 1 ? `Coller ${copied.nodes.length} blocs` : "Coller le bloc", paste, { title: "Ctrl+V", className: "main" })] : []));
   bar.querySelector(".on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -1323,7 +1323,7 @@ function renderNode(n) {
       }
       continue;
     }
-    const row = el("label", { className: "param" + (["text", "lines", "formula"].includes(p.kind) || WIDE.has(p.name) && p.kind === "choice" && b.late || p.name === "agg" || n.type === "apply" || ["scope", "profile"].includes(n.type) ? " wide" : "") }, el("span", {}, p.label), input);
+    const row = el("label", { className: "param" + (["text", "lines", "formula"].includes(p.kind) || WIDE.has(p.name) && p.kind === "choice" && b.late || p.name === "agg" || n.type === "apply" || n.type === "logic" && p.name === "op" || ["scope", "profile"].includes(n.type) ? " wide" : "") }, el("span", {}, p.label), input);
     if (n.type === "likelihood" && p.name === "im" || ["qq", "joint", "profile"].includes(n.type) && p.name === "part") row.dataset.plane = "";      // seulement entre complexes, voir showResult
     if (n.type === "profile" && p.name === "element") row.dataset.many = "";
     if (n.type === "convert" && p.name === "bits") row.dataset.bits = "";
@@ -1364,7 +1364,7 @@ function showResult(n) {
     el("div", { className: "mean" }, r.vector ? el("span", {}, "dim = ", el("b", {}, r.dim)) : r.detection ? el("span", { title: "Probabilité de détection" }, "Pd ", el("b", {}, prob(r.detection.pd)), ...(offTarget(r.detection) ? [el("small", { className: "real-pfa", title: "Le seuil ne peut pas atteindre exactement la fausse alarme demandée" }, `Pfa réelle ${prob(r.detection.pfa)}, demandée ${prob(r.detection.target)}`)] : [])) : symbolic ? el("span", { title: "Valeur actuelle de l'espérance" }, "≈ ", el("b", {}, isEvent(n) ? chance(r.expected.value) : mean({ ...r, mean: r.expected.value }))) : isEvent(n) ? el("span", { title: "Probabilité que ce soit vrai" }, bound(r) ? "P " : "P = ", el("b", {}, eventChance(r))) : r.no_mean ? el("span", { title: "Le diviseur peut être aussi proche de 0 qu'on veut" }, "pas de moyenne") : el("span", { title: "Espérance" }, "Moyenne 𝔼 ", el("b", {}, mean(r))), way(r)), ...(!r.vector && !r.detection && !isEvent(n) && !r.no_mean && r.std !== null && r.std !== undefined && r.nature !== "point" ? [el("div", { className: "std" }, "Écart-type ", el("b", {}, r.complex || !r.unit ? fmt(r.std) : withUnit(r.std, r.unit)))] : []));
   if (symbolic) {
     const f = el("span", {}, isEvent(n) ? "P = " : "𝔼 = ", el("b", {}, math(r.expected.tex, false))), line = el("div", { className: "symbolic", title: "Espérance en fonction de tes variables ; en entier dans le panneau de droite" }, f);
-    box.querySelector(".mean:last-of-type").before(line);
+    [...box.querySelectorAll(".mean")].at(-1).before(line);
     const k = line.clientWidth / f.offsetWidth;
     if (k < 1) f.style.transform = `scale(${Math.max(k, .6)})`;
   }

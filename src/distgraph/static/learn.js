@@ -77,6 +77,8 @@ export const TERMS = {
   std: { name: "Écart-type σ", say: "De combien les valeurs s'éloignent d'habitude de la moyenne. Petit : elles se ressemblent. Grand : elles sont dispersées. Pour une cloche, 2 valeurs sur 3 sont à moins d'un écart-type.", pic: area(2.5, 4.5, bell(3.5, 1)) + line(curve(bell(3.5, 1))) + mark(3.5, "𝔼", 2) + word(X(4.6), 44, "σ de chaque côté"), match: ["Écart-type", "Écart-type σ", "Écart-type √E|z − μ|²"] },
   variance: { name: "Variance", say: "L'écart-type multiplié par lui-même. Moins parlante, mais pratique : les variances de quantités indépendantes s'ajoutent.", pic: line(curve(bell(3.5, .6))) + line(curve(bell(3.5, 1.5, .15)), "two") + word(150, 20, "petite") + word(178, 62, "grande"), match: ["Variance"] },
   median: { name: "Médiane", say: "La valeur du milieu : une fois sur deux on est en dessous, une fois sur deux au-dessus. Quelques valeurs énormes ne la déplacent presque pas, contrairement à la moyenne.", pic: area(0, 1.678) + line(curve(f)) + mark(1.678, "médiane") + word(26, 74, "50 %"), match: ["Médiane"] },
+  law: { name: "Loi de probabilité", say: "La liste de ce qui peut arriver, avec la chance de chaque valeur. Pour un dé : 1, 2, 3, 4, 5 ou 6, une chance sur six chacun.", pic: line(curve(f)), match: ["Loi"] },
+  event: { name: "Événement", say: "Une question dont la réponse est oui ou non : « le dé dépasse-t-il 4 ? ». Le bloc « Comparer A et B » la pose, et donne la chance que ce soit oui.", pic: area(3, 7) + line(curve(f)) + mark(3, "limite"), match: ["Événement"] },
   chance: { name: "Probabilité", say: "La part des cas où l'événement arrive, si on recommence un très grand nombre de fois. 8,3 % : environ 8 fois sur 100. Une très petite chance s'écrit 8,3 × 10⁻³, soit 0,0083.", pic: area(3, 7) + line(curve(f)) + mark(3, "limite"), match: ["Probabilité"] },
   mode: { name: "Mode", say: "La valeur la plus probable : le sommet de la courbe.", pic: line(curve(f)) + mark(1, "mode"), match: ["Mode (le plus probable)"] },
   quantile: { name: "Quantile", say: "Le quantile à 95 % est la valeur qu'on ne dépasse que 5 fois sur 100. La médiane est le quantile à 50 %.", pic: area(0, 4.744) + line(curve(f)) + mark(4.744, "95 % à gauche", 24), match: ["Quantiles"] },
@@ -105,7 +107,7 @@ for (const t of Object.values(TERMS)) t.pic = `<svg viewBox="0 0 ${W} ${H}" clas
 /** Le lexique suit les mêmes chapitres que les blocs. */
 export const CHAPTERS = {
   "Lois de probabilité": ["discrete", "continuous", "pmf", "pdf", "cdf", "tail", "hazard"],
-  "Caractéristiques d'une loi": ["chance", "mean", "variance", "std", "median", "mode", "quantile", "iqr", "skew", "kurtosis", "entropy"],
+  "Caractéristiques d'une loi": ["law", "event", "chance", "mean", "variance", "std", "median", "mode", "quantile", "iqr", "skew", "kurtosis", "entropy"],
   "Dépendance et corrélation": ["correlation"],
   "Tests et décision": ["threshold", "pfa", "pd", "roc"],
   "Signal et transmission": ["clipping", "quantization"],

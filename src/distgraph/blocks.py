@@ -233,7 +233,7 @@ BLOCKS = {b.type: b for b in [
           help="Vaut 1 avec la probabilité donnée, sinon 0."),
     Block("binomial", "Binomiale", SOURCES, _scipy("binom({n}, {p!r})"),
           [Param("n", "Essais", 10, "int", 1, 10000), Param("p", "Probabilité", 0.5, min=0, max=1)],
-          output="X", help="Nombre de succès parmi n essais."),
+          output="X", help="Nombre de succès parmi n essais, comme le nombre de piles sur 10 lancers."),
     Block("poisson", "Poisson", SOURCES, _scipy("poisson({lam!r})"),
           [Param("lam", "Moyenne", 3, min=POS, max=10000)], output="X",
           help="Nombre d'événements sur une période, quand ils arrivent au hasard."),

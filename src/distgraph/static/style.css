@@ -310,3 +310,4 @@ header .ico { width: 18px; height: 18px; } header #undo .short, header #redo .sh
 .result .std { color: var(--ink-2); } .result .std b { color: var(--ink); font-weight: 600; } .law[hidden] { display: none; } .many { padding: 2px 8px; font-size: 11px; color: var(--ink-2); flex: none; }
 .steps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 3px; } .steps li { color: var(--ink-2); } .steps li.now { color: var(--ink); font-weight: 600; } .steps li.ok { color: var(--c6); }
 @media (max-width: 760px) { .steps li:not(.now) { display: none; } }
+#tabs .plus { position: sticky; right: 0; background: var(--surface); }
