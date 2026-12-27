@@ -386,7 +386,7 @@ class Graph:
         x = np.unique(np.append(np.geomspace(low, 1 - 1e-9, 80), pfa))
         roc = 1 - h1.cdf(h0.quantile(1 - x))
         s = float(h0.quantile(np.array(1 - pfa)))
-        return {"threshold": s, "pfa": float(1 - h0.cdf(s)), "target": pfa, "pd": law.mean,
+        return {"threshold": s, "pfa": float(h0.sf(s)), "target": pfa, "pd": law.mean,
                 "h0_exact": h0.exact, "h1_exact": h1.exact,
                 "roc": {"x": x.tolist(), "y": np.clip(roc, 0, 1).tolist()}}
 

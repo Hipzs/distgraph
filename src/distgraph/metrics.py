@@ -131,6 +131,8 @@ def _share(p):
 def best_order(law, under=5.0, over=1.0):
     """Quantité à prévoir quand il en manque (coût `under`) ou qu'il en reste (coût `over`)."""
     p = under / (under + over)
+    if not 0 < p < 1 - 1e-13:
+        raise ValueError("Un des coûts est immensément plus grand que l'autre : le mieux est de ne jamais prendre ce risque. Rapproche les deux coûts.")
     q = float(law.quantile(np.array(p)))
     lo, hi = span(law, .002)
     x = np.linspace(min(lo, q), max(hi, q), 121)
@@ -140,7 +142,8 @@ def best_order(law, under=5.0, over=1.0):
     best, naive = float(cost(q)[0]), float(cost(law.mean)[0])
     return q, [
         {"stats": [["À prévoir", q], ["Coût moyen", best], ["Risque de manquer", pct(1 - law.cdf(q))]]},
-        {"text": f"Le bon niveau couvre {_share(p)} des cas : c'est {_num(under)} / ({_num(under)} + {_num(over)}). Prévoir la moyenne coûterait {_num(naive)} au lieu de {_num(best)}."},
+        {"text": f"Le bon niveau couvre au moins {_share(p)} des cas : c'est {_num(under)} / ({_num(under)} + {_num(over)}). Prévoir la moyenne coûterait {_num(naive)} au lieu de {_num(best)}."},
+        *([{"text": "Une quantité négative n'a pas de sens : ta loi de demande descend sous 0. Prends une loi toujours positive, comme la loi gamma."}] if q < 0 else []),
         {"title": "Coût moyen selon la quantité prévue"}, chart([line(x, cost(x), "coût")], "quantité prévue", marks=[[q, "le mieux"]])]
 
 
@@ -156,8 +159,13 @@ def best_cut(h0, h1, prior=.1, alarm=1.0, miss=10.0):
     """Seuil au moindre coût moyen : fausse alerte (sous H0) contre cas manqué (sous H1)."""
     grid = expit(np.linspace(-16, 16, 1501))
     x = np.unique(np.concatenate([h0.quantile(grid), h1.quantile(grid)]))
-    cost = lambda s: (1 - prior) * alarm * (1 - h0.cdf(s)) + prior * miss * h1.cdf(s)
+    above = lambda s: (1 - prior) * alarm * (1 - h0.cdf(s)) + prior * miss * h1.cdf(s)
+    below = lambda s: (1 - prior) * alarm * h0.cdf(s) + prior * miss * (1 - h1.cdf(s))
+    up = float(above(x).min()) <= float(below(x).min()) * (1 + 1e-9)          # de quel côté du seuil sont les cas à trouver ?
+    cost = above if up else below
     c = cost(x)
+    f0, f1 = (np.diff(l.cdf(x), prepend=0, append=1) for l in (h0, h1))
+    zones = float(np.minimum((1 - prior) * alarm * f0, prior * miss * f1).sum())          # le mieux possible, avec autant de limites qu'il faut
     i = int(np.argmin(c))
     if all(isinstance(l, Continuous) for l in (h0, h1)) and 0 < i < len(x) - 1:
         for _ in range(4):
@@ -168,12 +176,14 @@ def best_cut(h0, h1, prior=.1, alarm=1.0, miss=10.0):
     ends = min(span(h0)[0], span(h1)[0]), max(span(h0)[1], span(h1)[1])
     t = np.linspace(*ends, 161)
     never, always = prior * miss, (1 - prior) * alarm
-    out = [{"stats": [["Seuil", s], ["Coût moyen", low], ["Cas manqués", pct(h1.cdf(s))]]},
-           {"text": f"Au-dessus du seuil, on agit. Fausses alertes : {_share(float(1 - h0.cdf(s)))} des cas normaux."}]
+    out = [{"stats": [["Seuil", s], ["Coût moyen", low], ["Cas manqués", pct(h1.cdf(s) if up else 1 - h1.cdf(s))]]},
+           {"text": f"{'Au-dessus' if up else 'En dessous'} du seuil, on agit. Fausses alertes : {_share(float(1 - h0.cdf(s) if up else h0.cdf(s)))} des cas normaux."}]
     if low > .999 * min(never, always):
         out.append({"text": "Avec ces coûts, le test n'apporte rien : le moins cher est de " + ("ne jamais agir." if never <= always else "toujours agir.")})
     else:
         out.append({"text": f"Sans test, le mieux serait de {'ne jamais agir' if never <= always else 'toujours agir'}, pour un coût moyen de {_num(min(never, always))}."})
+    if zones < .97 * low and x[0] < s < x[-1] or zones < .9 * low:
+        out.append({"text": f"Un seul seuil ne suffit pas ici : en agissant des deux côtés, ou entre deux valeurs, le coût moyen descendrait à {_num(zones)}."})
     return s, out + [{"title": "Coût moyen selon le seuil"}, chart([line(t, cost(t), "coût")], "seuil", marks=[[s, "le mieux"]])]
 
 
@@ -213,6 +223,18 @@ def availability(up, down, units=1, need=1, period=8760.0):
         {"text": "On suppose les machines indépendantes, chacune avec son réparateur."}]
 
 
+def _coverage(law, n, level):
+    """Part des échantillons dont l'intervalle de Student contient vraiment la moyenne (simulation)."""
+    from scipy import stats
+    if n > 1000:
+        return level
+    rng, times = np.random.default_rng(0), 4000
+    pool = np.asarray(law.quantile((np.arange(100_000) + rng.random(100_000)) / 100_000), float)
+    x = pool[rng.integers(0, len(pool), (times, n))]
+    half = stats.t.ppf(.5 + level / 2, n - 1) * x.std(1, ddof=1) / np.sqrt(n)
+    return float((np.abs(x.mean(1) - law.mean) <= half).mean())
+
+
 def precision(law, n=30, what="mean", level=.95, goal=.1):
     """Demi-largeur de l'intervalle de confiance qu'on aura après n mesures."""
     from scipy import stats
@@ -240,14 +262,17 @@ def precision(law, n=30, what="mean", level=.95, goal=.1):
         mid = (lo + hi) // 2
         lo, hi = (lo, mid) if half1(mid) <= goal else (mid, hi)
     need = 2 if half1(2) <= goal else hi if hi < 1e12 else None
+    real = _coverage(law, n, level) if what == "mean" and not getattr(law, "normal", None) else level
     m = np.unique(np.round(np.geomspace(2, max(4 * n, 2 * (need or n), 20), 70)))
     name = {"mean": "la moyenne", "std": "l'écart-type", "median": "la médiane"}[what]
     out = half1(n)
     return out, [
         {"stats": [["Précision ±", out], ["Mesures", n], [f"Pour ± {_num(goal)}", need]]},
-        {"text": f"Après {n} mesures, on connaîtra {name} à ± {_num(out)} près, avec une confiance de {_share(level)}."
-                 + (f" Pour ± {_num(goal)}, il en faut {need}." if need else f" ± {_num(goal)} est hors d'atteinte.")},
+        {"text": f"Après {_num(n)} mesures, on connaîtra {name} à ± {_num(out)} près, avec une confiance de {_share(level)}."
+                 + (f" Pour ± {_num(goal)}, il en faut {_num(need)}." if need else f" ± {_num(goal)} est hors d'atteinte.")},
         chart([line(m, half(m), "précision")], "nombre de mesures", logx=True, marks=[[n, f"{n}"]], levels=[[goal, "voulu"]]),
+        *([{"text": f"Attention : ta loi est trop étalée d'un côté pour {_num(n)} mesures. L'intervalle ne contiendra la vraie moyenne que {_share(real)} du temps, et non {_share(level)}."}] if real < level - .02 else []),
+        *([{"text": f"L'écart-type est estimé avec les mêmes {_num(n)} mesures (loi de Student). S'il est déjà connu, ce serait ± {_num(stats.norm.ppf(q) * law.std / np.sqrt(n))}."}] if what == "mean" else []),
         {"text": "Pour être deux fois plus précis, il faut quatre fois plus de mesures."}]
 
 
@@ -319,7 +344,7 @@ def interim(looks=5, alpha=.05, rule="obf", power=.9):
     rows = [[f"{k + 1}", f"{100 * t[k]:.0f} %", float(bound[k]), pct(2 * ndtr(-bound[k])), pct(real[:k + 1].sum())] for k in range(looks)]
     return float(under.sum()), [
         {"stats": [["Fausse alerte réelle", pct(under.sum())], ["Sans correction", pct(naive)], ["Mesures en moyenne", pct(size)]]},
-        {"text": f"Regarder {looks} fois et s'arrêter dès que p < {_share(alpha)} se trompe {_share(naive)} du temps, pas {_share(alpha)}."
+        {"text": (f"Regarder {looks} fois et s'arrêter dès que p < {_share(alpha)} se trompe {_share(naive)} du temps, pas {_share(alpha)}." if looks > 1 else f"Un seul regard, à la fin : c'est un test ordinaire, qui se trompe {_share(alpha)} du temps.")
                  + ("" if rule == "none" else f" Avec ces seuils, le risque reste à {_share(alpha)}. Il faut prévoir {_share(grow)} des mesures d'un essai sans regard, mais on s'arrête souvent avant.")},
         {"title": "À chaque regard, s'arrêter si"},
         {"table": {"head": ["Regard", "Mesures", "|Z| dépasse", "ou p sous", "Déjà arrêté, si l'effet existe"], "rows": rows}},

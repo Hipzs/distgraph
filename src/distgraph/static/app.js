@@ -105,7 +105,7 @@ function download(text, name, type) {
   el("a", { href: url, download: name }).click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-function status(text, bad = false) { $("#status").textContent = text; $("#status").className = bad ? "bad" : ""; }
+function status(text, bad = false) { $("#status").textContent = text; $("#status").title = text; $("#status").className = bad ? "bad" : ""; }
 
 // --- petits écrans : la palette et le détail s'ouvrent par-dessus le graphe -------------
 const small = matchMedia("(max-width: 760px), (max-height: 500px) and (pointer: coarse)");
@@ -209,12 +209,17 @@ function tabsOf(file, read, name = "Cas 1") {
 }
 
 // --- modifications, historique, enregistrement -------------------------------
+let typing = null;          // le champ en cours de frappe
+addEventListener("focusin", () => typing = null);
 function changed({ redraw = true, compute = true } = {}) {
   if (inside.length) C.refreshPorts(root, inside.at(-1));
   const now = JSON.stringify(root);
   if (now === snapshot) return;
   register();
-  past.push(snapshot); if (past.length > 200) past.shift();
+  // Les frappes d'affilée dans un même champ font une seule modification : un seul « Annuler ».
+  const f = document.activeElement, field = f?.matches("textarea, input:not([type=range], [type=checkbox])") ? f : null;
+  if (!field || field !== typing) { past.push(snapshot); if (past.length > 200) past.shift(); }
+  typing = field;
   future = []; snapshot = now;
   after(redraw, compute);
 }
@@ -242,7 +247,7 @@ async function save() {
 }
 function travel(from, to) {
   if (!from.length) return;
-  to.push(snapshot); snapshot = from.pop(); root = JSON.parse(snapshot);
+  typing = null; to.push(snapshot); snapshot = from.pop(); root = JSON.parse(snapshot);
   while (inside.length && !root.custom[inside.at(-1)]) inside.pop();
   graph = inside.length ? root.custom[inside.at(-1)] : root; register();
   if (!node(selected)) selected = null;
@@ -1078,11 +1083,17 @@ function freeSpot(b) {
   const w = b.panel ? 340 : 248, h = b.panel ? 460 : tight() ? 232 : 380, k = view.k, source = n => !blocks[n.type].inputs.length;
   const all = graph.nodes, on = node(selected) ?? all.at(-1), from = b.inputs.length || !on || source(on) ? on : all.findLast(source), box = from && layer.querySelector(`[data-id="${from.id}"]`);
   beside = box ? from.id : null;
+  const waiting = !box && on && layer.querySelector(`[data-id="${on.id}"]`);          // une loi pour un bloc déjà posé : à sa gauche
+  if (waiting) { beside = on.id; return below(waiting.offsetLeft - w - 62, waiting.offsetTop, w, h); }
   if (!box) return below((canvas.clientWidth / 2 - view.x) / k - w / 2, Math.max((canvas.clientHeight / 2 - view.y) / k - h / 2, (24 - view.y) / k), w, h);
-  if (b.inputs.length) return below(box.offsetLeft + box.offsetWidth + 62, box.offsetTop, w, h);
-  // Trois lois par colonne : au-delà, une colonne de plus à gauche, qui utilise la largeur.
+  if (b.inputs.length) {          // à droite de toutes les lois qui attendent un fil, même si elles tiennent sur deux colonnes
+    const free = source(from) ? all.filter(n => source(n) && !graph.edges.some(e => e.from === n.id)).map(n => layer.querySelector(`[data-id="${n.id}"]`)) : [];
+    return below(Math.max(...[box, ...free].map(o => o.offsetLeft + o.offsetWidth)) + 62, free.length > 1 ? Math.min(box.offsetTop, ...free.map(o => o.offsetTop)) : box.offsetTop, w, h);
+  }
+  // Deux ou trois lois par colonne, selon la hauteur : au-delà, une colonne de plus à gauche, qui utilise la largeur.
+  const most = small.matches ? 3 : Math.max(2, Math.min(3, Math.floor((canvas.clientHeight - $("#over").offsetHeight - 60) / 205)));
   const laws = all.filter(source).map(n => layer.querySelector(`[data-id="${n.id}"]`)), column = laws.filter(o => Math.abs(o.offsetLeft - box.offsetLeft) < w);
-  if (column.length % 3 || !tight()) return below(box.offsetLeft, box.offsetTop + 1, w, h);
+  if (column.length % most || !tight()) return below(box.offsetLeft, box.offsetTop + 1, w, h);
   return below(Math.min(...laws.map(o => o.offsetLeft)) - w - 62, Math.min(...column.map(o => o.offsetTop)), w, h);
 }
 /** Montre le bloc qu'on vient de poser : avec tous les autres s'ils restent lisibles, sinon avec son voisin. */
@@ -1091,7 +1102,7 @@ function showNew(less) {
   if (small.matches) sheet("");
   const boxes = [...layer.querySelectorAll(".node")], span = (at, size) => Math.max(...boxes.map(b => b[at] + b[size])) - Math.min(...boxes.map(b => b[at]));
   const k = Math.min((canvas.clientWidth - 48) / span("offsetLeft", "offsetWidth"), (canvas.clientHeight - $("#over").offsetHeight - 80) / span("offsetTop", "offsetHeight"));
-  reveal(selected, ...(k > (small.matches ? .8 : .4) ? graph.nodes.map(n => n.id) : beside ? [beside] : []));
+  reveal(selected, ...(k > (small.matches ? .8 : .72) ? graph.nodes.map(n => n.id) : beside ? [beside] : []));
 }
 function add(type, at) {
   if (C.isCustom(type) && !root.custom[type]) { type = C.bring(library[type], root.custom, matrices); register(); }
@@ -1663,7 +1674,13 @@ function wire(e, id, port) {
   }, ev => {
     ghost.remove(); target?.classList.remove("target");
     if (ev.type === "pointerup" && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 6) return tapPort(id, port);
-    if (ev.type === "pointercancel" || !(target = find(ev))) return;
+    if (ev.type === "pointercancel") return;
+    if (!(target = find(ev))) {
+      const box = out && document.elementFromPoint(ev.clientX, ev.clientY)?.closest(".node"), n = box && box.dataset.id !== id && node(box.dataset.id);
+      // Le bloc n'a pas d'entrée, ou plus une seule de libre : on le dit, au lieu de ne rien faire.
+      if (n) status(!blocks[n.type].inputs.length ? `« ${n.name} » n'a pas d'entrée : ses réglages sont des nombres fixes.` : `« ${n.name} » n'a plus d'entrée libre : retire d'abord un fil.`, true);
+      return;
+    }
     const other = target.closest(".node").dataset.id;
     out ? connect(id, other, +target.dataset.port, +port.dataset.out) : connect(other, id, +port.dataset.port, +target.dataset.out);
   });
@@ -2044,15 +2061,15 @@ function inspectVersus(n, r) {
   if (d.complex && ["distance", "roc", "likelihood"].includes(d.kind)) return inspectPlane(n, r, stat, stats, say, chart, keys);
   if (d.complex) out.push(say(d.kind === "qq" ? `Entrées complexes : on compare les ${PARTS[d.part]}.` : d.test === "means" ? "Entrées complexes : test de Hotelling, l'équivalent de Student pour des moyennes dans le plan." : "Entrées complexes : le test porte sur les modules."));
   if (d.kind === "distance") {
-    out.push(stats(stat(MEASURES[d.measure], fmt(d.value)), ...(d.measure === "ks" ? [stat("Atteint en x =", fmt(d.at))] : [stat("Calcul", r.exact ? "exact" : "simulé")])), say(SENSE[d.measure]));
-    if (d.measure === "ks") out.push(say(`Là, P(A ≤ x) = ${prob(d.fa)} et P(B ≤ x) = ${prob(d.fb)}.`));
+    out.push(stats(stat(MEASURES[d.measure], fmt(d.value)), ...(d.measure === "ks" ? [stat("Atteint en x =", d.value < 1e-9 ? "—" : fmt(d.at))] : [stat("Calcul", r.exact ? "exact" : "simulé")])), say(SENSE[d.measure]));
+    if (d.measure === "ks") out.push(say(`${d.before ? "Juste avant ce point" : "Là"}, P(A ≤ x) = ${prob(d.fa)} et P(B ≤ x) = ${prob(d.fb)}.`));
     if (chart) out.push(el("h2", {}, ["ks", "w1"].includes(d.measure) ? "Cumuls de A et de B" : "Distributions de A et de B"), chart, keys);
     if (!r.exact && d.floor > 0) out.push(say(d.value < 2 * d.floor ? `Écart trop petit pour cette simulation : deux lois identiques donneraient déjà environ ${fmt(d.floor, 2)}.` : `Le hasard de la simulation compte pour environ ${fmt(d.floor, 2)}.`));
   } else if (d.kind === "roc") {
     const b = d.best;
     out.push(stats(stat("Aire", fmt(d.value)), stat("Meilleur seuil", fmt(b.s)), stat("Erreurs", pct(d.error))),
-      say(`Un tirage de B dépasse un tirage de A dans ${pct(d.value)} des cas (une égalité compte pour moitié).` + (d.value < .5 ? " En dessous de 0,5, c'est A qui donne les plus grandes valeurs." : "")),
-      say(`Meilleure règle : c'est B si la valeur ${b.above ? "dépasse" : "ne dépasse pas"} ${fmt(b.s)}. Elle reconnaît B dans ${pct(b.right)} des cas, et se trompe sur A dans ${pct(b.wrong)} des cas. « Erreurs » suppose A et B aussi fréquents.`),
+      say(`Un tirage de B dépasse un tirage de A dans ${pct(d.value)} des cas (une égalité compte pour moitié).` + (d.value < .5 - 1e-9 ? " En dessous de 0,5, c'est A qui donne les plus grandes valeurs." : "")),
+      say(b.right - b.wrong < 1e-9 && b.wrong - b.right < 1e-9 ? "Les deux lois sont identiques : aucune règle ne fait mieux que le hasard." : `Meilleure règle : c'est B si la valeur ${b.above ? "dépasse" : "ne dépasse pas"} ${fmt(b.s)}. Elle reconnaît B dans ${pct(b.right)} des cas, et se trompe sur A dans ${pct(b.wrong)} des cas. « Erreurs » suppose A et B aussi fréquents.`),
       el("h2", {}, "Courbe ROC"), chart, say("Chaque point est un seuil s. La diagonale : A et B impossibles à distinguer."));
   } else if (d.kind === "qq") {
     out.push(stats(stat("Corrélation", fmt(d.value)), stat("Pente", fmt(d.slope)), stat("Décalage", fmt(d.shift))),
@@ -2061,6 +2078,7 @@ function inspectVersus(n, r) {
   } else if (d.kind === "likelihood") {
     out.push(stats(stat("P(A | x)", pct(d.value)), stat("Rapport A / B", d.ratio === null ? "∞" : fmt(d.ratio)), stat("Erreur minimale", pct(d.error))),
       say(d.value === .5 ? "Cette valeur ne permet pas de trancher." : `x = ${fmt(d.at)} vient plutôt de ${d.value > .5 ? "A" : "B"} : ${both[+(d.value < .5)]}.`),
+      ...(d.mixed ? [say("Attention : une des lois est continue, l'autre discrète. Une valeur exacte n'a aucune chance de sortir d'une loi continue : dès que x est une valeur possible de la loi discrète, elle l'emporte toujours. Compare plutôt deux lois de même nature.")] : []),
       say("Rapport : combien de fois x est plus probable avec A qu'avec B. Erreur minimale : la part de valeurs mal attribuées, même avec la meilleure règle."),
       el("h2", {}, "Probabilité de A selon x"), chart, keys, say("Le fond montre laquelle des deux l'emporte."));
   } else {
@@ -2349,6 +2367,7 @@ function detail() {
     const d = r.detection, stat = (l, v) => el("div", {}, el("span", {}, l), el("b", {}, v));
     parts.push(el("div", { className: "stats" }, stat("Détection Pd", prob(d.pd)), stat("Fausse alarme", prob(d.pfa)), stat("Seuil", fmt(d.threshold))), ...S.solving(n, r));
     if (offTarget(d)) parts.push(el("p", {}, `Fausse alarme demandée : ${prob(d.target)}. Le seuil ne peut pas l'atteindre exactement avec ces valeurs.`));
+    if (d.pd < d.pfa * .9) parts.push(el("p", {}, "Attention : H1 donne ici des valeurs plus petites que H0, et le test ne réagit qu'aux grandes. Échange les deux entrées, ou change le signe avec « a·X + b »."));
     parts.push(...formulas, el("h2", {}, "Courbe COR : détection selon la fausse alarme"), rocChart(d),
       el("p", {}, d.h0_exact && d.h1_exact ? "Calcul exact." : `Simulé : ${[!d.h0_exact && "seuil (H0)", !d.h1_exact && "détection (H1)"].filter(Boolean).join(" et ")}.`),
       el("p", {}, "Le test déclare une détection quand la valeur dépasse le seuil. La sortie vaut 1 dans ce cas, avec les valeurs de H1."));
@@ -2862,7 +2881,7 @@ const seek = $("#seek"), found = $("#found"), common = el("section", { className
 $("#quick").append(el("div", { className: "actions" }, button("Exercices", () => teach(X.page)), button("Quelle loi choisir ?", () => teach(() => guide("start")))), common, listed("Toutes les lois", laws));
 // Les mots de tous les jours, quand le nom du bloc est celui du cours.
 const EVERYDAY = { mul: "multiplier fois", add: "additionner ajouter total plus", sub: "soustraire enlever écart moins", div: "diviser rapport partager", affine: "multiplier ajouter convertir", compare: "dépasser dépasse au moins au plus supérieur inférieur plus grand plus petit égal seuil chance probabilité question", logic: "au moins un tous plusieurs conditions",
-  poisson: "appels par heure pannes clients arrivées", binomial: "pièce pile face succès réussites fois", exponential: "attente bus durée panne", normal: "cloche taille gauss", uniform: "au hasard entre", given: "sachant si on sait", fresh: "relancer nouveau tirage", kth: "troisième deuxième second ranger classer trier rang meilleur", reduce: "troisième ranger classer trier meilleurs somme moyenne maximum étendue", threshold: "dépasse dépassé limite valeur centile", max: "meilleur le plus grand", min: "pire le plus petit premier", repeat: "plusieurs fois moyenne lancers échantillon", linked: "liées liés corrélation ensemble", joint: "corrélation lien liées pearson", mixture: "deux origines fournisseurs", response: "barème tarif", formula: "calcul équation" };
+  poisson: "appels par heure pannes clients arrivées", binomial: "pièce pile face succès réussites fois", exponential: "attente bus durée panne", normal: "cloche taille gauss", uniform: "au hasard entre", given: "sachant si on sait", fresh: "relancer nouveau tirage", kth: "troisième deuxième second ranger classer trier rang meilleur", reduce: "troisième ranger classer trier meilleurs somme moyenne maximum étendue", threshold: "dépasse dépassé limite valeur centile", max: "meilleur le plus grand", min: "pire le plus petit premier", repeat: "plusieurs fois moyenne lancers échantillon", linked: "liées liés corrélation ensemble", joint: "corrélation lien liées pearson", mixture: "deux origines fournisseurs", response: "barème tarif", formula: "calcul équation", likelihood: "bayes provenance origine a posteriori vient de quelle machine lequel sachant", learned: "bayes a posteriori a priori croyance proportion inconnue", precision: "marge précision sondage", best_order: "stock commande coût manquer gâcher", power: "taille échantillon combien de patients mesures bilatéral" };
 /** D'abord le nom exact, puis un mot du nom, puis un mot de l'explication. */
 function hunt() {
   // Un accent tapé compte : « dé » ne doit pas trouver tous les « de ».

@@ -81,7 +81,7 @@ export default function exercises({ el, button, project, openTab, solution, go, 
     };
     const form = el("form", { className: "answer" }, field, el("button", { className: "main" }, "Vérifier"));
     form.onsubmit = check; field.oninput = () => { typed[id] = field.value; };
-    look.replaceChildren(el("div", { className: "exo" }, el("p", {}, el("b", {}, e.title + ". "), e.text), ...(e.guided ? [steps = el("ol", { className: "steps" })] : []), form, say),
+    look.replaceChildren(el("div", { className: "exo" }, el("p", {}, el("b", {}, e.title + (/[?!]$/.test(e.title) ? " " : ". ")), e.text), ...(e.guided ? [steps = el("ol", { className: "steps" })] : []), form, say),
       el("div", { className: "actions" }, button("Indice", () => { mark(e.id, "tried"); say.className = "verdict"; say.replaceChildren("Indice : " + e.hint); }), button("Voir une solution", () => { mark(e.id, "tried"); solution(e); }), button("Tous les exercices", go)),
       button("×", () => { look.hidden = true; }, { title: "Cacher la question", "aria-label": "Cacher la question", className: "remove" }));
     look.hidden = false;

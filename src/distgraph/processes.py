@@ -6,6 +6,8 @@ le résultat ne dépend plus des blocs branchés avant lui.
 """
 from __future__ import annotations
 
+import re
+
 import numpy as np
 from scipy import stats
 from scipy.signal import lfilter
@@ -286,7 +288,7 @@ def _measures(text):
     """« 1,2 ; 3 ; 5+ » -> [(valeur, encore en marche ?)]. Le + marque une durée incomplète."""
     out = []
     parts = str(text).replace("\n", ";")
-    parts = parts.split(";") if ";" in parts else parts.split() if " " in parts.strip() and ", " not in parts else parts.split(",") if "." in parts or parts.count(",") != 1 else [parts]
+    parts = parts.split(";") if ";" in parts else re.split(r",?\s+", parts.strip()) if re.search(r"\s", parts.strip()) else parts.split(",") if "." in parts or parts.count(",") != 1 else [parts]
     for item in parts:
         item = item.strip().rstrip(",")
         if not item:
@@ -339,6 +341,11 @@ class Learned(Made):
         return self.posterior(prior)
 
     def posterior(self, prior):
+        if not self.n:
+            return prior          # rien de neuf : l'idée de départ reste
+        if self.about == "mean" and getattr(prior, "normal", None):          # normale et normale : une normale, sans grille
+            (m, s), v = prior.normal, self.sigma ** 2 / self.n
+            return Continuous.make_normal((m * v + self.sum / self.n * s * s) / (v + s * s), float(np.sqrt(v * s * s / (v + s * s))))
         if isinstance(prior, Discrete):
             w = self._weights(self.score(prior.values), prior.probs)
             return Discrete(prior.values, w)
@@ -352,6 +359,8 @@ class Learned(Made):
             w = self._weights(self.score(x), u * expit(-t))
             near = np.flatnonzero(w > 1e-17 * w.max())
             lo, hi = t[max(near[0] - 1, 0)], t[min(near[-1] + 1, len(t) - 1)]
+        if w[-1] > 1e-9 * w.max() and x[-1] < prior.hi or w[0] > 1e-9 * w.max() and x[0] > prior.lo:
+            x, w = self._far(prior)
         c = np.concatenate([[0], np.cumsum((w[1:] + w[:-1]) / 2)])
         c /= c[-1]
         keep = np.concatenate([[True], np.diff(x) > 0])
@@ -360,6 +369,24 @@ class Learned(Made):
         out = Continuous(lambda v: np.interp(v, x, c, left=0, right=1), x[0], x[-1], mean=mean, std=float(np.sqrt(w @ (x - mean) ** 2)))
         out.quantile = lambda p: np.interp(p, c, x)
         return out
+
+    def _far(self, prior):
+        """Des mesures loin de l'idée de départ : on cherche entre elles, avec les chances des deux queues."""
+        peak = self.sum / (self.deaths if self.about == "life" else self.n)
+        middle = float(prior.quantile(np.array(.5)))
+        lo, hi = max(prior.lo, min(middle, peak) - .2 * abs(peak - middle)), min(prior.hi, max(middle, peak) + .2 * abs(peak - middle))
+        for _ in range(4):
+            e = np.linspace(lo, hi, 8002)
+            x = (e[1:] + e[:-1]) / 2
+            mass = np.where(x < middle, np.diff(prior.cdf(e)), -np.diff(prior.sf(e)))
+            w = self._weights(self.score(x), mass)
+            near = np.flatnonzero(w > 1e-15 * w.max())
+            if near[-1] - near[0] > 2000:
+                break
+            lo, hi = e[max(near[0] - 1, 0)], e[min(near[-1] + 2, len(e) - 1)]
+        if not prior.S and mass[int(w.argmax())] < 1e-11:
+            raise ValueError("Ces mesures contredisent trop ton idée de départ pour un calcul sûr : pars d'une loi plus large.")
+        return x, w
 
     def _weights(self, score, base):
         best = np.max(score[base > 0], initial=-np.inf)
@@ -398,8 +425,12 @@ class Learned(Made):
         p0, p1 = (float(v) for v in prior.quantile(np.array([.025, .975])))
         ends = min(span(prior, .01)[0], span(out)[0]), max(span(prior, .01)[1], span(out)[1])
         shrink = out.std / prior.std if prior.std else 1
+        if self.about == "share":
+            ends = 0.0, 1.0
+        wide = self.about == "share" and (float(prior.quantile(np.array(.999))) > 1 or float(prior.quantile(np.array(.001))) < 0)
         return [{"stats": [["Après", out.mean], ["Avant", prior.mean], ["Mesures", self.n]]},
                 {"text": f"À 95 %, le paramètre est entre {_n(a)} et {_n(b)}. Avant les mesures, entre {_n(p0)} et {_n(p1)}." + (f" L'incertitude est divisée par {_n(1 / shrink)}." if shrink < .99 and shrink > 0 else "")},
+                *([{"text": "Une proportion reste entre 0 et 1, et ton idée de départ en sort : prends une uniforme sur 0 et 1, ou une loi bêta."}] if wide else []),
                 chart([line(*curve(prior, ends=ends), "avant"), line(*curve(out, ends=ends), "après")], "paramètre")]
 
 

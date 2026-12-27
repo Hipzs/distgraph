@@ -83,7 +83,14 @@ def distance(a, b, measure="ks"):
         gap = np.abs(fa - fb)
         if measure == "ks":
             i = int(gap.argmax())
-            return out | {"value": float(gap[i]), "at": float(x[i]), "fa": float(fa[i]), "fb": float(fb[i]),
+            for _ in range(3 if isinstance(a, Continuous) and isinstance(b, Continuous) else 0):         # le point exact, pas celui de la grille
+                x = np.linspace(x[max(i - 1, 0)], x[min(i + 1, len(x) - 1)], 41)
+                fa, fb = a.cdf(x), b.cdf(x)
+                gap = np.abs(fa - fb)
+                i = int(gap.argmax())
+            jump = next((float(l.values[k]) for l in (a, b) if isinstance(l, Discrete)
+                         for k in [int(np.searchsorted(l.values, x[i], side="right"))] if k < len(l.values) and x[i] == _before(l.values[k])), None)
+            return out | {"value": float(gap[i]), "at": float(x[i]) if jump is None else jump, "before": jump is not None, "fa": float(fa[i]), "fb": float(fb[i]),
                           "floor": 1.36 * noise ** .5}
         if not (np.isfinite(a.mean) and np.isfinite(b.mean)):
             raise ValueError("Une des moyennes est infinie : cette distance aussi. Choisis une autre mesure.")
@@ -94,9 +101,16 @@ def distance(a, b, measure="ks"):
         value = float(gap[:-1] @ dx if steps else (gap[:-1] + gap[1:]) @ dx / 2)
         return out | {"value": value, "floor": float(.8 * np.sqrt(noise * fa * (1 - fa))[:-1] @ dx)}
     pa, pb = _cells(a, b)
-    if measure == "tv":
-        return out | {"value": float(np.abs(pa - pb).sum() / 2), "floor": float(.4 * np.sqrt(noise * (pa + pb) / 2).sum())}
-    return out | {"value": _kl(a, b, pa, pb, noise), "floor": len(pa) * noise / 2}
+    if measure == "kl":
+        try:
+            return out | {"value": _kl(a, b, pa, pb, noise), "floor": len(pa) * noise / 2}
+        except ValueError:
+            try:
+                _kl(b, a, pb, pa, noise)
+            except ValueError:          # échanger ne servirait à rien
+                raise ValueError("Écart infini, dans les deux sens : chaque loi prend des valeurs que l'autre ne prend jamais. Choisis une autre mesure.") from None
+            raise
+    return out | {"value": float(np.abs(pa - pb).sum() / 2), "floor": float(.4 * np.sqrt(noise * (pa + pb) / 2).sum())}
 
 
 def _kl(a, b, pa, pb, noise=0):
@@ -156,9 +170,25 @@ def quantiles(a, b):
     qa, qb = a.quantile(p), b.quantile(p)
     if np.ptp(qa) == 0 or np.ptp(qb) == 0:
         raise ValueError("Une des deux entrées est presque toujours égale à la même valeur : ses quantiles sont tous confondus.")
-    slope = float(qb.std() / qa.std())
-    return {"value": float(min(np.corrcoef(qa, qb)[0, 1], 1)), "p": p.tolist(), "x": qa.tolist(), "y": qb.tolist(),
-            "slope": slope, "shift": float(qb.mean() - slope * qa.mean())}
+    if a.exact and b.exact:          # sur toute la loi, queues comprises, et pas seulement sur les points du dessin
+        if not (np.isfinite(a.std) and np.isfinite(b.std)):
+            raise ValueError("Une des deux lois a un écart-type infini : cette corrélation n'existe pas. Compare plutôt les lois avec « Distance entre deux lois ».")
+        t, w = np.polynomial.legendre.leggauss(8)
+        ends = np.linspace(-33, 33, 265)
+        half = np.diff(ends)[:, None] / 2
+        t, w = (ends[:-1, None] + half * (1 + t)).ravel(), (half * w).ravel()
+        u = expit(t)
+        w = w * u * expit(-t)
+        w /= w.sum()
+        fa, fb = np.asarray(a.quantile(u), float), np.asarray(b.quantile(u), float)
+        da, db = fa - w @ fa, fb - w @ fb
+        sa, sb = np.sqrt(w @ da ** 2), np.sqrt(w @ db ** 2)
+        slope, shift, value = float(sb / sa), float(w @ fb - sb / sa * (w @ fa)), float(w @ (da * db) / (sa * sb))
+    else:
+        slope = float(qb.std() / qa.std())
+        shift, value = float(qb.mean() - slope * qa.mean()), float(np.corrcoef(qa, qb)[0, 1])
+    return {"value": min(value, 1.0), "p": p.tolist(), "x": qa.tolist(), "y": qb.tolist(),
+            "slope": slope, "shift": shift}
 
 
 # --- vraisemblance ------------------------------------------------------------------
@@ -217,6 +247,7 @@ def likelihood(a, b, x=0.0, prior=0.5):
     xs, ys = xs[ok], ys[ok]
     pa, pb = _cells(a, b)
     return {"value": value, "ratio": _num(np.exp(min(ratio, 700))) if ratio < 700 else None, "at": float(x), "prior": float(prior),
+            "mixed": isinstance(a, Discrete) != isinstance(b, Discrete),
             "x": xs.tolist(), "y": ys.tolist(), "bars": discrete, "error": float(np.minimum(prior * pa, (1 - prior) * pb).sum())}
 
 

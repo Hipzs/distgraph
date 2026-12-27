@@ -153,6 +153,11 @@ def solve_all(graph, node_id, names, target, stat="mean", at=None, budget=BUDGET
     return out
 
 
+def _is_chance(kind):
+    from .blocks import BLOCKS
+    return kind in ("logic", "tolerance", "strength", "detect", "compare", "likelihood", "power", "bernoulli") or kind in BLOCKS and BLOCKS[kind].percent
+
+
 def solve(graph, node_id, name, target, budget=BUDGET, stat="mean", level=None):
     """`stat` : le chiffre voulu, voir knobs.STATS ; `level` : la probabilité du quantile, ou la valeur du seuil.
     `name` : une variable, ou un réglage de bloc (« n3/sigma »)."""
@@ -162,6 +167,9 @@ def solve(graph, node_id, name, target, budget=BUDGET, stat="mean", level=None):
     target = float(target)
     if not math.isfinite(target):
         raise ValueError("Valeur voulue : nombre attendu.")
+    chance = stat in ("below", "above") or stat == "mean" and _is_chance(graph.nodes.get(node_id, {}).get("type"))
+    if chance and target in (0, 1):          # approché sans fin, jamais atteint
+        raise ValueError("Vise une probabilité strictement entre 0 et 100 %, par exemple 0,1 %.")
     built = graph.variable(node_id)
     if built.is_complex or built.dim:
         raise ValueError("La recherche porte sur un nombre réel : prends un module, un élément ou un résumé.")
@@ -183,7 +191,7 @@ def solve(graph, node_id, name, target, budget=BUDGET, stat="mean", level=None):
         if isinstance(law, ValueError):
             raise law
         return statistic(law, stat, level), law.exact
-    out = search(f, v0, target, budget, STATS.get(stat, "𝔼"))
+    out = search(f, v0, target, budget, "la probabilité" if chance else STATS.get(stat, "𝔼"))
     out["formula"] = []
     if out["exact"] and not out["whole"] and stat == "mean" and name in graph.variables:
         from .literal import solve_formula

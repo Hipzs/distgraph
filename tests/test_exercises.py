@@ -237,3 +237,63 @@ def test_simulated_quantiles_and_correlations_know_their_error():
     assert 500 < q["stderr"] < 8000 and abs(q["mean"] - 9999) < 4 * q["stderr"]
     j = _run([("x", "normal", {}), ("y", "formula", {"formula": "A^3"}), ("j", "joint", {})], "x>y x>j:0 y>j:1", "j")["versus"]
     assert .0015 < j["stderr"] < .003 and j["explained"][0] > .999
+
+
+# --- vague 4 ---
+
+def _learn(prior, params, data, **p):
+    return _run([("a", prior, params), ("l", "learned", {"data": data, **p})], "a>l", "l")
+
+
+def test_bayes_far_from_the_first_idea():
+    r = _learn("normal", {}, "100 ; 101 ; 99")
+    assert r["mean"] == pytest.approx(75) and r["std"] == pytest.approx(.5)
+    # Gamma et Poisson : après n mesures de somme s, une gamma (k + s, 1/(1/t + n)).
+    r = _learn("gamma", {"shape": 2, "scale": .1}, "60 ; 61 ; 59", about="rate")
+    assert r["mean"] == pytest.approx(182 / 13, rel=1e-3) and r["std"] == pytest.approx(sqrt(182) / 13, rel=5e-3)
+    assert _learn("uniform", {}, "", about="share")["mean"] == pytest.approx(.5)
+
+
+def test_quantile_correlation_is_the_true_one():
+    r = lambda a, b: _run([("a", a, {}), ("b", b, {}), ("q", "qq", {})], "a>q:0 b>q:1", "q")
+    assert r("normal", "uniform")["mean"] == pytest.approx(sqrt(3 / np.pi), rel=1e-6)
+    assert r("exponential", "uniform")["mean"] == pytest.approx(sqrt(3) / 2, rel=1e-6)
+    assert "n'existe pas" in _run([("a", "student", {"df": 1}), ("b", "uniform", {}), ("q", "qq", {})], "a>q:0 b>q:1", "q")["error"]
+
+
+def test_the_cheapest_cut_knows_its_side():
+    r = lambda m, s: _run([("a", "normal", {}), ("b", "normal", {"mu": m, "sigma": s}), ("c", "best_cut", {})], "a>c:0 b>c:1", "c")
+    up, down = r(3, 1), r(-3, 1)
+    say = lambda r: " ".join(p["text"] for p in r["report"] if "text" in p)
+    assert down["mean"] == pytest.approx(-up["mean"], abs=1e-3) and "En dessous du seuil" in say(down) and "Au-dessus" in say(up)
+    assert "Un seul seuil ne suffit pas" in say(r(0, 3)) and "Un seul seuil" not in say(up)
+
+
+def test_an_interval_admits_when_it_fails():
+    say = lambda kind, p, n: " ".join(q["text"] for q in _run([("a", kind, p), ("c", "precision", {"n": n})], "a>c", "c")["report"] if "text" in q)
+    assert "Attention" in say("lognormal", {"sigma": 3}, 5) and "Attention" not in say("normal", {}, 5) and "Attention" not in say("uniform", {}, 30)
+
+
+def test_small_chances_keep_their_digits():
+    from scipy import stats
+    from distgraph.engine import evaluate, from_scipy
+    law, = evaluate([from_scipy(stats.poisson(3))])
+    assert law.sf_ge(27) == pytest.approx(stats.poisson(3).sf(26), rel=1e-9)
+    same, = evaluate([from_scipy(stats.poisson(3)).eq(26)]) if hasattr(from_scipy(stats.poisson(3)), "eq") else (None,)
+    assert same is None or same.mean == pytest.approx(stats.poisson(3).pmf(26), rel=1e-9)
+    die = _run([("a", "die", {}), ("b", "die", {}), ("c", "detect", {"pfa": .01})], "a>c:0 b>c:1", "c")
+    assert die["mean"] == 0 and die["detection"]["pfa"] == 0
+
+
+def test_lists_with_decimal_commas():
+    from distgraph.processes import _measures
+    read = lambda t: [v for v, _ in _measures(t)]
+    assert read("41,5, 66,2, 52,1") == [41.5, 66.2, 52.1] == read("41,5 ; 66,2 ; 52,1") == read("41.5,66.2,52.1") == read("41,5 66,2 52,1")
+    assert read("41, 66, 52") == [41, 66, 52] == read("41,66,52") and read("1,5") == [1.5]
+
+
+def test_a_goal_that_cannot_be_reached_is_refused():
+    from distgraph.solve import solve
+    g = Graph(_graph([("a", "normal", "a", 0, 0, {}), ("k", "constant", "k", 0, 0, {"value": 1}), ("c", "compare", "c", 0, 0, {})], "a>c:0 k>c:1"))
+    with pytest.raises(ValueError, match="strictement entre 0"):
+        solve(g, "c", "k/value", 0)

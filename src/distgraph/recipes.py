@@ -24,7 +24,7 @@ WORDS = {
     "chain": "À chaque pas, il tire le nouvel état dans la ligne du tableau qui correspond à l'état présent, puis recommence.",
     "linked": "Il tire des gaussiennes corrélées, lit le rang de chacune, puis prend dans chaque loi la valeur de ce rang. Les lois ne changent pas : seul leur lien change.",
     "learned": "Il multiplie la loi de départ par la vraisemblance des mesures, puis ramène le total à 1 : c'est la formule de Bayes, appliquée à toute la courbe.",
-    "precision": "Pour la moyenne, c'est l'écart-type d'une mesure divisé par √n, multiplié par le quantile du niveau de confiance choisi.",
+    "precision": "Pour la moyenne, c'est l'écart-type d'une mesure divisé par √n, multiplié par le quantile de Student au niveau de confiance choisi : l'écart-type est estimé avec les mêmes mesures.",
     "zone": "Il calcule les moyennes, les écarts-types et la corrélation de X et de Y, puis agrandit l'ellipse jusqu'à ce qu'elle contienne la part voulue.",
     "check": "Il cherche le rang de chaque mesure dans la loi prévue. Si la prévision est juste, ces rangs sont répartis uniformément entre 0 et 1.",
     "interim": "Il calcule la chance de franchir le seuil à au moins un des regards, en tenant compte du fait que chaque regard réutilise les mesures d'avant.",

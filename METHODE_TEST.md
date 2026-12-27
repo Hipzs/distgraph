@@ -154,3 +154,28 @@ Ce que la vague change dans la méthode :
 - **Les contrôles servent** : deux corrections annoncées ne tenaient pas (texte trop petit, onglet caché).
 - **Un défaut corrigé à un endroit se retrouve un bloc plus loin.** Toujours demander : « et si on branche ce résultat ailleurs ? »
 - **Compter à part** les gestes des exercices, des contrôles et des pièges.
+
+### Vague 4 : tests, comparaison de lois, estimation (5 agents)
+
+23 exercices faits, 23 réussis, deux indices ouverts, aucune solution.
+
+| Gravité | Défaut confirmé | Vu par | Corrigé |
+|---|---|---|---|
+| G1 | Bayes : résultat faux dès que les mesures sont loin de l'idée de départ (7,7 au lieu de 15), dit « Analytique » | master, expert | calcul exact pour la loi normale, recherche au bon endroit pour les autres |
+| G1 | Bayes sans mesure : courbe « après » en U | lycée, licence | la courbe reste celle de départ |
+| G1 | Q-Q : corrélation calculée sur 200 points, dite « exacte » | expert | vraie valeur ; refus si l'écart-type est infini |
+| G1 | Coût minimal : « agir toujours » quand les cas à trouver sont du côté bas | expert | le bon côté est choisi ; un seuil insuffisant est signalé |
+| G1 | Intervalle annoncé à 95 % pour une loi très étalée | expert | la vraie confiance est donnée |
+| G1 | « 41,5, 66,2 » lu comme quatre nombres | lycée | deux nombres |
+| G1 | Poisson = 26 et panneau d'une loi : 0 % | master | la vraie petite chance |
+| G1 | ROC, détection et Kolmogorov faux avec des dés | master | corrigés |
+| G2 | Loi continue contre loi discrète : 0 % sans explication | expert tél. | expliqué |
+| G2 | Un fil refusé ne dit rien | lycée | le message dit pourquoi |
+| G3 | Annuler défait chaque frappe ; une loi ajoutée après le calcul se place dessous | expert tél., master | une modification, un Annuler ; la loi va à gauche |
+
+Ce que la vague change dans la méthode :
+
+- **Deux agents trouvent la même erreur par deux chemins** : c'est la meilleure confirmation. Garder deux profils avancés par chapitre.
+- **« Exact » se vérifie** : toute étiquette « Calcul exact » doit être comparée à une formule connue, surtout loin du cas habituel.
+- **Le nom des scripts** doit porter celui du poste : deux agents se sont écrasé un fichier.
+

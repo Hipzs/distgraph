@@ -439,7 +439,7 @@ BLOCKS = {b.type: b for b in [
           [Param("years", "Une fois toutes les … périodes", 100, min=1.001), Param("life", "Durée de l'ouvrage", 50, min=POS)], inputs=[("maximum d'une période", REAL)], output="valeur", report="own",
           help="La crue du siècle : la valeur dépassée une fois tous les cent ans. Pour partir de relevés, utilise « Mesures »."),
     Block("zone", "Région de confiance (position)", INFERENCE, lambda i, p: f"position_zone({i[0]}, {i[1]}, {p['level']!r})", [Param("level", "Part contenue", 0.95, min=0.01, max=0.9999)],
-          inputs=[("X", REAL), ("Y", REAL)], output="aire", report="own", help="L'ellipse qui contient la vraie position 95 fois sur 100."),
+          inputs=[("X", REAL), ("Y", REAL)], output="aire", report="own", help="L'ellipse qui contient la vraie position, avec la confiance choisie."),
 
     Block("learned", "Inférence bayésienne", INFERENCE, lambda i, p: f"learned({i[0]}, {p['data']!r}, {p['about']!r}, {p['sigma']!r}, {p['give']!r})",
           [Param("about", "Le paramètre est", "mean", "choice", choices=[("mean", "la moyenne des mesures"), ("share", "une proportion (mesures 0 ou 1)"), ("rate", "un nombre moyen par période"), ("life", "une durée moyenne")]),
@@ -506,7 +506,7 @@ BLOCKS = {b.type: b for b in [
            Param("n", "Mesures de chaque", 30, "int", 2, 2000), Param("alpha", "Fausse alerte", 0.05, min=1e-6, max=0.5),
            Param("goal", "Puissance voulue", 0.9, min=0.01, max=0.999), METHOD],
           inputs=[("A", ANY), ("B", ANY)], output="puissance",
-          help="Avec n mesures de A et n de B, quelle chance de voir qu'elles diffèrent ?"),
+          help="Avec n mesures de A et n de B, quelle chance de voir qu'elles diffèrent, dans un sens ou dans l'autre (test bilatéral) ?"),
 
     Block("input", "Entrée", EDGE, lambda i, p: TRIALS[p["trial"]][1],
           [Param("trial", "Loi d'essai", "normal", "choice", choices=[(k, label) for k, (label, _) in TRIALS.items()])], output="X",

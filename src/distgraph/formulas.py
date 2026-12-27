@@ -21,6 +21,8 @@ def num(x):
         im = num(abs(x.imag)) + "i"
         return ("-" if x.imag < 0 else "") + im if x.real == 0 else \
             f"{num(x.real)}{'-' if x.imag < 0 else '+'}{im}"
+    if x == 1e-300:          # « possible, mais trop petit pour un nombre à virgule » (voir engine._compare)
+        return r"\text{moins de } 10^{-299}"
     s = f"{float(x) + 0.0:.4g}"
     if "e" in s:
         m, e = s.split("e")

@@ -50,3 +50,6 @@ mené. Si rien ne t'y mène, fais comme lui : chercher ailleurs, ouvrir l'indice
 4. Par bloc utilisé : trouvé seul ? compris ? verdict garder / renommer / expliquer / fusionner / retirer.
 5. Énoncés flous, exercices mal classés, ce qui manque.
 6. Trois souhaits au plus, classés.
+
+Si tu écris un script, mets NOM dans son nom : le dossier est commun aux cinq postes.
+Quand le site dit « exact » ou « Analytique », compare au moins un cas extrême à une formule que tu connais.

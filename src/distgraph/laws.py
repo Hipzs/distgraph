@@ -99,10 +99,23 @@ class Discrete(Law):
 
     def cdf(self, x):
         c = np.concatenate([[0.0], np.cumsum(self.probs)])
-        return np.minimum(c[np.searchsorted(self.values, x, side="right")], 1.0)
+        p = np.minimum(c[np.searchsorted(self.values, x, side="right")], 1.0)
+        return p if self.whole is None else np.where(p > 1e-12, p, self.whole.cdf(np.floor(x)))
+
+    whole = None          # la loi scipy entière, quand la liste de valeurs s'arrête avant la fin
+
+    def _above(self, x, side):
+        c = np.append(np.cumsum(self.probs[::-1])[::-1], 0.0)          # par la fin : une petite chance garde ses chiffres
+        p = np.minimum(c[np.searchsorted(self.values, x, side=side)], 1.0)
+        if self.whole is None:
+            return p
+        return np.where(p > 1e-12, p, self.whole.sf(np.floor(x) if side == "right" else np.ceil(x) - 1))
+
+    def sf(self, x):
+        return self._above(x, "right")
 
     def sf_ge(self, x):
-        return float(self.probs[self.values >= x].sum())
+        return float(self._above(x, "left"))
 
     def quantile(self, p):
         i = np.searchsorted(np.cumsum(self.probs), np.asarray(p) - 1e-12)

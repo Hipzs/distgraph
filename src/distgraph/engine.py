@@ -1647,9 +1647,12 @@ def _far(op, a, b):
     """Poisson ou binomiale contre un nombre, loin dans la queue : la liste de valeurs s'arrête trop tôt."""
     count, x = (a, b) if b.is_point else (b, a)
     d = getattr(count, "whole", None)
-    if d is None or not x.is_point or op == "eq":
+    if d is None or not x.is_point:
         return None
     x = x.values[0]
+    if op == "eq":
+        p = float(d.pmf(x))
+        return Discrete([1, 0], [p, 1 - p]) if 0 < p < 1e-12 else None
     at = np.floor(x) if (op == "gt") == (count is a) else np.ceil(x) - 1           # la dernière valeur du côté bas
     high, low = float(d.sf(at)), float(d.cdf(at))
     if min(high, low) > 1e-12:
