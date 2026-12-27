@@ -7,6 +7,7 @@ import pytest
 from scipy import integrate, stats
 
 from distgraph.blocks import BLOCKS
+from distgraph.examples import _graph
 from distgraph.exercises import EVENTS, EXERCISES, LEVELS, OPERATIONS
 from distgraph.graph import Graph
 
@@ -15,7 +16,7 @@ share = lambda draws, ok: sum(map(ok, draws)) / len(draws)
 cylinder = np.random.default_rng(1).normal([5, 10], [.2, .5], (4_000_000, 2))
 OUTSIDE = {
     "cinq-ou-six": 2 / 6, "trois-des": share(three, lambda d: sum(d) > 14), "produit": np.mean([a * b for a, b in two]), "au-moins-un-six": share(two, lambda d: 6 in d),
-    "pieces": stats.binom.sf(7, 10, .5), "tailles": stats.norm.sf(185, 175, 7), "ecart-des": share(two, lambda d: d[0] - d[1] >= 3), "appels": stats.poisson.pmf(0, 3),
+    "pieces": stats.binom.sf(8, 12, .5), "tailles": stats.norm.sf(185, 175, 7), "ecart-des": share(two, lambda d: d[0] - d[1] >= 3), "appels": stats.poisson.pmf(0, 4),
     "trajet": integrate.quad(lambda m: exp(-(20 - m) / 6) / 5, 5, 10)[0], "fahrenheit": 1.8 * 3, "taxi": integrate.quad(lambda k: np.interp(k, [0, 10, 30], [3, 23, 43]) / 30, 0, 30, points=[10])[0],
     "sachant": np.mean([a + b for a, b in two if a + b > 8]),
     "fournisseurs": .7 * N(-3) + .3 * N(-5 / 8), "franchise": integrate.quad(lambda x: (x - 500) * exp(-x / 1000) / 1000, 500, 40_000)[0], "energie": 2 * stats.norm.sf(sqrt(10) / 2),
@@ -48,3 +49,52 @@ def test_statement_never_names_the_block(e):
         if b.group in (OPERATIONS, EVENTS):
             assert b.label.lower() not in e["text"].lower()
     assert e["hint"].endswith(".") and e["why"].endswith(".") and e["text"].rstrip().endswith(("?", "."))
+
+
+def test_traps_are_wrong_answers():
+    for e in EXERCISES:
+        for value, why in e["traps"]:
+            assert abs(value - e["answer"]) > .03 * abs(e["answer"]) and " " in why
+
+
+# --- défauts trouvés par la première vague (METHODE_TEST.md) ---
+
+def _run(nodes, wires, block):
+    return Graph(_graph([(i, t, i, 0, 0, p) for i, t, p in nodes], wires)).summaries()[block]
+
+
+@pytest.mark.parametrize("kind, wires", [("logic", "a>o b>o"), ("where", "a>o:0 a>o:1 b>o:2"), ("given", "a>o:0 b>o:1")])
+def test_a_die_is_not_an_event(kind, wires):
+    assert "oui ou non" in _run([("a", "die", {}), ("b", "die", {}), ("o", kind, {})], wires, "o")["error"]
+
+
+def test_the_gaussian_formula_is_only_for_gaussians():
+    laws = lambda kind: _run([("a", kind, {}), ("b", "normal", {}), ("c", "compare", {})], "a>c:0 b>c:1", "c")["formula"][0]
+    assert "Phi" in laws("normal") and "Phi" not in laws("exponential")
+
+
+def test_a_test_reads_in_its_own_direction():
+    r = _run([("a", "normal", {}), ("c", "compare", {"op": "<=", "value": 1})], "a>c", "c")
+    assert r["formula"][0].startswith(r"P(A \le 1) = F_A(1)") and r"P(A \le B)" in r["expectation"]
+
+
+def test_the_output_has_its_own_name():
+    r = _run([("a", "normal", {}), ("f", "affine", {"a": 2, "b": 1})], "a>f", "f")
+    assert r["formula"][0].startswith(r"Y \sim") and r["expectation"].startswith("E[Y]")
+    assert _run([("a", "exponential", {}), ("f", "affine", {"b": -3})], "a>f", "f")["formula"][0] == "Y = X - 3"
+
+
+def test_a_ratio_without_mean_says_so():
+    wild = _run([("a", "exponential", {}), ("b", "exponential", {}), ("q", "div", {})], "a>q:0 b>q:1", "q")
+    assert wild["no_mean"] and wild["mean"] is None and wild["quantiles"][2][1] == pytest.approx(1, rel=.02)
+    calm = _run([("a", "exponential", {}), ("b", "uniform", {"a": 1, "b": 2}), ("q", "div", {})], "a>q:0 b>q:1", "q")
+    assert "no_mean" not in calm and calm["mean"] is not None
+
+
+def test_zero_is_zero():
+    assert _run([("a", "die", {}), ("b", "die", {}), ("d", "sub", {})], "a>d:0 b>d:1", "d")["mean"] == 0
+
+
+def test_a_formula_is_written_as_on_paper():
+    r = _run([("r", "constant", {"value": 2}), ("v", "formula", {"formula": "π*A²"})], "r>v:0", "v")
+    assert r["mean"] == pytest.approx(4 * np.pi)

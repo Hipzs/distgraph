@@ -24,7 +24,7 @@ class Law:
             q = np.where(np.abs(q) < 1e-12 * self.std, 0.0, q)
         return {
             "exact": self.exact,
-            "mean": _num(self.mean),
+            "mean": _num(0.0 if abs(self.mean) < 1e-12 * self.std else self.mean) if np.isfinite(self.std) else _num(self.mean),
             "std": _num(self.std),
             "quantiles": [[p, _num(v)] for p, v in zip(QUANTILES, q)],
             "plot": self.plot(),
@@ -253,6 +253,7 @@ class Samples(Law):
         samples = np.asarray(samples, float)
         self.error = _spread_error(samples, parts)
         self.samples = np.sort(samples)
+        self.even = parts is not None
 
     @property
     def mean(self):
@@ -272,7 +273,10 @@ class Samples(Law):
         return np.quantile(self.samples, p, method="inverted_cdf")
 
     def summary(self):
-        return super().summary() | {"n": len(self.samples), "stderr": _num(self.error)}
+        # Quand un seul tirage pèse plus de 5 % de la variance, la moyenne dépend de la chance.
+        gaps = (self.samples - self.mean) ** 2
+        heavy = bool(np.isfinite(total := gaps.sum()) and total > 0 and gaps.max() > .05 * total)
+        return super().summary() | {"n": len(self.samples), "stderr": _num(self.error), "even": self.even, **({"unstable": True} if heavy else {})}
 
     def plot(self):
         v, n = np.unique(np.round(self.samples, 10), return_counts=True)

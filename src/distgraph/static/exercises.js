@@ -9,18 +9,22 @@ export function readAnswer(text) {
   if (!m || m[2] && !+m[2]) return null;
   return { value: +m[1] / (m[2] ? +m[2] : 1) / (m[3] ? 100 : 1), percent: !!m[3] };
 }
-/** "right", "near", "percent" (il manque sûrement le signe %), "wrong" ou "unread". */
+/** Un message pour une erreur connue, ou "right", "near", "percent" (il manque sûrement le signe %), "wrong" ou "unread". */
 export function judge(e, text) {
   const a = readAnswer(text);
   if (!a) return "unread";
+  const trap = e.traps.find(([v]) => [a.value, a.percent || e.kind !== "chance" ? a.value : a.value / 100].some(x => Math.abs(x - v) <= (Math.abs(v) || .001) * .005));
+  if (trap) return trap[1];
   const off = v => Math.abs(v - e.answer) / Math.abs(e.answer);
   if (off(a.value) <= RIGHT) return "right";
   if (e.kind === "chance" && !a.percent && off(a.value / 100) <= RIGHT) return "percent";
+  if (e.kind === "chance" && [a.value, a.value / 100].some(v => v > 0 && v < 1 && Math.abs(1 - v - e.answer) <= RIGHT * Math.min(e.answer, 1 - e.answer))) return "C'est la chance du contraire. Relis ce que la question demande.";
   return off(a.value) <= NEAR ? "near" : "wrong";
 }
 
 export default function exercises({ el, button, project, openTab, solution, go, close }) {
   const all = project.exercises, of = id => all.find(e => e.id === id);
+  const typed = {};          // une réponse commencée revient avec son onglet
   let done = {}, sort = "level";
   try { done = JSON.parse(localStorage.getItem(DONE)) ?? {}; } catch { /* stockage refusé : rien n'est retenu */ }
   const mark = (id, how) => { if (done[id] === "right") return; done[id] = how; try { localStorage.setItem(DONE, JSON.stringify(done)); } catch { /* idem */ } };
@@ -47,18 +51,19 @@ export default function exercises({ el, button, project, openTab, solution, go, 
   function bar(id) {
     const e = of(id), look = document.querySelector("#look");
     if (!e) return;
-    const field = el("input", { "aria-label": "Ta réponse", placeholder: e.kind === "chance" ? "8,3 % ou 1/12" : e.unit || "un nombre", autocomplete: "off", spellcheck: false }), say = el("p", { className: "verdict", role: "status" });
+    const field = el("input", { "aria-label": "Ta réponse", placeholder: e.kind === "chance" ? "8,3 % ou 1/12" : e.unit || "un nombre", autocomplete: "off", spellcheck: false, value: typed[id] ?? "" }), say = el("p", { className: "verdict", role: "status" });
     const next = () => { const i = all.indexOf(e), todo = [...all.slice(i + 1), ...all.slice(0, i)].find(x => done[x.id] !== "right"); return todo ? [button("Exercice suivant", () => start(todo), { className: "main" })] : []; };
     const check = ev => {
       ev?.preventDefault();
       const v = judge(e, field.value);
       if (v !== "unread") mark(e.id, v === "right" ? "right" : "tried");
-      say.className = "verdict " + v;
+      say.className = "verdict " + (v.includes(" ") ? "wrong" : v);
+      if (v.includes(" ")) return say.replaceChildren(v);
       say.replaceChildren(...{ right: ["Juste ! " + e.why, ...next()], near: ["Presque. Donne un chiffre de plus, ou vérifie un réglage."], percent: [`Tu veux dire ${field.value.trim()} % ? Ajoute le signe %.`],
         wrong: ["Ce n'est pas ça. Relis la question, ou regarde l'indice."], unread: ["Écris un nombre : 0,25, 25 % ou 1/4."] }[v]);
     };
     const form = el("form", { className: "answer" }, field, el("button", { className: "main" }, "Vérifier"));
-    form.onsubmit = check;
+    form.onsubmit = check; field.oninput = () => { typed[id] = field.value; };
     look.replaceChildren(el("div", { className: "exo" }, el("p", {}, el("b", {}, e.title + ". "), e.text), form, say),
       el("div", { className: "actions" }, button("Indice", () => { mark(e.id, "tried"); say.className = "verdict"; say.replaceChildren("Indice : " + e.hint); }), button("Voir une solution", () => { mark(e.id, "tried"); solution(e); }), button("Tous les exercices", go)),
       button("×", () => { look.hidden = true; }, { title: "Cacher la question", "aria-label": "Cacher la question", className: "remove" }));

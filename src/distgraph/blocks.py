@@ -236,10 +236,10 @@ BLOCKS = {b.type: b for b in [
           output="X", help="Nombre de succès parmi n essais."),
     Block("poisson", "Poisson", SOURCES, _scipy("poisson({lam!r})"),
           [Param("lam", "Moyenne", 3, min=POS, max=10000)], output="X",
-          help="Nombre d'événements rares sur une période."),
+          help="Nombre d'événements sur une période, quand ils arrivent au hasard."),
     Block("normal", "Normale", SOURCES, lambda i, p: f"normal({p['mu']!r}, {p['sigma']!r})",
           [Param("mu", "Moyenne", 0), Param("sigma", "Écart-type", 1, min=POS)], output="X",
-          help="Gaussienne réelle."),
+          help="La courbe en cloche, symétrique autour de la moyenne."),
     Block("complex_normal", "Gaussienne complexe", SOURCES,
           lambda i, p: "complex_normal(" + (f"{p['re']!r}" if p["im"] == 0 else f"complex({p['re']!r}, {p['im']!r})")
           + f", {p['var']!r})",

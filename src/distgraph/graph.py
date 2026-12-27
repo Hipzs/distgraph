@@ -15,9 +15,9 @@ from scipy import stats
 from . import adc, engine, expression, planning, processes, radar, rare, reports, trials, units, versus
 from .blocks import BLOCKS
 from .composite import Flat, is_custom, without_panels
-from .formulas import describe, describe_component, expectation, given_probability
+from .formulas import describe, describe_component, expectation, given_probability, named
 from .matrices import as_matrix
-from .laws import VectorLaw
+from .laws import Continuous, VectorLaw
 from .nature import Nature
 from .variables import check_name, variable
 
@@ -32,6 +32,12 @@ MAX_DIM = 256          # au-delà, passer par Python
 INLINE_DIM = 8
 LATE = "Une entrée est en erreur."
 OTHER_NAMES = {"Graph", "complex", "matrix", "print", "range", "stats", "variable"}
+
+
+def _is_event(law):
+    """Une loi qui ne prend que les valeurs 0 et 1."""
+    values = getattr(law, "samples", None) if hasattr(law, "samples") else getattr(law, "values", None)
+    return values is not None and np.ndim(values) == 1 and bool(np.isin(values, (0, 1)).all())
 
 
 class Graph:
@@ -212,6 +218,33 @@ class Graph:
             raise KeyError(f"{'Aucun bloc' if not ids else 'Plusieurs blocs'} « {block} ».")
         return solve(self, ids[0], variable, target, stat=stat, level=level)["value"]
 
+    def _no_mean(self, node):
+        """Un quotient dont le dénominateur prend des valeurs aussi proches de 0 qu'on veut n'a pas de moyenne finie."""
+        if node.op != "div" or node.dim or node.inputs[0].is_complex or node.inputs[1].is_complex:
+            return False
+        try:
+            shared, below = self.solver._shared(node, {}), self.solver.law(node.inputs[1])
+        except engine.NotExact:
+            return False
+        if shared is not None or not isinstance(below, Continuous):
+            return False
+        step = 1e-6 * below.std if np.isfinite(below.std) else 1e-6
+        return bool(below.cdf(step) - below.cdf(-step) > 1e-7)
+
+    def _check_events(self, out):
+        """Une entrée « 0 ou 1 » attend un événement : un dé branché là donnerait un résultat faux sans rien dire."""
+        for i in self.order():
+            if i not in out or isinstance(out[i], ValueError):
+                continue
+            wires, block = self.wires[i], BLOCKS[self.nodes[i]["type"]]
+            if any(isinstance(out.get(s), ValueError) for ss in wires.values() for s in ss):
+                out[i] = ValueError(LATE)
+                continue
+            for port, (_, accepts) in enumerate(block.inputs):
+                for s in wires.get(port, []) if accepts == "0 ou 1" else ():
+                    if s in out and not _is_event(out[s]):
+                        out[i] = ValueError(f"« {self.nodes[s]['name']} » donne des nombres, pas un oui ou non. Pose d'abord une question avec « Comparer ».")
+
     def evaluate(self, **options):
         """{id: Law ou ValueError} pour tous les blocs."""
         self._build()
@@ -223,6 +256,7 @@ class Graph:
         self.solver = engine.ExactSolver()
         laws = dict(zip(ok, engine.evaluate(ok.values(), solver=self.solver, **options)))
         out = {i: laws.get(i, self._built[i]) for i in self.nodes if i in shown}
+        self._check_events(out)
         return {**out, **{p: self._cause(p) if isinstance(out[i], ValueError) else out[i] for p, i in self.ports.items()}}
 
     def summaries(self, **options):
@@ -249,8 +283,12 @@ class Graph:
                 out[i]["nature"] = nature(self._built[i], law)
                 if i in scoped and isinstance(law, VectorLaw):
                     out[i]["elements"] = law.elements(same=out[i]["iid"])
-                out[i]["formula"] = describe(self._built[i], self.solver) if law.exact else []
-                out[i]["expectation"] = expectation(self._built[i], self.solver) if law.exact else ""
+                flipped = self.nodes[i]["type"] == "compare" and str(self.nodes[i].get("params", {}).get("op", ">")).startswith("<")
+                own = lambda lines, node=self._built[i], flipped=flipped: named(node, lines, flipped)
+                out[i]["formula"] = own(describe(self._built[i], self.solver)) if law.exact else []
+                out[i]["expectation"] = own([expectation(self._built[i], self.solver)])[0] if law.exact else ""
+                if not law.exact and "stderr" in out[i] and self._no_mean(self._built[i]):
+                    out[i] |= {"mean": None, "std": None, "stderr": None, "no_mean": True}
                 form = None if law.exact else self.solver.learnable(self._built[i])
                 if form:
                     out[i]["learn"] = {"key": form[0], "values": form[1]}

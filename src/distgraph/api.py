@@ -63,7 +63,7 @@ def evaluate(body, file):
     q = body.get("query")
     if q and "quantiles" in out.get(q["node"], {}):
         law, x = graph.laws[q["node"]], float(q["x"])
-        out[q["node"]]["query"] = {"x": x, "le": float(law.cdf(x)), "ge": law.sf_ge(x)}
+        out[q["node"]]["query"] = {"x": x, "le": float(law.cdf(x)), "ge": law.sf_ge(x), "gt": float(1 - law.cdf(x)), "lt": 1 - law.sf_ge(x)}
     return {"results": out, "python": graph.to_python(file)}
 
 

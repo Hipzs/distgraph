@@ -304,5 +304,6 @@ header .ico { width: 18px; height: 18px; } header #undo .short, header #redo .sh
   .hunting > :not(#seek, #found) { display: none !important; }
 }
 .exo { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; } #look .exo p { flex: none; max-width: 80ch; } .answer { display: flex; gap: 8px; } .answer input { width: 150px; padding: 5px 8px; } .cards small { color: var(--ink-2); }
-.verdict:empty { display: none; } .verdict.right { color: var(--c6); } .verdict.near, .verdict.percent, .verdict.wrong, .verdict.unread { color: var(--bad); } .verdict button { margin-left: 10px; color: var(--ink); }
+.verdict:empty { display: none; } .verdict.right { color: var(--c6); } .verdict.near, .verdict.percent, .verdict.wrong, .verdict.unread { color: var(--bad); } .verdict button { margin-left: 10px; }
 @media (max-width: 760px) { #look .exo { flex: 1 1 calc(100% - 60px); } .answer input { flex: 1; } .answer button { min-height: 40px; } }
+#legend { padding: 2px 8px; border-radius: 8px; background: color-mix(in srgb, var(--surface) 88%, transparent); }

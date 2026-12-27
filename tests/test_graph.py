@@ -28,7 +28,9 @@ def test_every_block_works_with_defaults():
     for b in BLOCKS.values():
         ports = [p for p in range(3 if b.type == "formula" else len(b.inputs)) for _ in range(3 if b.variadic else 1)]
         source = {"type": "vector", "params": {"kind": "real"}} if b.inputs and b.inputs[0][1] == "vecteur" else {"type": "die"}
-        g = Graph({"nodes": [{"id": f"d{i}", "name": "d", **source} for i in range(len(ports))]
+        # Une entrée « 0 ou 1 » attend un événement, pas un dé.
+        feed = [{"type": "bernoulli"} if b.inputs[p if p < len(b.inputs) else 0][1] == "0 ou 1" else source for p in ports]
+        g = Graph({"nodes": [{"id": f"d{i}", "name": "d", **f} for i, f in enumerate(feed)]
                    + [{"id": "x", "type": b.type, "name": "résultat", "params": {"servers": 2} if b.type == "queue" else {}}],
                    "edges": [{"from": f"d{i}", "to": "x", "port": p} for i, p in enumerate(ports)]})
         law = g.evaluate()["x"]

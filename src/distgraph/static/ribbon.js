@@ -70,5 +70,5 @@ export default function ribbon({ el, groups, fixed }) {
   }
   addEventListener("resize", () => { close(); squeeze(); });
   draw();
-  return { redraw: draw };
+  return { redraw: draw, show: t => { theme = t; draw(); } };
 }

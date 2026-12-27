@@ -65,7 +65,7 @@ def _positive(x):
 
 def rewrite(text, ports, variables):
     """Texte -> expression Python. `ports` : lettre -> nom du fil, ou None s'il manque ; `variables` : noms connus."""
-    source = str(text).strip().replace("^", "**").replace("−", "-").replace("×", "*").replace("·", "*").replace(";", ",")
+    source = str(text).strip().replace("^", "**").replace("−", "-").replace("×", "*").replace("·", "*").replace(";", ",").replace("π", "pi").replace("²", "**2").replace("³", "**3").replace("√", "sqrt")
     if not source:
         raise ValueError("Écris une formule, par exemple A*B/(C+1).")
     if len(source) > 600:

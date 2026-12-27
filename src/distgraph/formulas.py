@@ -5,6 +5,8 @@ sinon la formule de l'opération, écrite avec les lois de ses entrées.
 """
 from __future__ import annotations
 
+import re
+
 import numpy as np
 
 from .laws import Circle, ComplexNormal, Continuous, Discrete, MixedVector, NoisyCircle, VectorNormal
@@ -192,10 +194,22 @@ def _table(law, name="X"):
     return []
 
 
+def named(node, lines, flipped=False):
+    """Les mêmes lignes avec les noms des ports : la sortie d'une opération s'appelle Y, et un test A < B se lit dans ce sens."""
+    if flipped:
+        lines = [re.sub("[AB]", lambda m: "BA"["AB".index(m[0])], t) for t in lines]
+        lines = [re.sub(r"P\((\S+) (>|\\ge) (\S+)\)", lambda m: f"P({m[3]} {'<' if m[2] == '>' else chr(92) + 'le'} {m[1]})", t) for t in lines]
+    if node.dim or not node.inputs or node.op in ("fresh", "component", "given", "source"):
+        return lines
+    out = [re.sub(r"^X \\sim", r"Y \\sim", t) for t in lines]
+    return [t.replace("E[X]", "E[Y]", 1).replace("F(x)", "F_Y(y)").replace("dx", "dy").replace(r"\sum_x x \, P(X=x)", r"\sum_y y \, P(Y=y)") if t.startswith("E[X] = ") else t for t in out]
+
+
 def _where(law, name="X"):
     """Ligne « F_X(x) = … » (ou P(X=x)) d'une entrée, si elle a une forme simple."""
     f = rf"F_{{{name}}}(x) = "
     if isinstance(law, Discrete):
+        name = f"X_{{{name}}}" if name.isdigit() else name
         fam = _discrete_family(law)
         return [fam[1].replace("P(X=x)", f"P({name}=x)")] if fam else _table(law, name)
     if not isinstance(law, Continuous):
@@ -428,7 +442,7 @@ def _given(node, law, solver):
         return known + [r"\text{loi de } X \text{ sachant l'égalité } C"]
     if isinstance(law, Discrete):
         first = r"P(X=x \mid C) = \frac{P(X=x,\; C)}{P(C)}"
-        known = known or _table(law)
+        known = known or [re.sub(r"P\(X=([^)]*)\)", r"P(X=\1 \\mid C)", t) for t in _table(law)]
     else:
         first = r"P(X \le x \mid C) = \frac{P(X \le x,\; C)}{P(C)}"
     p = given_probability(node, solver)
@@ -510,6 +524,15 @@ def _operation(node, laws, law):
             return [rf"P(Z=z) = \sum_{{{parts}=z}} \prod_{{i=1}}^{{{n}}} P(X_i=x_i)"]
         if op == "sub" and discrete[0]:
             return [r"P(Z \le z) = \sum_x P(X=x) \left(1-F_Y(x-z)\right)"] + inputs()
+        if n == 2 and any(discrete) and laws[discrete.index(True)].is_point:          # une constante : Y = X + 32
+            c, at = laws[discrete.index(True)].values[0], discrete.index(True)
+            if op in ("add", "sub") and at == 1:
+                c = c if op == "add" else -c
+                line = rf"Y = X {'+' if c >= 0 else '-'} {num(abs(c))}"
+            else:
+                left, right = (num(c), "X") if at == 0 or op == "mul" else ("X", num(c))
+                line = rf"Y = X + {num(c)}" if op == "add" else rf"Y = \frac{{{left}}}{{{right}}}" if op == "div" else rf"Y = {left}{sign}{right}"
+            return [line] + _where(laws[1 - at], "X")
         inner = {"add": r"F_C(z-d)", "sub": r"F_C(z+d)", "mul": r"P(d \cdot C \le z)", "div": r"P(C/d \le z)"}[op]
         cont = [l for l, d in zip(laws, discrete) if not d]
         disc = [l for l, d in zip(laws, discrete) if d]
@@ -532,6 +555,8 @@ def _operation(node, laws, law):
             return [rf"P(A {rel} B) = \sum_b P(B=b) \left(1-F_A(b)\right) = {p}"] + inputs(["A", "B"])
         if discrete[0]:
             return [rf"P(A {rel} B) = \sum_a P(A=a) \, F_B(a) = {p}"] + inputs(["A", "B"])
+        if not (laws[0].normal and laws[1].normal):
+            return [rf"P(A {rel} B) = \int \left(1-F_A(x)\right) f_B(x) \, dx = {p}"] + inputs(["A", "B"])
         return [rf"P(A {rel} B) = \Phi\left(\frac{{\mu_A-\mu_B}}{{\sqrt{{\sigma_A^2+\sigma_B^2}}}}\right) = {p}"]
     if op == "where":
         if not discrete[0]:
@@ -686,6 +711,14 @@ def expectation(node, solver):
             if order:
                 return f"E[Y] = {order[0]}" + (f" = {order[1]}" if order[1] else "") + value
     if node.op in ("add", "sub") and len(node.inputs) == 2:      # vrai même si X et Y sont liés
+        from .engine import NotExact
+        try:
+            fixed = solver.law(node.inputs[1])
+        except NotExact:
+            fixed = None
+        if isinstance(fixed, Discrete) and fixed.is_point:
+            c = fixed.values[0] if node.op == "add" else -fixed.values[0]
+            return rf"E[Y] = E[X] {'+' if c >= 0 else '-'} {num(abs(c))}" + value
         return rf"E[Z] = E[X] {'+' if node.op == 'add' else '-'} E[Y]" + value
     if node.op == "add":
         return rf"E[Z] = \sum_{{i=1}}^{{{len(node.inputs)}}} E[X_i]" + value

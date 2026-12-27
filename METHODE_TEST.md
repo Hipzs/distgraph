@@ -10,6 +10,7 @@ qu'un blocage reproduit. Leur vraie force est de trouver ce qui cloche, pas de d
 
 - **Exercices** (`src/distgraph/exercises.py`, page « Exercices » du site) : une question concrète qui ne nomme pas le bloc,
   un niveau, un indice, une solution. La réponse est recalculée sans distgraph dans `tests/test_exercises.py`.
+- **Réglages** : jamais ceux que le bloc propose d'origine, sinon la réponse est donnée.
 - **Couverture** : chaque bloc du chapitre testé sert dans au moins un exercice (vérifié par le même test).
 - **Témoins** : `au-moins-un-six`, `tailles`, `trajet`, `franchise`, `deux-signaux`. Leur énoncé ne change jamais :
   c'est avec eux que l'on compare deux vagues.
@@ -69,4 +70,29 @@ ou après trois vagues.
 
 ## Vagues
 
-Les résultats sont ajoutés ici.
+### Vague 1, pilote : lois, opérations, événements (7 agents, 18 exercices)
+
+41 exercices faits, 41 réussis. La réussite ne départage donc rien : ce sont les gestes, le premier endroit cherché et les
+défauts qui renseignent. Il fallait 11 à 65 gestes par exercice, et 40 à 60 % de plus au téléphone qu'à l'ordinateur pour
+les mêmes exercices.
+
+| Défaut confirmé | Vu par | Corrigé |
+|---|---|---|
+| « Formule exacte » des lois normales affichée pour des exponentielles | 2 experts | la vraie intégrale |
+| Moyenne infinie d'un quotient affichée 21,68 | master, experts | « pas de moyenne », et pourquoi |
+| Événement jamais vu en simulation : « 0 % » | expert | « < 1,5 × 10⁻⁵ » |
+| Un dé branché dans « Et, ou » : « 100 % » | collège | refusé, avec quoi faire |
+| Ctrl+A dans un champ de texte, puis Effacer : tous les blocs supprimés | licence, expert | agit sur le texte |
+| Bouton « Exercice suivant » illisible | tous | lisible |
+| Nouveau bloc à gauche de ce qu'il lit, ou caché sous le bandeau | tous | à droite, visible |
+| `-1,39e-16` au lieu de 0 ; `P(1 = 0)` ; A et B inversés avec « < » ; entrée et sortie toutes deux X | 5 | corrigés |
+| La recherche ignore « multiplier », « dépasser », « appels » | lycée | mots courants ajoutés |
+| Exercices difficiles à trouver sur téléphone, réponse perdue en changeant d'onglet | téléphones | en haut de « + Bloc », réponse gardée |
+
+Ce que la vague change dans la méthode :
+
+- **Les agents en savent plus que leur profil** (le collégien a vite trouvé la binomiale). Leur avis sur la difficulté vaut peu ;
+  leurs captures et leurs journaux valent beaucoup.
+- **Un énoncé ne doit pas reprendre les réglages d'origine d'un bloc** : la réponse sortait sans rien régler (10 pièces, 3 appels).
+- **Les pièges sont utiles** : une erreur courante (« ≥ » pour « > », le contraire) a maintenant sa propre explication.
+- Le titre du témoin `trajet` était contraire à sa question ; il a changé, pas son énoncé.
