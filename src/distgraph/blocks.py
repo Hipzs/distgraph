@@ -497,7 +497,7 @@ BLOCKS = {b.type: b for b in [
           [Param("part", "Comparer", "abs", "choice", choices=[("abs", "module"), ("real", "partie réelle"), ("imag", "partie imaginaire")]), METHOD],
           inputs=[("A", ANY), ("B", ANY)], output="corrélation",
           help="Où les lois diffèrent : au centre, dans les queues, par l'échelle. Lois identiques : les points suivent la diagonale."),
-    Block("likelihood", "Rapport de vraisemblance", DECISION, lambda i, p: f"likely_first({i[0]}, {i[1]}, {_point(p)}, {p['prior']!r}{_method(p)})",
+    Block("likelihood", "Rapport de vraisemblance (Bayes)", DECISION, lambda i, p: f"likely_first({i[0]}, {i[1]}, {_point(p)}, {p['prior']!r}{_method(p)})",
           [Param("x", "Valeur observée x", 1), Param("im", "Partie imaginaire", 0), Param("prior", "P(A) au départ", 0.5, min=1e-9, max=1 - 1e-9), METHOD],
           inputs=[("A", ANY), ("B", ANY)], output="P(A | x)",
           help="Une valeur x est observée : vient-elle plutôt de A ou de B ?"),

@@ -218,7 +218,7 @@ Cinq blocs prennent deux entrées A et B, et ne regardent que leurs lois. Chacun
 | Écart entre lois | `law_distance(a, b, "ks")` | Kolmogorov (`ks`), variation totale (`tv`), Wasserstein (`w1`) ou Kullback-Leibler (`kl`, en nats) |
 | Séparabilité (ROC) | `roc_area(a, b)` | aire sous la courbe ROC, meilleur seuil |
 | Quantiles contre quantiles | `quantile_match(a, b)` | corrélation des quantiles, pente, décalage |
-| Rapport de vraisemblance | `likely_first(a, b, x)` | probabilité que x vienne de A |
+| Rapport de vraisemblance (Bayes) | `likely_first(a, b, x)` | probabilité que x vienne de A |
 | Test sur échantillons | `test_power(a, b, n)` | puissance du test, nombre de mesures nécessaire |
 
 A et B peuvent être **complexes** toutes les deux. L'écart de Kolmogorov et de Wasserstein se mesure alors dans la direction
