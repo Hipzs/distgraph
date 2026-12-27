@@ -166,9 +166,10 @@ def recipe(body):
 
 def project(file, graph=None):
     from .examples import EXAMPLES
+    from .exercises import EXERCISES, LEVELS
     from .usages import PROJECTS, TRADES
     examples = [e | {"graph": e["graph"] or SNR_EXAMPLE} for e in EXAMPLES]
-    return {"file": file, "graph": graph or EXAMPLE, "blocks": catalog(), "examples": examples, "trades": TRADES, "projects": PROJECTS, "units": units.table()}
+    return {"file": file, "graph": graph or EXAMPLE, "blocks": catalog(), "examples": examples, "trades": TRADES, "projects": PROJECTS, "exercises": EXERCISES, "levels": LEVELS, "units": units.table()}
 
 
 # Une seule liste, pour le serveur local et pour le site web.

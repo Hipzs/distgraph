@@ -1,0 +1,68 @@
+// Les exercices : une page qui les liste, et un bandeau dans l'onglet de chacun pour répondre.
+const DONE = "distgraph-exercices", NEAR = 0.08, RIGHT = 0.03;
+
+/** « 1/3 », « 33,3 % », « 8,3 × 10⁻³ », « 5,4 °F » : le nombre écrit, ou null. */
+export function readAnswer(text) {
+  let t = String(text).trim().replace(/[\u00a0\u202f\s]/g, "").replace(/,/g, ".").replace(/−/g, "-").replace(/≈|~|env\.?|environ/gi, "");
+  t = t.replace(/[⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+/g, s => "^" + [...s].map(c => c === "⁻" ? "-" : "⁰¹²³⁴⁵⁶⁷⁸⁹".indexOf(c)).join("")).replace(/[×x*·]10\^?\(?(-?\d+)\)?/i, "e$1");
+  const m = t.match(/^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(?:\/(\d+\.?\d*))?(%?)([^\d]*)$/i);
+  if (!m || m[2] && !+m[2]) return null;
+  return { value: +m[1] / (m[2] ? +m[2] : 1) / (m[3] ? 100 : 1), percent: !!m[3] };
+}
+/** "right", "near", "percent" (il manque sûrement le signe %), "wrong" ou "unread". */
+export function judge(e, text) {
+  const a = readAnswer(text);
+  if (!a) return "unread";
+  const off = v => Math.abs(v - e.answer) / Math.abs(e.answer);
+  if (off(a.value) <= RIGHT) return "right";
+  if (e.kind === "chance" && !a.percent && off(a.value / 100) <= RIGHT) return "percent";
+  return off(a.value) <= NEAR ? "near" : "wrong";
+}
+
+export default function exercises({ el, button, project, openTab, solution, go, close }) {
+  const all = project.exercises, of = id => all.find(e => e.id === id);
+  let done = {}, sort = "level";
+  try { done = JSON.parse(localStorage.getItem(DONE)) ?? {}; } catch { /* stockage refusé : rien n'est retenu */ }
+  const mark = (id, how) => { if (done[id] === "right") return; done[id] = how; try { localStorage.setItem(DONE, JSON.stringify(done)); } catch { /* idem */ } };
+  const start = e => { close(); openTab(e); };
+
+  function page() {
+    const solved = all.filter(e => done[e.id] === "right").length, body = el("div", {});
+    const draw = () => {
+      const keys = sort === "level" ? Object.entries(project.levels) : [...new Set(all.map(e => e.chapter))].map(c => [c, c]);
+      body.replaceChildren(...keys.flatMap(([key, name]) => [el("h3", {}, name), el("div", { className: "cards" }, ...all.filter(e => e[sort] === key).map(e => {
+        const b = button("", () => start(e)), state = done[e.id];
+        b.append(el("b", {}, (state === "right" ? "✔ " : "") + e.title), el("span", {}, e.text), el("small", {}, (sort === "level" ? e.chapter : project.levels[e.level]) + (state === "right" ? " · réussi" : state ? " · commencé" : "")));
+        return b;
+      }))]));
+      for (const b of modes.children) b.setAttribute("aria-pressed", b.dataset.sort === sort);
+    };
+    const way = (key, name) => { const b = button(name, () => { sort = key; draw(); }); b.dataset.sort = key; return b; };
+    const modes = el("div", { className: "modes" }, way("level", "Par niveau"), way("chapter", "Par thème"));
+    draw();
+    return [el("h2", {}, "Exercices"), el("p", {}, `Une question, un onglet vide, et une réponse vérifiée. Fais-les dans l'ordre que tu veux. ${solved ? `Réussis : ${solved} sur ${all.length}.` : ""}`), modes, body];
+  }
+
+  /** Le bandeau de l'exercice de cet onglet. */
+  function bar(id) {
+    const e = of(id), look = document.querySelector("#look");
+    if (!e) return;
+    const field = el("input", { "aria-label": "Ta réponse", placeholder: e.kind === "chance" ? "8,3 % ou 1/12" : e.unit || "un nombre", autocomplete: "off", spellcheck: false }), say = el("p", { className: "verdict", role: "status" });
+    const next = () => { const i = all.indexOf(e), todo = [...all.slice(i + 1), ...all.slice(0, i)].find(x => done[x.id] !== "right"); return todo ? [button("Exercice suivant", () => start(todo), { className: "main" })] : []; };
+    const check = ev => {
+      ev?.preventDefault();
+      const v = judge(e, field.value);
+      if (v !== "unread") mark(e.id, v === "right" ? "right" : "tried");
+      say.className = "verdict " + v;
+      say.replaceChildren(...{ right: ["Juste ! " + e.why, ...next()], near: ["Presque. Donne un chiffre de plus, ou vérifie un réglage."], percent: [`Tu veux dire ${field.value.trim()} % ? Ajoute le signe %.`],
+        wrong: ["Ce n'est pas ça. Relis la question, ou regarde l'indice."], unread: ["Écris un nombre : 0,25, 25 % ou 1/4."] }[v]);
+    };
+    const form = el("form", { className: "answer" }, field, el("button", { className: "main" }, "Vérifier"));
+    form.onsubmit = check;
+    look.replaceChildren(el("div", { className: "exo" }, el("p", {}, el("b", {}, e.title + ". "), e.text), form, say),
+      el("div", { className: "actions" }, button("Indice", () => { mark(e.id, "tried"); say.className = "verdict"; say.replaceChildren("Indice : " + e.hint); }), button("Voir une solution", () => { mark(e.id, "tried"); solution(e); }), button("Tous les exercices", go)),
+      button("×", () => { look.hidden = true; }, { title: "Cacher la question", "aria-label": "Cacher la question", className: "remove" }));
+    look.hidden = false;
+  }
+  return { page, bar, of };
+}

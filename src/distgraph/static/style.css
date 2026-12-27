@@ -200,7 +200,7 @@ table.io th, table.io td { text-align: left; vertical-align: top; } table.io th 
   header button, header .file { flex: none; padding: 8px 12px; } header > * { order: 2; } #undo, #redo, #fit, #share-it { order: 1; } #file, .grow { display: none; }
   #status { position: fixed; z-index: 6; top: 102px; left: 50%; transform: translateX(-50%); max-width: 92vw; white-space: normal; padding: 4px 12px;
     background: var(--surface); border: 1px solid var(--grid); border-radius: 14px; pointer-events: none; }
-  #status:empty { display: none; }
+  #status:empty, body:has(#look:not([hidden])) #status:not(.bad) { display: none; }
   main { position: relative; }
   #palette, #inspector { display: none; position: absolute; z-index: 5; inset: auto 0 0; width: auto; max-height: 68%; padding: 8px 14px 16px;
     border: 0; border-top: 1px solid var(--axis); border-radius: 14px 14px 0 0; box-shadow: 0 -4px 20px rgb(0 0 0 / .15); overscroll-behavior: contain; }
@@ -303,3 +303,6 @@ header .ico { width: 18px; height: 18px; } header #undo .short, header #redo .sh
   #palette #found button { display: flex; align-items: center; gap: 8px; } #found .ico { width: 26px; height: 26px; }
   .hunting > :not(#seek, #found) { display: none !important; }
 }
+.exo { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; } #look .exo p { flex: none; max-width: 80ch; } .answer { display: flex; gap: 8px; } .answer input { width: 150px; padding: 5px 8px; } .cards small { color: var(--ink-2); }
+.verdict:empty { display: none; } .verdict.right { color: var(--c6); } .verdict.near, .verdict.percent, .verdict.wrong, .verdict.unread { color: var(--bad); } .verdict button { margin-left: 10px; color: var(--ink); }
+@media (max-width: 760px) { #look .exo { flex: 1 1 calc(100% - 60px); } .answer input { flex: 1; } .answer button { min-height: 40px; } }

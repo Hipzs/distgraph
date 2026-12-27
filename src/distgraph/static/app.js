@@ -10,6 +10,7 @@ import studies from "./study.js";
 import * as units from "./units.js";
 import ribbon from "./ribbon.js";
 import { icon } from "./icons.js";
+import exercises from "./exercises.js";
 
 const $ = s => document.querySelector(s);
 const canvas = $("#canvas"), layer = $("#nodes"), wires = $("#wire-layer");
@@ -120,7 +121,7 @@ function zoomTo(id) {
 let tabs = [], tab = null, closed = null;
 const newTab = (name, g = { nodes: [], edges: [], variables: [] }) => { const root = normalize(g); return { name, root, past: [], future: [], snapshot: JSON.stringify(root), view: null, selected: root.nodes.at(-1)?.id ?? null, inside: [], results: {}, known: {} }; };
 const park = () => tab && Object.assign(tab, { root, past, future, snapshot, view, selected, inside, results, known });
-const blank = () => !root.nodes.length && !root.variables.length;
+const blank = () => !root.nodes.length && !root.variables.length && !tab?.exercise;
 function freeTab(name, except) {
   const base = name.replace(/ \d+$/, "");
   let i = base === name ? 2 : 1, free = name;
@@ -133,6 +134,7 @@ function load(t) {
   graph = inside.length ? root.custom[inside.at(-1)] : root;
   asked = {}; shown = {}; S.forget(); arm(null); for (const k in sweeps) delete sweeps[k]; pick(null); register(); $("#look").hidden = true;
   $("#undo").disabled = !past.length; $("#redo").disabled = !future.length; $("#empty").hidden = graph.nodes.length > 0;
+  if (t.exercise) X.bar(t.exercise);
   render(); renderTabs();
   if (t.view) { view = t.view; applyView(); } else fit();
   schedule();
@@ -177,14 +179,14 @@ function renderTabs() {
 function everything() {
   const now = whole(JSON.parse(snapshot));
   // Un exemple resté intact est noté comme tel : après un rechargement, l'exemple suivant reprend encore son onglet.
-  const label = t => ({ name: t.name, ...(t.from !== undefined && !(t === tab ? past : t.past).length ? { example: true } : {}) });
-  return tabs.length < 2 && tab.name === "Cas 1" ? now : { ...now, tabs: tabs.map(t => t === tab ? label(t) : { ...label(t), graph: whole(t.root) }) };
+  const label = t => ({ name: t.name, ...(t.exercise ? { exercise: t.exercise } : {}), ...(t.from !== undefined && !(t === tab ? past : t.past).length ? { example: true } : {}) });
+  return tabs.length < 2 && tab.name === "Cas 1" && !tab.exercise ? now : { ...now, tabs: tabs.map(t => t === tab ? label(t) : { ...label(t), graph: whole(t.root) }) };
 }
 /** Les onglets d'un fichier ; `read` contrôle et complète chaque projet. */
 function tabsOf(file, read, name = "Cas 1") {
   const { tabs: list, ...front } = file, all = Array.isArray(list) && list.length ? list.slice(0, 50) : [{ name }];
   let main = null;
-  const made = all.map(t => { const own = !t?.graph && !main, g = own ? front : t?.graph; if (!g) return null; Object.assign(matrices, g.matrices); const n = newTab(String(t.name ?? name).slice(0, 40), read(g)); if (t.example) n.from = null; if (own) main = n; return n; }).filter(Boolean);
+  const made = all.map(t => { const own = !t?.graph && !main, g = own ? front : t?.graph; if (!g) return null; Object.assign(matrices, g.matrices); const n = newTab(String(t.name ?? name).slice(0, 40), read(g)); if (t.example) n.from = null; if (X.of(t.exercise)) n.exercise = t.exercise; if (own) main = n; return n; }).filter(Boolean);
   return { made, main: main ?? made[0] };
 }
 
@@ -2697,6 +2699,14 @@ function showExample(type, k = 0) {
   select(graph.nodes.find(n => n.id === e.select && n.type === type)?.id ?? graph.nodes.find(n => n.type === type).id);
 }
 /** Un exemple s'ouvre dans son onglet ; un onglet vide, ou un exemple resté intact, est réutilisé. */
+/** L'onglet d'un exercice : celui qui existe déjà, ou un nouveau, vide. */
+function openExercise(e) {
+  if (small.matches) sheet("");
+  const open = tabs.find(t => t.exercise === e.id);
+  if (open) return open === tab ? X.bar(e.id) : switchTo(open);
+  const t = Object.assign(newTab(freeTab(e.title.slice(0, 40))), { exercise: e.id });
+  if (blank()) { tabs[tabs.indexOf(tab)] = t; load(t); store(0); } else openTab(t);
+}
 function openExample(e, more = []) {
   const seen = tab.from !== undefined && !past.length, t = Object.assign(newTab(freeTab(e.title.slice(0, 40), seen ? tab : null), structuredClone(e.graph)), { selected: e.select, from: seen ? tab.from : blank() ? null : tab });
   if (seen || blank()) { tabs[tabs.indexOf(tab)] = t; load(t); store(0); } else openTab(t);
@@ -2740,6 +2750,7 @@ small.addEventListener("change", () => { if (graph) { sheet(""); fit(); } });
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => inspect());
 
 const project = web ? await web.project() : await (await fetch("/api/project")).json();
+const X = exercises({ el, button, project, openTab: openExercise, go: () => teach(X.page), close: () => $("#learn").close(), solution: e => openExample({ title: `Solution : ${e.title}`, look: e.why, graph: e.graph, select: e.select }) });
 matrices = project.graph.matrices ?? {};
 const opened = tabsOf(project.graph, g => g);
 tabs = opened.made; ({ root } = opened.main); graph = root;
@@ -2763,7 +2774,7 @@ $("#file").textContent = project.file; document.title = project.file + " · dist
 // Les mêmes blocs à deux endroits : le ruban sur un grand écran, la liste « + Bloc » sur un téléphone.
 const asBlock = (type, label, help, made = false, family) => ({ id: type, label, help, made, family, make: inner => paletteItem(type, label, help, made, inner) });
 const asAction = (id, label, help, run) => ({ id, label, help, make: inner => { const b = button("", run, { title: help }); b.append(...inner); return b; } });
-const LEARN = [asAction("example", "Exemples", "Des projets tout prêts pour découvrir.", () => $("#example").click()), asAction("trades", "Usages par métier", "Une question typique de ton métier, et un projet prêt à ouvrir.", () => teach(trades)),
+const LEARN = [asAction("exercises", "Exercices", "Des questions du collège à l'expert, avec une réponse vérifiée.", () => teach(X.page)), asAction("example", "Exemples", "Des projets tout prêts pour découvrir.", () => $("#example").click()), asAction("trades", "Usages par métier", "Une question typique de ton métier, et un projet prêt à ouvrir.", () => teach(trades)),
   asAction("guide", "Quelle loi choisir ?", "Quelques questions pour trouver la bonne loi.", () => teach(() => guide("start"))), asAction("sheets", "Fiches des lois", "Chaque loi dans la vie courante, et l'effet de ses réglages.", () => teach(sheets)), asAction("lexicon", "Lexique", "Les mots des probabilités, en une phrase et un dessin.", () => teach(lexicon))];
 const tools = { "Apprendre": LEARN };
 for (const b of project.blocks) if (!b.old) (tools[b.group] ??= []).push(asBlock(b.type, b.label, b.help, !!b.made, b.law ?? undefined));
