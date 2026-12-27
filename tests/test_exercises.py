@@ -15,7 +15,7 @@ N, two, three = stats.norm.cdf, list(product(range(1, 7), repeat=2)), list(produ
 share = lambda draws, ok: sum(map(ok, draws)) / len(draws)
 cylinder = np.random.default_rng(1).normal([5, 10], [.2, .5], (4_000_000, 2))
 OUTSIDE = {
-    "cinq-ou-six": 2 / 6, "trois-des": share(three, lambda d: sum(d) > 14), "produit": np.mean([a * b for a, b in two]), "au-moins-un-six": share(two, lambda d: 6 in d),
+    "premiers-pas": 4 / 6, "cinq-ou-six": 2 / 6, "trois-des": share(three, lambda d: sum(d) > 14), "produit": np.mean([a * b for a, b in two]), "au-moins-un-six": share(two, lambda d: 6 in d),
     "pieces": stats.binom.sf(8, 12, .5), "tailles": stats.norm.sf(185, 175, 7), "ecart-des": share(two, lambda d: d[0] - d[1] >= 3), "appels": stats.poisson.pmf(0, 4),
     "trajet": integrate.quad(lambda m: exp(-(20 - m) / 6) / 5, 5, 10)[0], "fahrenheit": 1.8 * 3, "taxi": integrate.quad(lambda k: np.interp(k, [0, 10, 30], [3, 23, 43]) / 30, 0, 30, points=[10])[0],
     "sachant": np.mean([a + b for a, b in two if a + b > 8]),

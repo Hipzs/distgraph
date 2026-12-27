@@ -270,7 +270,7 @@ async function learn(id) {
   showBusy(); inspect();
 }
 function schedule() {
-  computing = true; showBusy();
+  computing = true; showBusy(); X.progress();
   clearTimeout(evalTimer); evalTimer = setTimeout(compute, 150);
 }
 async function compute() {
@@ -566,7 +566,7 @@ function inspectScope(n) {
   if (!all.length) return [el("p", {}, "Branche les sorties des blocs à comparer.")];
   const rows = ok.flatMap(t => t.cut === null && t.r.vector ? t.r.elements.filter(e => !masked(t.edge, e)).map(e => [`${t.name}, ${span1(e.of)}`, t.r.complex ? mean({ complex: true, mean: e.mean }) : fmt(e.mean), fmt(e.std), t.r.complex ? "–" : fmt(e.median)]) : [row(t)]);
   function row({ name, r, cut }) { return cut !== null ? [name, fmt(cut), "seuil", ""] : r.complex ? [name, mean(r), fmt(r.std), "–"] : [name, fmt(r.mean), fmt(r.std), fmt(r.quantiles[2][1])]; }
-  return [...scopeCharts(n, true), ...(rows.length ? [el("div", { className: "scroll" }, table(["", "𝔼", "Écart-type", "Médiane"], rows))] : [])];
+  return [...scopeCharts(n, true), ...(rows.length ? [el("div", { className: "scroll" }, table(["", "Moyenne 𝔼", "Écart-type", "Médiane"], rows))] : [])];
 }
 
 // --- Scope d'une loi : toutes ses courbes et ses nombres clés -----------------------------
@@ -1317,6 +1317,10 @@ function renderNode(n) {
     if (p.kind === "int") input.onkeydown = e => { const d = { ArrowUp: 1, ArrowDown: -1 }[e.key]; if (d && typeof numeric(input.value) === "number") { e.preventDefault(); step(d); } };
     if (p.label === "dim") {        // juste sous la loi, dans l'en-tête
       box.querySelector(".law").after(el("label", { className: "law" }, el("b", {}, "dim"), input, arrow("▼", "Diminuer la dimension", -1, step), arrow("▲", "Augmenter la dimension", 1, step)));
+      if (p.name === "dim" && String(v) === "1") {         // une seule valeur, le cas courant : le réglage attend qu'on le demande
+        const row = input.parentNode, ask = button("vecteur", e => { e.preventDefault(); row.hidden = false; ask.remove(); step(1); }, { className: "many", title: "Plusieurs tirages indépendants de cette loi, dans un seul fil" });
+        row.hidden = true; box.querySelector(".law").append(ask);
+      }
       continue;
     }
     const row = el("label", { className: "param" + (["text", "lines", "formula"].includes(p.kind) || WIDE.has(p.name) && p.kind === "choice" && b.late || p.name === "agg" || n.type === "apply" || ["scope", "profile"].includes(n.type) ? " wide" : "") }, el("span", {}, p.label), input);
@@ -1357,7 +1361,7 @@ function showResult(n) {
   if (r.metric !== undefined && head) return box.replaceChildren(R.mini(r.report) ?? "", el("div", { className: "mean" }, el("span", {}, head[0] + " ", el("b", {}, head[1])), way(r)));
   const symbolic = r.expected?.tex && !r.vector && !r.detection && /[a-zA-Z]/.test(r.expected.tex);
   box.replaceChildren(r.detection ? rocChart(r.detection, true) : sparkline(r.plot), ...(head ? [el("div", { className: "mean" }, el("span", {}, head[0] + " ", el("b", {}, head[1])))] : []),
-    el("div", { className: "mean" }, r.vector ? el("span", {}, "dim = ", el("b", {}, r.dim)) : r.detection ? el("span", { title: "Probabilité de détection" }, "Pd ", el("b", {}, prob(r.detection.pd)), ...(offTarget(r.detection) ? [el("small", { className: "real-pfa", title: "Le seuil ne peut pas atteindre exactement la fausse alarme demandée" }, `Pfa réelle ${prob(r.detection.pfa)}, demandée ${prob(r.detection.target)}`)] : [])) : symbolic ? el("span", { title: "Valeur actuelle de l'espérance" }, "≈ ", el("b", {}, isEvent(n) ? chance(r.expected.value) : mean({ ...r, mean: r.expected.value }))) : isEvent(n) ? el("span", { title: "Probabilité que ce soit vrai" }, bound(r) ? "P " : "P = ", el("b", {}, eventChance(r))) : r.no_mean ? el("span", { title: "Le diviseur peut être aussi proche de 0 qu'on veut" }, "pas de moyenne") : el("span", { title: "Espérance" }, "𝔼 = ", el("b", {}, mean(r))), way(r)));
+    el("div", { className: "mean" }, r.vector ? el("span", {}, "dim = ", el("b", {}, r.dim)) : r.detection ? el("span", { title: "Probabilité de détection" }, "Pd ", el("b", {}, prob(r.detection.pd)), ...(offTarget(r.detection) ? [el("small", { className: "real-pfa", title: "Le seuil ne peut pas atteindre exactement la fausse alarme demandée" }, `Pfa réelle ${prob(r.detection.pfa)}, demandée ${prob(r.detection.target)}`)] : [])) : symbolic ? el("span", { title: "Valeur actuelle de l'espérance" }, "≈ ", el("b", {}, isEvent(n) ? chance(r.expected.value) : mean({ ...r, mean: r.expected.value }))) : isEvent(n) ? el("span", { title: "Probabilité que ce soit vrai" }, bound(r) ? "P " : "P = ", el("b", {}, eventChance(r))) : r.no_mean ? el("span", { title: "Le diviseur peut être aussi proche de 0 qu'on veut" }, "pas de moyenne") : el("span", { title: "Espérance" }, "Moyenne 𝔼 ", el("b", {}, mean(r))), way(r)), ...(!r.vector && !r.detection && !isEvent(n) && !r.no_mean && r.std !== null && r.std !== undefined && r.nature !== "point" ? [el("div", { className: "std" }, "Écart-type ", el("b", {}, r.complex || !r.unit ? fmt(r.std) : withUnit(r.std, r.unit)))] : []));
   if (symbolic) {
     const f = el("span", {}, isEvent(n) ? "P = " : "𝔼 = ", el("b", {}, math(r.expected.tex, false))), line = el("div", { className: "symbolic", title: "Espérance en fonction de tes variables ; en entier dans le panneau de droite" }, f);
     box.querySelector(".mean:last-of-type").before(line);
@@ -2307,7 +2311,7 @@ function detail() {
       el("p", {}, "Le test déclare une détection quand la valeur dépasse le seuil. La sortie vaut 1 dans ce cas, avec les valeurs de H1."));
   } else if (r?.complex) {
     const stat = (l, v) => el("div", {}, el("span", {}, l), el("b", {}, v));
-    parts.push(el("div", { className: "stats two" }, stat("𝔼", mean(r)), stat("Écart-type √E|z − μ|²", fmt(r.std))), ...(r.adc ? converted(r.adc) : []), ...formulas, cloud(r.plot),
+    parts.push(el("div", { className: "stats two" }, stat("Moyenne 𝔼", mean(r)), stat("Écart-type √E|z − μ|²", fmt(r.std))), ...(r.adc ? converted(r.adc) : []), ...formulas, cloud(r.plot),
       el("p", {}, `${r.plot.x.length} points tirés. ` + (r.exact ? "𝔼 et écart-type exacts." : `𝔼 et écart-type simulés sur ${r.n.toLocaleString("fr-FR")} tirages.`)),
       el("p", {}, "Pour une courbe, un maximum ou un k-ième élément, ajoute un bloc « Fonction d'une variable f(X) » : module, module carré, partie réelle…"),
       ...sampling(n),
@@ -2317,7 +2321,7 @@ function detail() {
     const stat = (l, v) => el("div", {}, el("span", {}, l), el("b", {}, withUnit(v, r.unit)));
     const spread = [stat("Écart-type", r.std), stat("Médiane", r.quantiles[2][1])], event = isEvent(n);
     if (event) formulas.push(el("p", {}, "Le bloc vaut 1 si l'événement arrive, et 0 sinon. Sa moyenne 𝔼[Y] est donc exactement la probabilité de l'événement."), el("div", { className: "stats" }, stat("𝔼", r.mean), ...spread));
-    parts.push(event ? el("div", { className: "stats two" }, el("div", {}, el("span", {}, "Probabilité"), el("b", {}, eventChance(r))), r.exact ? el("div", {}, el("span", {}, "Valeur précise"), el("b", {}, fmt(r.mean, 6))) : el("div", {}, el("span", {}, "Erreur type"), el("b", {}, bound(r) ? "—" : "± " + chance(r.stderr)))) : el("div", { className: "stats" }, stat("𝔼", r.mean), ...spread), ...(r.unit ? [el("p", {}, `Résultat en ${r.unit}. Les courbes et les autres chiffres sont dans cette unité, sans préfixe.`)] : []), ...(r.adc ? converted(r.adc) : []), ...formulas);
+    parts.push(event ? el("div", { className: "stats two" }, el("div", {}, el("span", {}, "Probabilité"), el("b", {}, eventChance(r))), r.exact ? el("div", {}, el("span", {}, "Valeur précise"), el("b", {}, fmt(r.mean, 6))) : el("div", {}, el("span", {}, "Erreur type"), el("b", {}, bound(r) ? "—" : "± " + chance(r.stderr)))) : el("div", { className: "stats" }, stat("Moyenne 𝔼", r.mean), ...spread), ...(r.unit ? [el("p", {}, `Résultat en ${r.unit}. Les courbes et les autres chiffres sont dans cette unité, sans préfixe.`)] : []), ...(r.adc ? converted(r.adc) : []), ...formulas);
     const btn = (m, l) => { const x = el("button", { "aria-pressed": mode === m }, l); x.onclick = () => { mode = m; inspect(); }; return x; };
     parts.push(el("div", { className: "modes" }, btn("y", r.plot.kind === "bars" ? "Probabilités" : "Densité"), btn("cdf", "Cumul")), chart(r.plot));
     if (r.plot.atoms?.length) parts.push(el("h2", {}, "Masses ponctuelles, hors courbe"),
@@ -2765,7 +2769,7 @@ small.addEventListener("change", () => { if (graph) { sheet(""); fit(); } });
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => inspect());
 
 const project = web ? await web.project() : await (await fetch("/api/project")).json();
-const X = exercises({ el, button, project, openTab: openExercise, go: () => teach(X.page), close: () => $("#learn").close(), solution: e => openExample({ title: `Solution : ${e.title}`, look: e.why, graph: e.graph, select: e.select }) });
+const X = exercises({ el, button, project, openTab: openExercise, go: () => teach(X.page), close: () => $("#learn").close(), solution: e => openExample({ title: `Solution : ${e.title}`, look: e.why, graph: e.graph, select: e.select }), graph: () => root, phone: () => small.matches });
 matrices = project.graph.matrices ?? {};
 const opened = tabsOf(project.graph, g => g);
 tabs = opened.made; ({ root } = opened.main); graph = root;

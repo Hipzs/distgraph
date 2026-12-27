@@ -22,7 +22,7 @@ export function judge(e, text) {
   return off(a.value) <= NEAR ? "near" : "wrong";
 }
 
-export default function exercises({ el, button, project, openTab, solution, go, close }) {
+export default function exercises({ el, button, project, openTab, solution, go, close, graph, phone }) {
   const all = project.exercises, of = id => all.find(e => e.id === id);
   const typed = {};          // une réponse commencée revient avec son onglet
   let done = {}, sort = "level";
@@ -47,6 +47,22 @@ export default function exercises({ el, button, project, openTab, solution, go, 
     return [el("h2", {}, "Exercices"), el("p", {}, `Une question, un onglet vide, et une réponse vérifiée. Fais-les dans l'ordre que tu veux. ${solved ? `Réussis : ${solved} sur ${all.length}.` : ""}`), modes, body];
   }
 
+  // L'exercice guidé : chaque étape est cochée quand le graphe la remplit, dans n'importe quel ordre.
+  const has = (g, type) => g.nodes.filter(n => n.type === type), wired = g => g.edges.some(e => has(g, "die").some(n => n.id === e.from) && has(g, "compare").some(n => n.id === e.to) && e.port === 0);
+  const STEPS = [
+    [() => phone() ? "Touche « + Bloc », puis « Dé »." : "Clique sur « Dé », dans la barre du haut.", g => has(g, "die").length > 0],
+    [() => phone() ? "Touche « + Bloc », cherche « comparer », et pose-le." : "Clique sur « Comparer », dans la barre du haut : ce bloc pose une question.", g => has(g, "compare").length > 0],
+    [() => `${phone() ? "Touche" : "Clique"} le carré orange du dé, à droite, puis le carré « A » de « Comparer » : un fil les relie.`, wired],
+    [() => "Dans « Comparer », écris 2 dans « Valeur de B » : la question devient « le dé dépasse-t-il 2 ? ».", g => wired(g) && has(g, "compare").some(n => String(n.params.value).replace(",", ".") === "2")],
+  ];
+  let steps = null;
+  function progress() {
+    if (!steps?.isConnected) return;
+    const g = graph(), done = STEPS.map(([, ok]) => ok(g)), at = done.indexOf(false);
+    const lines = [...STEPS.map(([say]) => say()), "Lis « P = » en bas de « Comparer », et écris cette réponse ci-dessous."];
+    steps.replaceChildren(...lines.map((t, i) => el("li", { className: done[i] ? "ok" : i === (at < 0 ? STEPS.length : at) ? "now" : "" }, `${done[i] ? "✔" : i + 1 + "."} ${t}`)));
+  }
+
   /** Le bandeau de l'exercice de cet onglet. */
   function bar(id) {
     const e = of(id), look = document.querySelector("#look");
@@ -64,10 +80,11 @@ export default function exercises({ el, button, project, openTab, solution, go, 
     };
     const form = el("form", { className: "answer" }, field, el("button", { className: "main" }, "Vérifier"));
     form.onsubmit = check; field.oninput = () => { typed[id] = field.value; };
-    look.replaceChildren(el("div", { className: "exo" }, el("p", {}, el("b", {}, e.title + ". "), e.text), form, say),
+    look.replaceChildren(el("div", { className: "exo" }, el("p", {}, el("b", {}, e.title + ". "), e.text), ...(e.guided ? [steps = el("ol", { className: "steps" })] : []), form, say),
       el("div", { className: "actions" }, button("Indice", () => { mark(e.id, "tried"); say.className = "verdict"; say.replaceChildren("Indice : " + e.hint); }), button("Voir une solution", () => { mark(e.id, "tried"); solution(e); }), button("Tous les exercices", go)),
       button("×", () => { look.hidden = true; }, { title: "Cacher la question", "aria-label": "Cacher la question", className: "remove" }));
     look.hidden = false;
+    progress();
   }
-  return { page, bar, of };
+  return { page, bar, of, progress };
 }

@@ -24,10 +24,6 @@ Votes des cinq profils de la vague 1 (`METHODE_TEST.md`) ; rien n'est décidé.
 
 | N° | Action | En une phrase | Votes |
 |---|---|---|---|
-| 50 | Un seul nom par bloc | Le bouton dit « Comparer », le bloc « Événement : comparer A et B ». De même « Et, ou » et « Intersection, union ». | 4 sur 5 |
-| 51 | Ranger « dim » | Le réglage ne s'affiche que si on demande un vecteur. | 3 sur 5 |
-| 52 | Moyenne et écart-type en clair | Écrire « moyenne » à côté de 𝔼, et l'écart-type sur le bloc. | 2 sur 5 |
-| 53 | Exercice zéro, guidé | Poser un bloc, tirer un fil, lire le résultat, pas à pas. | 2 sur 5 |
 | 54 | Seuil en haut du panneau | « Probabilité d'un seuil » remplace souvent un bloc, mais se trouve tout en bas. | 2 sur 5 |
 | 55 | Dire l'indépendance | Le panneau dit « entrées indépendantes » ou « même tirage », et les fils doublés se voient. | 2 sur 5 |
 | 56 | Formule libre dans le ruban | Elle remplace souvent trois ou quatre blocs. | 2 sur 5 |

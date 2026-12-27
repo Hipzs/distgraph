@@ -9,7 +9,10 @@ chaque nouveau retour y ajoute une ligne. Les règles marquées ✔ sont vérifi
 |---|---|---|
 | Le nom est le terme du domaine, celui d'un cours de probabilités et statistiques | Rendre des lois dépendantes, Carte en couleurs | Copule, Surface de réponse |
 | Le groupe est un chapitre du domaine, pas une mécanique | Combiner, Transformer | Opérations sur les variables, Événements et conditionnement |
-| ✔ Pas un nom fait de mots de liaison | Et, ou, non ; Si / sinon | Intersection, union ; Valeur selon un événement |
+| ✔ Pas un nom fait de mots de liaison | Et, ou, non ; Si / sinon | Union, intersection ; Valeur selon un événement |
+| Un bloc porte le même nom partout : le nom court du ruban est un morceau du nom complet | « Comparer » en haut, « Événement : comparer A et B » sur le bloc | Comparer ; Comparer A et B |
+| Un réglage dont presque personne n'a besoin reste caché, avec un bouton pour le montrer | dim = 1 sur chaque loi | bouton « vecteur » |
+| Un symbole est accompagné de son nom, au moins à l'endroit le plus lu | 𝔼 = 3,5 | Moyenne 𝔼 3,5 |
 | ✔ Un mot abstrait seul ne suffit pas : dire de quoi, ou sur quoi | Fonction, Mélange | Fonction d'une variable f(X), Mélange de deux lois |
 | Un terme savant est traduit juste en dessous, en mots simples, dans l'explication du bloc | Copule, sans rien d'autre | « Fait varier ensemble des lois quelconques » |
 | ✔ Un réglage a un vrai nom, pas une lettre | k, i, a, b | Rang k, Numéro de l'élément, Multiplier par, Ajouter |

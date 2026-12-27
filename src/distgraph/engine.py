@@ -339,7 +339,7 @@ def _complexity(op, inputs, params):
         return False
     if op == "given":
         if inputs[1].is_complex:
-            raise ValueError("La condition doit valoir 0 ou 1 : utilise « Événement : comparer A et B ».")
+            raise ValueError("La condition doit valoir 0 ou 1 : utilise « Comparer A et B ».")
         return first
     ordered = (op in ("kth", "gt", "ge", "detect", "threshold") and any(i.is_complex for i in inputs)
                or op in ("repeat", "reduce") and first and params["agg"] not in ("sum", "mean"))

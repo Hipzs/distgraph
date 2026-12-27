@@ -24,7 +24,7 @@ modification ; un nouveau projet démarre avec un exemple. Le serveur n'écoute 
   pose où tu veux. Sur téléphone, les mêmes blocs sont dans « + Bloc ».
 - Clic molette sur un onglet : le fermer (« Le rouvrir » reste proposé).
 - Clic sur une entrée ou une sortie, puis sur un bloc du ruban : le nouveau bloc se pose à côté, déjà relié.
-- Exercices (Apprendre) : des questions du collège à l'expert, un onglet vide pour chacune, une réponse vérifiée. Voir `METHODE_TEST.md`.
+- Exercices (Apprendre) : « Premiers pas » guide geste par geste ; puis des questions du collège à l'expert, un onglet vide pour chacune, une réponse vérifiée. Voir `METHODE_TEST.md`.
 - Titre d'un bloc : tirer pour le déplacer, double-clic pour le renommer (au doigt : toucher le titre du bloc déjà choisi).
 - Un événement (« Comparer », « Et, ou »…) affiche sa probabilité : 8,3 %, ou 8,3 × 10⁻³ en dessous de 1 %.
 - Onglets : chaque onglet est un cas à part, avec ses blocs, ses variables et son propre « Annuler ». Cliquer sur l'onglet affiché le renomme.
@@ -122,7 +122,7 @@ x = exponential(2).vector(64)            # 64 tirages indépendants, sans matric
 x.reduce("kth_largest", 4)               # 4e plus grand : exact
 ```
 
-Dans l'interface : paramètre « dim » du bloc « Variable aléatoire », pour toute loi. Les opérations composante
+Dans l'interface : bouton « vecteur », puis réglage « dim », du bloc « Variable aléatoire », pour toute loi. Les opérations composante
 par composante entre de tels vecteurs, comme signal + bruit, gardent des résumés exacts.
 
 ### Vecteurs corrélés
@@ -240,7 +240,7 @@ prob(normal(2, 1) > s)                  # probabilité de dépasser ce seuil
 threshold(t, 0.05, "below")             # P(t < s) = 0,05
 ```
 
-Bloc « Quantile (calculer un seuil) » : `s` est un nombre, à brancher où tu veux, en général sur « Événement : comparer A et B ». Avec des variables,
+Bloc « Quantile (calculer un seuil) » : `s` est un nombre, à brancher où tu veux, en général sur « Comparer A et B ». Avec des variables,
 la formule de `s` s'affiche pour les lois gaussiennes, gamma, Rayleigh, Rice, uniformes, log-normales et
 en dB, ainsi que pour le maximum, le minimum et le k-ième de n tirages de ces lois. Le seuil est simulé quand la
 loi de X l'est. Si X est discrète, la probabilité obtenue peut être plus petite que celle demandée.
@@ -348,7 +348,7 @@ Dans la colonne de gauche, les blocs sont rangés par chapitres d'un cours de pr
 | Chapitre | Blocs de métier |
 |---|---|
 | Opérations sur les variables | **Formule libre** (`A*B/(R*T)`, avec les lettres des fils et tes variables), **Fonction donnée par points** (ton calcul, point par point) |
-| Événements et conditionnement | **Intersection, union (et, ou)** : toutes, au moins une, aucune, ou au moins k conditions vraies |
+| Événements et conditionnement | **Union, intersection (et, ou)** : toutes, au moins une, aucune, ou au moins k conditions vraies |
 | Dépendance et corrélation | **Copule** : lois quelconques tirées ensemble (copules gaussienne, de Student, de Clayton et de Gumbel) |
 | Tests et décision | **Test séquentiel**, **Quantité optimale à prévoir** et **Décision à coût minimal**, quand se tromper coûte plus cher dans un sens |
 | Estimation et inférence | **Inférence bayésienne**, **Intervalle de confiance**, **Région de confiance**, **Calibration des prévisions** |
@@ -418,7 +418,7 @@ formules, la recherche de variable et le script Python marchent aussi à travers
   entre deux valeurs, pour partager l'échelle des densités.
   Les lois complexes se superposent en nuages de points, dans un second graphique. D'un **vecteur**,
   chaque élément a son tracé (au plus 12 ; les éléments de même loi n'en font qu'un). Un **seuil** est une barre
-  verticale : branche un bloc « Quantile (calculer un seuil) », une constante, un « Test de détection (Pfa, Pd) », ou un « Événement : comparer A et B » à valeur fixe.
+  verticale : branche un bloc « Quantile (calculer un seuil) », une constante, un « Test de détection (Pfa, Pd) », ou un « Comparer A et B » à valeur fixe.
   Dans le plan complexe, c'est un **module** : un cercle autour de zéro. Une constante donne directement le module ; le
   seuil d'un test sur |z|² est converti. Les cases de la légende choisissent ce qui s'affiche,
   élément par élément pour un vecteur.

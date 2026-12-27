@@ -13,12 +13,16 @@ LEVELS = {"college": "Collège", "lycee": "Lycée", "licence": "Licence", "maste
 LAWS, OPERATIONS, EVENTS = "Lois de probabilité", "Opérations sur les variables", "Événements et conditionnement"
 
 
-def _exo(id, level, chapter, title, text, answer, hint, why, nodes, wires, select, kind="chance", read="mean", unit="", traps=(), **variables):
+def _exo(id, level, chapter, title, text, answer, hint, why, nodes, wires, select, kind="chance", read="mean", unit="", traps=(), guided=False, **variables):
     return {"id": id, "level": level, "chapter": chapter, "title": title, "text": text, "answer": answer, "hint": hint, "why": why,
-            "kind": kind, "traps": [list(t) for t in traps], "read": read, "unit": unit, "select": select, "graph": _graph(nodes, wires, **variables)}
+            "kind": kind, "guided": guided, "traps": [list(t) for t in traps], "read": read, "unit": unit, "select": select, "graph": _graph(nodes, wires, **variables)}
 
 
 EXERCISES = [
+    _exo("premiers-pas", "college", LAWS, "Premiers pas", "On lance un dé. Quelle est la chance de dépasser 2 ? Suis les étapes.", 2 / 3,
+         "La réponse est écrite en bas du bloc « Comparer », après « P = ».", "Quatre faces sur six dépassent 2 : 3, 4, 5 et 6. Tu sais tout faire : poser, relier, régler, lire.",
+         [("d", "die", "Dé", 0, 0, {}), ("c", "compare", "Dépasse 2", 320, 0, {"value": 2})], "d>c", "c", guided=True,
+         traps=[(5 / 6, "C'est la chance d'atteindre 2. « Dépasser 2 » ne compte pas le 2 : prends « > ».")]),
     _exo("cinq-ou-six", "college", LAWS, "Un bon lancer", "On lance un dé à six faces. Quelle est la chance de faire 5 ou 6 ?", 1 / 3,
          "Pose un dé, puis demande si sa valeur atteint 5.", "Deux faces sur six conviennent : 2/6, soit 1/3.",
          [("d", "die", "Dé", 0, 0, {}), ("c", "compare", "5 ou 6", 320, 0, {"op": ">=", "value": 5})], "d>c", "c", traps=[(1 / 6, "C'est la chance du 6 seul. Le 5 compte aussi : prends « ≥ », pas « > ».")]),
