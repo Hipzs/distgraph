@@ -29,12 +29,15 @@ Chaque profil a une liste de ce qu'il sait. Tout autre mot doit être expliqué 
 
 ## 3. Le déroulement d'une vague
 
-1. Une vague porte sur un ou deux chapitres. Chaque agent est neuf : il n'a rien vu des vagues précédentes.
-2. Il n'utilise que l'écran, par `tools/essai/poste.js` : regarder, cliquer, tirer, taper. Ni code, ni calcul à côté.
-3. Il choisit l'ordre des exercices de son niveau, et peut abandonner.
-4. L'indice, puis la solution, seulement s'il est bloqué : il le note.
-5. Après chaque exercice : réponse, premier endroit où il a cherché, blocages, ce qu'il aurait aimé voir avant.
-6. À la fin : l'ordre idéal des exercices, un avis sur chaque bloc utilisé, cinq souhaits au plus.
+La consigne commune est `tools/essai/CONSIGNE.md` : la même pour tous, d'une vague à l'autre. Le message de chaque agent ne donne que
+son profil, son poste, ses exercices et ses contrôles.
+
+1. **Portée** : un à quatre chapitres. Cinq agents au plus, tous neufs. Trois ou quatre nouveaux exercices chacun, plus un témoin.
+2. **Écran seul**, par `tools/essai/poste.js` : regarder, cliquer, tirer, taper. Ni code, ni calcul à côté.
+3. **Exercices** dans l'ordre que l'agent veut, avec droit d'abandonner. Indice, puis solution, seulement s'il est bloqué.
+4. **Contrôles** : il essaie de revoir deux ou trois défauts corrigés à la vague d'avant.
+5. **Pièges** : un cinquième de son effort pour faire mentir l'outil.
+6. **Notes** après chaque exercice, pas à la fin : le premier endroit cherché s'oublie vite.
 
 « Rien à signaler » est une bonne réponse. Un reproche sans écran ni gestes pour le revoir ne compte pas.
 
@@ -56,10 +59,13 @@ Verdict : garder, renommer, expliquer, fusionner ou retirer.
 
 | Ce qui remonte | Décision |
 |---|---|
-| Résultat faux ou défaut revu à l'écran par celui qui corrige | corrigé tout de suite, avec un test |
+| **G1**, résultat faux ou travail perdu ; **G2**, bloqué ou induit en erreur : défaut revu à l'écran par celui qui corrige | corrigé tout de suite, avec un test |
 | Texte ou emplacement peu clair | corrigé si deux profils butent dessus |
 | Nouvelle fonction, bloc à fusionner ou à retirer | noté avec les votes ; **le propriétaire du projet décide** |
 | Goût d'un seul agent | noté, rien de plus |
+
+Avant de publier une correction d'affichage : refaire l'essai avec des variables et celui du téléphone. Deux corrections sur
+vingt avaient cassé autre chose.
 
 Un vote compte pour un profil, pas pour un agent : lycée ordinateur et lycée téléphone font une voix.
 

@@ -314,3 +314,6 @@ header .ico { width: 18px; height: 18px; } header #undo .short, header #redo .sh
 #legend button { display: none; pointer-events: auto; }
 @media (max-width: 760px) { #legend { right: auto; max-width: calc(100% - 24px); } #legend button { display: block; } #legend:not(.open) span { display: none; } #legend:not(.open) { padding: 0; background: none; }
   body[data-sheet="detail"] #look .actions, body[data-sheet="palette"] #look .actions { display: none; } }
+.node .tell { display: block; }
+.compact .node .tell, .compact .node .result .formula { display: none; }
+.stats small { display: block; color: var(--ink-2); }

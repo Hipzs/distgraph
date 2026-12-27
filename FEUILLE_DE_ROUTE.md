@@ -27,10 +27,7 @@ Votes des cinq profils, vagues 1 et 2 (`METHODE_TEST.md`) ; rien n'est décidé.
 | 54 | Seuil en haut du panneau | « Probabilité d'un seuil » remplace souvent un bloc, mais se trouve tout en bas. | 2 sur 5 |
 | 55 | Dire l'indépendance | Le panneau dit « entrées indépendantes » ou « même tirage », et les fils doublés se voient. | 2 sur 5 |
 | 56 | Formule libre dans le ruban | Elle remplace souvent trois ou quatre blocs. | 2 sur 5 |
-| 58 | Exercices manquants | Sachant (lycée), deux variables liées, moyenne qui n'existe pas, événement rare. | 4 sur 5 |
-| 59 | L'erreur de chaque chiffre simulé | « ± » aussi pour l'écart-type et la médiane, et seulement les chiffres sûrs. | 2 sur 5 |
 | 60 | Dire pourquoi un bloc est simulé | Et, si possible, quel montage serait exact (« A > 10·B » plutôt que « A ÷ B > 10 »). | 1 sur 5 |
-| 61 | Blocs compacts | Dès cinq blocs, le texte devient trop petit : cacher l'explication et la formule des blocs non choisis. | 3 sur 5 |
 | 62 | Lire une barre d'un toucher | Toucher une barre du dessin donne sa probabilité, sur le bloc aussi. | 1 sur 5 |
 
 ## Déjà possible

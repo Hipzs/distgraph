@@ -288,7 +288,7 @@ class Graph:
                 out[i]["formula"] = own(describe(self._built[i], self.solver)) if law.exact else []
                 out[i]["expectation"] = own([expectation(self._built[i], self.solver)])[0] if law.exact else ""
                 if not law.exact and "stderr" in out[i] and self._no_mean(self._built[i]):
-                    out[i] |= {"mean": None, "std": None, "stderr": None, "no_mean": True}
+                    out[i] |= {"mean": None, "std": None, "stderr": None, "std_error": None, "no_mean": True}
                 form = None if law.exact else self.solver.learnable(self._built[i])
                 if form:
                     out[i]["learn"] = {"key": form[0], "values": form[1]}

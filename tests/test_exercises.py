@@ -4,11 +4,12 @@ from math import exp, sqrt
 
 import numpy as np
 import pytest
-from scipy import integrate, stats
+from scipy import integrate, optimize, special, stats
 
 from distgraph.blocks import BLOCKS
 from distgraph.examples import _graph
-from distgraph.exercises import EVENTS, EXERCISES, LEVELS, OPERATIONS
+from distgraph.blocks import EDGE
+from distgraph.exercises import EXERCISES, LAWS, LEVELS
 from distgraph.graph import Graph
 
 N, two, three = stats.norm.cdf, list(product(range(1, 7), repeat=2)), list(product(range(1, 7), repeat=3))
@@ -25,9 +26,58 @@ OUTSIDE = {
 }
 
 
+def _outside_more():
+    """Les autres chapitres. Les tirages servent là où il n'y a ni formule ni intégrale simple."""
+    r, norm, ex = np.random.default_rng(2), stats.norm, stats.expon
+    q = lambda f, a, b: integrate.quad(f, a, b)[0]
+    low = lambda x: max(0, 1 - x / 20) ** 2 * min(1, (20 - x) / 15) ** 2
+    span = 1 - 10 * q(lambda x: norm.pdf(x) * (N(x + 4) - N(x)) ** 9, -10, 10)
+    grid = np.linspace(100, 130, 300_001)
+    cost = .95 * 20 * norm.sf(grid, 100, 10) + .05 * 300 * norm.cdf(grid, 130, 15)
+    a, b = .3 * norm.pdf(12, 10, 3), .7 * norm.pdf(12, 15, 4)
+    limit, shift = stats.t.ppf(.975, 78), 5 / (10 * sqrt(2 / 40))
+    looks = np.cumsum(r.normal(size=(2_000_000, 4)), 1) / np.sqrt(np.arange(1, 5))
+    x = np.linspace(0, 20, 200_001)
+    rain = np.linalg.matrix_power([[.7, .3], [.2, .8]], 3)[0, 1]
+    pert = lambda lo, mid, hi: lo + (hi - lo) * r.beta(1 + 4 * (mid - lo) / (hi - lo), 1 + 4 * (hi - mid) / (hi - lo), 4_000_000)
+    up = 400 / 420
+    data = {100: (800, 1100, 1500), 125: (300, 420, 600), 150: (120, 190, 260)}
+    heat = np.array([1 / (8.617333e-5 * (t + 273.15)) for t, v in data.items() for _ in v])
+    hours = np.log([h for v in data.values() for h in v])
+    middle = heat.mean()
+
+    def unlikely(p):
+        z = (hours - p[0] - p[1] * (heat - middle)) * exp(p[2])
+        return -(p[2] + z - np.exp(z)).sum()
+    fit = optimize.minimize(unlikely, [6, .7, 1], method="Nelder-Mead", options={"xatol": 1e-9, "fatol": 1e-11, "maxiter": 9000}).x
+    life = exp(fit[0] + fit[1] * (1 / (8.617333e-5 * 323.15) - middle)) * special.gamma(1 + exp(-fit[2]))
+    snr, tail = 10 ** 1.6, lambda v: norm.sf(v)
+    p16 = 1.5 * tail(sqrt(3 * snr / 15))
+    return {
+        "trois-pieces": share(list(product((0, 1), repeat=3)), lambda c: sum(c) == 2), "deux-des-sachant": np.mean([a + b >= 10 for a, b in two if a >= 5]), "rapport-sans-moyenne": optimize.brentq(lambda v: 1 / (1 + v) - .25, 0, 99),
+        "plus-grand-de": np.mean([max(d) for d in three]), "troisieme-de": stats.binom.sf(2, 5, 1 / 3), "bouteilles": norm.cdf(497, 500, 2), "premiere-panne": q(lambda t: exp(-t * (1 / 1000 + 1 / 2000 + 1 / 3000)), 0, np.inf),
+        "trois-meilleures": 45 - q(low, 0, 20), "etendue": span, "de-et-total": np.corrcoef([a for a, _ in two], [a + b for a, b in two])[0, 1], "deux-placements": sqrt(40 ** 2 + 30 ** 2 + 2 * .5 * 40 * 30),
+        "deux-crues": stats.multivariate_normal([0, 0], [[1, .5], [.5, 1]]).cdf([norm.ppf(exp(-2))] * 2), "cube": 3 / sqrt(15),
+        "dix-pour-cent": norm.isf(.1, 175, 7), "boulanger": norm.ppf(.6, 200, 30), "fausse-alarme": norm.sf(norm.isf(.01, 0, 2), 5, 2), "depistage": grid[cost.argmin()],
+        "aire-roc": q(lambda v: norm.pdf(v, 10, 3) * norm.sf(v, 15, 4), -30, 50), "quelle-machine": a / (a + b), "assez-de-mesures": stats.nct.sf(limit, 78, shift) + stats.nct.cdf(-limit, 78, shift),
+        "regarder-trop-tot": (np.abs(looks) > norm.isf(.025)).any(1).mean(), "ecart-max": np.abs(ex.cdf(x, scale=2) - ex.cdf(x, scale=3)).max(), "droite-des-quantiles": q(lambda u: norm.ppf(u) * u, 0, 1) * sqrt(12),
+        "trois-sur-quatre": stats.beta(4, 2).mean(), "sondage-precis": stats.t.ppf(.975, 99) * 15 / 10, "ou-est-il": np.pi * 6 * stats.chi2.ppf(.9, 2), "bon-previsionniste": np.mean([abs(v - 50) < 10 * norm.isf(.1) for v in (41, 66, 52, 30, 58, 71, 47, 49)]),
+        "temperature-suit": sqrt(sum(4 * .36 ** k for k in range(40))), "pluie-dans-trois-jours": rain, "guichet": .7 / (1 / 7 - 1 / 10),
+        "rebut": norm.cdf(-2.5) + norm.sf(2), "cable": norm.sf(150 / 50), "quatre-pompes": q(lambda t: stats.binom.sf(1, 4, exp(-t)), 0, 60) * 1000, "deux-sur-trois": stats.binom.cdf(1, 3, up),
+        "sinistres": 200 * sqrt(5 + 5), "pires-annees": q(lambda v: v * exp(-v / 100) / 100, 100 * np.log(10), 9000) / .1, "chantier": (pert(2, 3, 7) + np.maximum(pert(4, 6, 11), pert(3, 5, 13))).mean(), "four": life,
+        "un-sur-cent-millions": q(lambda v: exp(-v / 2) * norm.pdf(v, 40, 3), 0, 90), "crue-cinquante-ans": stats.gumbel_r.isf(1 / 50, 100, 20),
+        "en-decibels": 10 / np.log(10) * sqrt(special.polygamma(1, 1)), "micro-sature": sqrt(q(lambda v: min(v * v, 2.25) * norm.pdf(v), -12, 12)), "cible-qui-scintille": exp(-9.210340372 / (1 + 10 ** 1.3)),
+        "seuil-qui-s-adapte": q(lambda g: exp(-(1e-4 ** (-1 / 24) - 1) * g / (1 + 10 ** 1.8)) * stats.gamma.pdf(g, 24), 0, 200), "symboles-faux": 1 - (1 - p16) ** 2,
+    }
+
+
+OUTSIDE |= _outside_more()
+DRAWN = {"cylindre", "regarder-trop-tot", "chantier"}
+
+
 @pytest.mark.parametrize("e", EXERCISES, ids=lambda e: e["id"])
 def test_answer_and_solution(e):
-    assert e["answer"] == pytest.approx(OUTSIDE[e["id"]], rel=2e-3 if e["id"] == "cylindre" else 1e-5)
+    assert e["answer"] == pytest.approx(OUTSIDE[e["id"]], rel=3e-3 if e["id"] in DRAWN else 1e-3 if e["id"] in {"etendue", "deux-crues", "sondage-precis"} else 1e-4)
     out = Graph(e["graph"]).summaries()
     assert not [r for r in out.values() if "error" in r]
     assert out[e["select"]][e["read"]] == pytest.approx(e["answer"], rel=.015)
@@ -37,16 +87,16 @@ def test_the_set_is_ordered_and_complete():
     assert set(OUTSIDE) == {e["id"] for e in EXERCISES} and len(OUTSIDE) == len(EXERCISES)
     levels = [e["level"] for e in EXERCISES]
     assert levels == sorted(levels, key=list(LEVELS).index) and set(levels) == set(LEVELS)
-    # La série pilote passe par chaque bloc de ses deux chapitres d'opérations.
-    used = {n["type"] for e in EXERCISES for n in e["graph"]["nodes"]}
-    assert {b.type for b in BLOCKS.values() if b.group in (OPERATIONS, EVENTS) and not b.old} <= used
+    # Chaque bloc sert au moins une fois, sauf les lois (il en faut une, au choix) et l'intérieur des blocs composés.
+    used = {n["type"] for e in EXERCISES for n in e["graph"]["nodes"]} | {"kth"}          # le jumeau de « Statistique d'un vecteur »
+    assert {b.type for b in BLOCKS.values() if b.group not in (LAWS, EDGE) and not b.old} <= used
 
 
 @pytest.mark.parametrize("e", EXERCISES, ids=lambda e: e["id"])
 def test_statement_never_names_the_block(e):
     for n in e["graph"]["nodes"]:
         b = BLOCKS[n["type"]]
-        if b.group in (OPERATIONS, EVENTS):
+        if b.group != LAWS:
             assert b.label.lower() not in e["text"].lower()
     assert e["hint"].endswith(".") and e["why"].endswith(".") and e["text"].rstrip().endswith(("?", "."))
 

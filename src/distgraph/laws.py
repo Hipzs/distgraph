@@ -263,6 +263,15 @@ class Continuous(Law):
                 "cdf": ((F[1:] + F[:-1]) / 2).tolist(), "atoms": [], **({"cut": float(1 - F[-1] + F[0])} if cut else {})}
 
 
+def _std_error(x, parts):
+    """Erreur type de l'écart-type, mesurée comme pour la moyenne."""
+    if parts and len(x) >= 50 * parts:
+        size = len(x) // parts
+        return float(x[:size * parts].reshape(parts, size).std(1).std(ddof=1) / np.sqrt(parts))
+    s = x.std()
+    return float(np.sqrt(max(((x - x.mean()) ** 4).mean() - s ** 4, 0) / len(x)) / (2 * s)) if s > 0 else 0.0
+
+
 def _spread_error(x, parts):
     """Erreur type de la moyenne. Avec des séries, elle se mesure : c'est leur dispersion."""
     if not parts or len(x) < 50 * parts:
@@ -278,6 +287,7 @@ class Samples(Law):
         """`parts` : les tirages sont faits de tant de séries indépendantes, bien réparties chacune (voir Sampler)."""
         samples = np.asarray(samples, float)
         self.error = _spread_error(samples, parts)
+        self.std_error = _std_error(samples, parts)
         self.samples = np.sort(samples)
         self.even = parts is not None
 
@@ -298,11 +308,17 @@ class Samples(Law):
     def quantile(self, p):
         return np.quantile(self.samples, p, method="inverted_cdf")
 
+    def _quantile_error(self, p):
+        """Demi-écart entre les quantiles voisins, à une erreur type de part et d'autre de p."""
+        e = np.sqrt(p * (1 - p) / len(self.samples))
+        return float(np.diff(self.quantile(np.clip([p - e, p + e], 0, 1)))[0] / 2)
+
     def summary(self):
         # Quand un seul tirage pèse plus de 5 % de la variance, la moyenne dépend de la chance.
         gaps = (self.samples - self.mean) ** 2
         heavy = bool(np.isfinite(total := gaps.sum()) and total > 0 and gaps.max() > .05 * total)
-        return super().summary() | {"n": len(self.samples), "stderr": _num(self.error), "even": self.even, **({"unstable": True} if heavy else {})}
+        return super().summary() | {"n": len(self.samples), "stderr": _num(self.error), "even": self.even, "std_error": _num(self.std_error),
+                                    "quantile_errors": [_num(self._quantile_error(p)) for p in QUANTILES], **({"unstable": True} if heavy else {})}
 
     def plot(self):
         v, n = np.unique(np.round(self.samples, 10), return_counts=True)
