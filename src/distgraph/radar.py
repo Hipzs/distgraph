@@ -96,7 +96,8 @@ def echo_report(target, snr, pulses, pfa):
     s, x = float(gammaincinv(pulses, 1 - pfa)), np.linspace(-15, 30, 61)
     pd = {t: np.array([1 - float(_echo(t, 10 ** (v / 10), pulses).cdf(np.array(s))) for v in x]) for t in "01234"}
     here = float(gammaincc(pulses, s)) if target == "none" else 1 - float(_echo(target, 10 ** (snr / 10), pulses).cdf(np.array(s)))
-    rows = [[TARGETS[t], next((float(np.interp(.9, pd[t][:k + 1][-2:], x[:k + 1][-2:])) for k in range(1, len(x)) if pd[t][k] >= .9), None)] for t in "01234"]
+    miss = lambda t: lambda v: .9 - 1 + float(_echo(t, 10 ** (v / 10), pulses).cdf(np.array(s)))
+    rows = [[TARGETS[t], next((float(brentq(miss(t), x[k - 1], x[k], xtol=1e-4)) for k in range(1, len(x)) if pd[t][k] >= .9), None)] for t in "01234"]
     return [{"stats": [["Détection Pd", pct(here)], ["Seuil", s], ["Fausse alarme", pct(pfa)]]},
             {"title": f"Pd selon le SNR, {pulses} impulsion{'s' if pulses > 1 else ''}"},
             chart([line(x, pd[t], TARGETS[t], bold=t == target) for t in "01234"], "SNR par impulsion (dB)", unit="%", marks=[[snr, "ici"]]),
@@ -189,7 +190,7 @@ def symbols(law, scheme="qpsk", per="symbol"):
         raise ValueError("Le SNR attendu est en décibels : ces valeurs sont trop grandes.")
     rate = lambda s, d: float(symbol_error_rate(s, gain(s) * 10 ** ((v + d) / 10)) @ w)
     out = rate(scheme, 0)
-    middle, spread = float(law.mean), float(v @ w)
+    middle = spread = float(10 * np.log10(10 ** (v / 10) @ w))          # la puissance moyenne, en dB : c'est l'usage
     x = np.arange(-2, 31.5, 1.5)
     rows = []
     for s, (name, M) in SCHEMES.items():
@@ -200,7 +201,7 @@ def symbols(law, scheme="qpsk", per="symbol"):
         rows.append([name, pct(rate(s, 0)), need])
     ref = "Es/N0" if per == "symbol" else "Eb/N0"
     return out, [
-        {"stats": [["Symboles faux", pct(out)], ["Bits faux (environ)", pct(out / bits)], ["Bits par symbole", int(bits)]]},
+        {"stats": [["Symboles faux", pct(out)], ["Bits faux (environ)", pct(out / bits) if out < .3 or bits == 1 else None], ["Bits par symbole", int(bits)]]},
         {"text": f"Soit un symbole faux sur {metrics._num(1 / out)}." if out > 0 else "Aucune erreur mesurable."},
         {"title": f"Erreurs selon le SNR ({ref})"},
         chart([line(x, [max(rate(s, d - spread), 1e-9) for d in x], name, bold=s == scheme) for s, (name, _) in SCHEMES.items() if s in ("bpsk", "qpsk", "8psk", "16qam", "64qam", "256qam")],

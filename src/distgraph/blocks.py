@@ -45,7 +45,7 @@ class Param:
                 raise ValueError(f"{self.label} : nombre entier attendu.")
             x = x if isinstance(x, Literal) else int(x)
         if self.min is not None and x < self.min:
-            raise ValueError(f"{self.label} : " + ("un nombre plus grand que 0." if 0 < self.min < 1e-5 else "un nombre plus grand que −1." if self.min == -.9999 else f"minimum {self.min:g}."))
+            raise ValueError(f"{self.label} : " + ((f"trop petit, au moins {self.min:.0e}. ".replace("e-0", "e-") if x > 0 else "un nombre plus grand que 0.") if 0 < self.min < 1e-5 else "un nombre plus grand que −1." if self.min == -.9999 else f"minimum {self.min:g}."))
         if self.max is not None and x > self.max:
             raise ValueError(f"{self.label} : " + ("un nombre plus petit que 1." if .999 < self.max < 1 else f"maximum {self.max:g}."))
         return x
@@ -155,6 +155,7 @@ def _reduce_code(i, p):
 
 def _table_of(text):
     """Une ligne par état : « 0,9 ; 0,1 »."""
+    text = re.sub(r",[ \t]+", " ", text) if ";" not in text else text          # « 0,7, 0,3 »
     rows = [[c for c in re.split(r"[;\s]+" if ";" in row or "," not in row or "." not in row else r"[,\s]+", row.strip()) if c] for row in text.splitlines() if row.strip()]
     try:
         return [[float(c.replace(",", ".")) for c in row] for row in rows]
@@ -170,7 +171,7 @@ def _chain_code(i, p):
 def _system_code(i, p):
     if p["kind"] == "k":
         if p["k"] > len(i):
-            raise ValueError(f"Il faut {int(p['k'])} pièces en marche, mais {len(i)} seulement sont branchées.")
+            raise ValueError(f"Il faut {int(p['k'])} pièces en marche, mais {len(i)} seulement {'est branchée' if len(i) == 1 else 'sont branchées'}. Branche une loi par pièce : un vecteur compte pour une seule entrée.")
         return f"kth_largest({p['k']}, {', '.join(i)})"
     return f"{'minimum' if p['kind'] == 'series' else 'maximum'}({', '.join(i)})"
 
@@ -385,7 +386,7 @@ BLOCKS = {b.type: b for b in [
            Param("p", "à la valeur", 0.001, min=1e-9, max=1 - 1e-9)], inputs=[("X", REAL)], output="s",
           help="Calcule s d'après la loi de X. Branche ensuite s sur « Comparer A et B »."),
     Block("detect", "Test de détection (Pfa, Pd)", DECISION, lambda i, p: f"detect({i[0]}, {i[1]}, pfa={p['pfa']!r})",
-          [Param("pfa", "Fausse alarme Pfa", 0.001, min=1e-9, max=0.999)],
+          [Param("pfa", "Fausse alarme Pfa", 0.001, min=1e-12, max=0.999)],
           inputs=[("H0 : bruit seul", REAL), ("H1 : avec signal", REAL)], output="0 ou 1",
           help="Règle le seuil sur H0 pour tenir la fausse alarme, puis donne la probabilité de détection."),
 

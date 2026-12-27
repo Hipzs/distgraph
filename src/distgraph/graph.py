@@ -233,6 +233,11 @@ class Graph:
                 wild = [name for name, x in zip("XY", node.inputs) if not x.is_complex and Tails(self.solver).missing(x)[1]]
                 if wild:
                     out[i] = ValueError(f"{wild[0]} a une variance infinie : cette mesure n'existe pas. Choisis la corrélation des rangs.")
+            if getattr(node, "op", "") == "metric" and node.params["kind"] in ("shortfall", "order", "availability", "precision"):
+                spread = node.params["kind"] == "precision" and node.params["options"].get("what", "mean") != "median"
+                for x in node.inputs:
+                    if not x.is_complex and Tails(self.solver).missing(x)[spread]:
+                        out[i] = ValueError(f"Une entrée {'a un écart-type infini' if spread else 'na pas de moyenne'} : ce calcul n'existe pas. Lis plutôt un quantile.".replace("na pas", "n'a pas"))
             for port, (_, accepts) in enumerate(block.inputs):
                 for s in wires.get(port, []) if accepts == "0 ou 1" else ():
                     if s in out and not _is_event(out[s]):

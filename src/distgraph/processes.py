@@ -11,7 +11,7 @@ import re
 import numpy as np
 from scipy import stats
 from scipy.signal import lfilter
-from scipy.special import expit, ndtr, stdtr, xlogy
+from scipy.special import expit, logit, ndtr, stdtr, xlogy
 
 from .engine import MAX_SUPPORT, RV, NotExact, _affine, _repeat, as_rv
 from .laws import Continuous, Discrete, VectorNormal
@@ -97,8 +97,12 @@ class Chain(Made):
         return out
 
     def stationary(self):
-        k = len(self.P)
-        return np.linalg.lstsq(np.vstack([self.P.T - np.eye(k), np.ones(k)]), np.append(np.zeros(k), 1), rcond=None)[0]
+        """Part du temps passée dans chaque état à la longue, en partant de l'état de départ."""
+        far = (self.P + np.eye(len(self.P))) / 2          # mêmes parts du temps, sans va-et-vient
+        for _ in range(60):
+            far = far @ far
+            far /= far.sum(1, keepdims=True)
+        return far[self.start]
 
     def report(self, laws, out):
         p, t = self.stationary(), np.arange(self.dim + 1)
@@ -107,11 +111,13 @@ class Chain(Made):
         return [{"stats": [["Valeur à la fin", float(self.at[-1] @ self.values)], ["À la longue", float(p @ self.values)]]},
                 {"title": "Chance d'être dans chaque état"}, chart([line(t, at[:, j], f"état {name[j]}") for j in range(min(len(p), 8))], "pas", unit="%"),
                 {"table": {"head": ["État", f"Au pas {self.dim}", "À la longue"], "rows": [[name[j], pct(self.at[-1][j]), pct(p[j])] for j in range(len(p))]}},
-                {"text": "« À la longue » : la part du temps passée dans chaque état, quel que soit le départ (si tous les états communiquent)."}]
+                {"text": "« À la longue » : la part du temps passée dans chaque état, en partant de l'état " + name[self.start] + "."}]
 
 
 def state_chain(table, values=None, start=1, n=20):
     """Vecteur des n états suivants d'une chaîne de Markov. `table` : une ligne par état, la chance d'aller vers chacun."""
+    if len({len(row) for row in table}) > 1:
+        raise ValueError("Toutes les lignes doivent avoir autant de nombres : un par état.")
     P = np.array(table, float)
     if P.ndim != 2 or P.shape[0] != P.shape[1] or not 2 <= len(P) <= 30:
         raise ValueError("Il faut autant de colonnes que de lignes, entre 2 et 30 : une par état.")
@@ -138,16 +144,29 @@ class Queue(Made):
 
     def load(self, gap, service):
         rho = service / (self.servers * gap) if gap > 0 else np.inf
-        if not rho < .995:
-            raise ValueError(f"La file grandit sans fin : il arrive {_n(rho)} fois ce que les serveurs peuvent traiter. Ajoute un serveur, ou raccourcis le service.")
+        if not rho < 1:
+            much = f"il arrive {_n(rho)} fois ce que les serveurs peuvent traiter" if np.isfinite(rho) else "les arrivées ne sont séparées par aucun temps"
+            raise ValueError(f"La file grandit sans fin : {much}. Ajoute un serveur, ou raccourcis le service.")
+        if rho > .9995:
+            raise ValueError("Les serveurs sont occupés plus de 99,95 % du temps : l'attente est immense, et trop lente à simuler. Ajoute un serveur, ou raccourcis le service.")
         return rho
 
     def draw(self, take, law, n, rng):
-        lanes = 2000 if n >= 20_000 else 400
-        means = [l.mean if (l := law(i)) is not None else float(take(i, 20_000).mean()) for i in (0, 1)]
+        known = [(l.mean, l.std) if (l := law(i)) is not None else (float((x := take(i, 20_000)).mean()), float(x.std())) for i in (0, 1)]
+        means = [m for m, _ in known]
         rho = self.load(*means)
-        warm, keep = int(min(4000, 60 / (1 - rho) ** 2 + 60)), -(-n // lanes)
+        lanes = 400 if n < 20_000 else 2000 if rho < .85 else 20_000          # près de la saturation, une file oublie très lentement : il en faut beaucoup
+        keep = -(-n // lanes)
         W, out = np.zeros((lanes, self.servers)), np.empty((lanes, keep))
+        warm = int(min(4000, 60 / (1 - rho) ** 2 + 60))
+        if rho >= .85 and all(np.isfinite(s) for _, s in known):
+            # Départ déjà proche du régime établi (approximation d'Allen-Cunneen, juste quand la file sature).
+            load, spread = means[1] / means[0], sum((s / m) ** 2 for m, s in known) / 2
+            busy = rng.random(lanes) < erlang(self.servers, load)
+            W[:, 0] = busy * rng.exponential(means[1] / (self.servers - load) * max(spread, 1e-9), lanes)
+            W[:, 1:] = W[:, :1] + rng.exponential(means[1], (lanes, self.servers - 1))
+            W.sort(axis=1)
+            warm = 400
         block, left = 0, 0
         for t in range(warm + keep):
             if not left:
@@ -173,8 +192,10 @@ class Queue(Made):
         if all(getattr(l, "gamma", None) and l.gamma[0] == 1 for l in laws):
             wait = erlang(self.servers, service / gap)
             rows += [["Chance d'attendre (formule d'Erlang)", pct(wait)], ["Attente moyenne (formule)", wait * service / (self.servers - service / gap)]]
+        if not np.isfinite(laws[1].std):
+            parts.append({"text": "Attention : la durée du service a un écart-type infini : l'attente moyenne l'est aussi, et le chiffre simulé ne veut rien dire. Lis plutôt les quantiles."})
         few = range(max(1, int(np.ceil(service / gap + 1e-9))), max(1, int(np.ceil(service / gap))) + 5)
-        more = [[f"{c}", pct(service / gap / c), erlang(c, service / gap) * service / (c - service / gap)] for c in few if service / gap / c < .995]
+        more = [[f"{c}", pct(service / gap / c), erlang(c, service / gap) * service / (c - service / gap)] for c in few if service / gap / c < .9995]
         return parts + [{"table": {"head": ["", ""], "rows": rows}}, {"title": "Et avec un autre nombre de serveurs ?"},
                         {"table": {"head": ["Serveurs", "Occupation", "Attente moyenne"], "rows": more}},
                         {"text": "Cette table suppose des arrivées et des services sans mémoire (lois exponentielles) : un ordre de grandeur pour les autres lois."}]
@@ -293,6 +314,9 @@ def _measures(text):
         item = item.strip().rstrip(",")
         if not item:
             continue
+        item = re.sub(r"(?<=\d)[ \u00a0\u202f](?=\d{3}(?!\d))", "", item)          # « 1 000 »
+        if item.startswith("+"):
+            raise ValueError(f"Mesures : « {item} » ? Le + se met après le nombre : {item[1:]}+.")
         try:
             out.append((float(item.rstrip("+").replace(",", ".")), item.endswith("+")))
         except ValueError:
@@ -351,18 +375,26 @@ class Learned(Made):
             return Discrete(prior.values, w)
         if not isinstance(prior, Continuous):
             raise NotExact
+        if self.about == "rate" and getattr(prior, "gamma", None):          # gamma et Poisson : une gamma
+            k, s = prior.gamma
+            return Continuous.make_gamma(k + self.sum, 1 / (1 / s + self.n))
         lo, hi = -34.0, 34.0
+        if self.about == "share":          # rien hors de 0 et 1 : la grille s'arrête juste là
+            lo, hi = np.clip(logit(np.clip([float(prior.cdf(np.array(0.0))), float(prior.cdf(np.array(1.0)))], 1e-15, 1 - 1e-15)), lo, hi)
         for last in (False, False, True):           # se resserre sur l'endroit où les mesures concentrent la loi
             t = np.linspace(lo, hi, 8001 if last else 1501)
             u = expit(t)
             x = prior.quantile(u)
+            if self.about == "share":
+                x = np.where(np.abs(x - np.clip(x, 0, 1)) < 1e-9, np.clip(x, 0, 1), x)
             w = self._weights(self.score(x), u * expit(-t))
             near = np.flatnonzero(w > 1e-17 * w.max())
             lo, hi = t[max(near[0] - 1, 0)], t[min(near[-1] + 1, len(t) - 1)]
-        if w[-1] > 1e-9 * w.max() and x[-1] < prior.hi or w[0] > 1e-9 * w.max() and x[0] > prior.lo:
+        if w[-1] > 1e-9 * w.max() and x[-1] < min(prior.hi, 1 - 1e-6 if self.about == "share" else np.inf) or w[0] > 1e-9 * w.max() and x[0] > prior.lo:
             x, w = self._far(prior)
         c = np.concatenate([[0], np.cumsum((w[1:] + w[:-1]) / 2)])
         c /= c[-1]
+        w[[0, -1]] /= 2          # les deux bouts comptent pour moitié
         keep = np.concatenate([[True], np.diff(x) > 0])
         x, c, w = x[keep], c[keep], w[keep] / w[keep].sum()
         mean = float(w @ x)
@@ -379,7 +411,12 @@ class Learned(Made):
             e = np.linspace(lo, hi, 8002)
             x = (e[1:] + e[:-1]) / 2
             mass = np.where(x < middle, np.diff(prior.cdf(e)), -np.diff(prior.sf(e)))
-            w = self._weights(self.score(x), mass)
+            seen = self.score(x) + np.log(mass, out=np.full(len(x), -np.inf), where=mass > 0)
+            i = int(np.argmax(seen))
+            if not np.isfinite(seen[i]) or mass[i] < 1e-290:          # l'idée de départ n'a plus de chiffre juste ici
+                raise ValueError("Ces mesures contredisent trop ton idée de départ pour un calcul sûr : pars d'une loi plus large.")
+            w = np.exp(seen - seen[i])
+            w /= w.sum()
             near = np.flatnonzero(w > 1e-15 * w.max())
             if near[-1] - near[0] > 2000:
                 break
@@ -392,7 +429,7 @@ class Learned(Made):
         best = np.max(score[base > 0], initial=-np.inf)
         if not np.isfinite(best):
             raise ValueError("Ces mesures sont impossibles avec cette idée de départ : élargis-la.")
-        w = base * np.exp(score - best)
+        w = base * np.exp(np.minimum(score - best, 0))
         return w / w.sum()
 
     def draw(self, take, law, n, rng):
@@ -430,7 +467,7 @@ class Learned(Made):
         wide = self.about == "share" and (float(prior.quantile(np.array(.999))) > 1 or float(prior.quantile(np.array(.001))) < 0)
         return [{"stats": [["Après", out.mean], ["Avant", prior.mean], ["Mesures", self.n]]},
                 {"text": f"À 95 %, le paramètre est entre {_n(a)} et {_n(b)}. Avant les mesures, entre {_n(p0)} et {_n(p1)}." + (f" L'incertitude est divisée par {_n(1 / shrink)}." if shrink < .99 and shrink > 0 else "")},
-                *([{"text": "Une proportion reste entre 0 et 1, et ton idée de départ en sort : prends une uniforme sur 0 et 1, ou une loi bêta."}] if wide else []),
+                *([{"text": "Attention : une proportion reste entre 0 et 1, et ton idée de départ en sort : prends une uniforme sur 0 et 1, ou une loi bêta."}] if wide else []),
                 chart([line(*curve(prior, ends=ends), "avant"), line(*curve(out, ends=ends), "après")], "paramètre")]
 
 

@@ -60,7 +60,9 @@ def curve(law, n=160, p=.001, ends=None):
         return law.values[keep], law.probs[keep]
     n = n if not isinstance(law, Samples) else 60
     e = np.linspace(lo, hi, n + 1)
-    return (e[1:] + e[:-1]) / 2, np.diff(law.cdf(e)) / (e[1] - e[0])
+    y = np.diff(law.cdf(e)) / (e[1] - e[0])
+    flat = np.ptp(y) < 1e-9 * np.max(y, initial=0)          # des écarts d'arrondi ne font pas une courbe
+    return (e[1:] + e[:-1]) / 2, np.full(n, np.median(y)) if flat else y
 
 
 def excess(law, q, above=True):
@@ -143,7 +145,7 @@ def best_order(law, under=5.0, over=1.0):
     return q, [
         {"stats": [["À prévoir", q], ["Coût moyen", best], ["Risque de manquer", pct(1 - law.cdf(q))]]},
         {"text": f"Le bon niveau couvre au moins {_share(p)} des cas : c'est {_num(under)} / ({_num(under)} + {_num(over)}). Prévoir la moyenne coûterait {_num(naive)} au lieu de {_num(best)}."},
-        *([{"text": "Une quantité négative n'a pas de sens : ta loi de demande descend sous 0. Prends une loi toujours positive, comme la loi gamma."}] if q < 0 else []),
+        *([{"text": "Attention : une quantité négative n'a pas de sens : ta loi de demande descend sous 0. Prends une loi toujours positive, comme la loi gamma."}] if q < 0 else []),
         {"title": "Coût moyen selon la quantité prévue"}, chart([line(x, cost(x), "coût")], "quantité prévue", marks=[[q, "le mieux"]])]
 
 
@@ -183,7 +185,7 @@ def best_cut(h0, h1, prior=.1, alarm=1.0, miss=10.0):
     else:
         out.append({"text": f"Sans test, le mieux serait de {'ne jamais agir' if never <= always else 'toujours agir'}, pour un coût moyen de {_num(min(never, always))}."})
     if zones < .97 * low and x[0] < s < x[-1] or zones < .9 * low:
-        out.append({"text": f"Un seul seuil ne suffit pas ici : en agissant des deux côtés, ou entre deux valeurs, le coût moyen descendrait à {_num(zones)}."})
+        out.append({"text": f"Attention : un seul seuil ne suffit pas ici : en agissant des deux côtés, ou entre deux valeurs, le coût moyen descendrait à {_num(zones)}."})
     return s, out + [{"title": "Coût moyen selon le seuil"}, chart([line(t, cost(t), "coût")], "seuil", marks=[[s, "le mieux"]])]
 
 
@@ -193,10 +195,12 @@ def return_level(law, years=100.0, life=50.0):
         raise ValueError(FEW)
     level = float(law.quantile(np.array(1 - 1 / years)))
     T = np.geomspace(1.05, max(1000, 3 * years) if not isinstance(law, Samples) else len(law.samples) / 20, 90)
-    ever = lambda n: -math.expm1(n * math.log1p(-1 / years)) if years > 1 else 1.0
+    p = float(law.sf(np.array(level))) if isinstance(law, Discrete) else 1 / years          # une loi discrète saute par-dessus la chance voulue
+    ever = lambda n: -math.expm1(n * math.log1p(-p)) if p < 1 else 1.0
     return level, [
-        {"stats": [["Valeur de retour", level], ["Chaque période", pct(1 / years)], [f"En {_num(life)} périodes", pct(ever(life))]]},
+        {"stats": [["Valeur de retour", level], ["Chaque période", pct(p)], [f"En {_num(life)} périodes", pct(ever(life))]]},
         {"text": f"« Une fois tous les {_num(years)} ans » ne veut pas dire « pas avant {_num(years)} ans » : sur {_num(years)} périodes, elle est dépassée au moins une fois dans {_share(ever(years))} des cas."},
+        *([{"text": f"Attention : cette loi est discrète. Aucune valeur n'est dépassée exactement une fois sur {_num(years)} : celle-ci l'est {_share(p)} du temps." if p > 0 else "Attention : cette valeur est la plus grande possible, elle n'est jamais dépassée."}] if isinstance(law, Discrete) and abs(p * years - 1) > 1e-6 else []),
         {"title": "Valeur selon la période de retour"}, chart([line(T, law.quantile(1 - 1 / T), "valeur")], "période de retour", logx=True, marks=[[years, f"{_num(years)}"]])]
 
 

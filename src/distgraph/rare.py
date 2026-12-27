@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 
 import numpy as np
-from scipy.special import logsumexp, ndtr, ndtri
+from scipy.special import log_ndtr, logsumexp, ndtr, ndtri
 
 from . import metrics
 from .engine import MAX_DRAWS, NUMBERS, RV, NotExact, Sampler, _draw_cost, as_rv
@@ -90,16 +90,19 @@ def _scalar(law, z):
     if getattr(law, "normal", None):
         return law.normal[0] + law.normal[1] * z
     if getattr(law, "gamma", None) and law.gamma[0] == 1:
-        return -law.gamma[1] * np.log(ndtr(-z))          # précis loin dans la queue
+        return -law.gamma[1] * log_ndtr(-z)          # précis loin dans les deux queues
     if getattr(law, "family", None) and law.family[0] == "lognormal":
         return np.exp(law.family[1][0] + law.family[1][1] * z)
     if getattr(law, "family", None) and law.family[0] == "weibull":
-        return law.family[1][1] * (-np.log(ndtr(-z))) ** (1 / law.family[1][0])
+        return law.family[1][1] * (-log_ndtr(-z)) ** (1 / law.family[1][0])
     if isinstance(law, Discrete):
         return law.quantile(ndtr(z))
     # Les quantiles coûtent cher : une table suffit, elle est serrée jusqu'aux queues.
     g = np.linspace(-8.2, 8.2, 2001)
-    return np.interp(z, g, law.quantile(np.clip(ndtr(g), 1e-300, 1 - 1e-16)))
+    table = law.__dict__.get("_rare_table")
+    if table is None:
+        table = law._rare_table = law.quantile(np.clip(ndtr(g), 1e-300, 1 - 1e-16))
+    return np.interp(z, g, table)
 
 
 def _climb(value, d, rng):
@@ -146,12 +149,24 @@ def _around(value, found, d, rng, n=60_000):
     return (p, float(w.std() / math.sqrt(n) / p)) if p > 0 else None
 
 
+def _ends(law):
+    return (law.values[0], law.values[-1]) if isinstance(law, Discrete) and law.whole is None else (law.lo, law.hi)
+
+
 class Rare:
     """P(X > s), aussi petite soit-elle."""
 
     @staticmethod
     def exact(solver, inputs, options):
         a, b = inputs
+        if a is b:
+            return Rare.tell(0.0, None, [], options, True)
+        try:          # même la plus grande valeur de A reste sous la plus petite de B
+            (_, top), (low, _) = (_ends(solver.law(i)) for i in inputs)
+            if top <= low:
+                return Rare.tell(0.0, None, [], options, True)
+        except (NotExact, ValueError):
+            pass
         try:
             p = solver.law(a > b).mean
         except NotExact:
@@ -161,7 +176,9 @@ class Rare:
                 d = solver.law(b - a)
             except NotExact:
                 return None
-            p = float(d.cdf(np.array(0.0)))
+            p = float(d.cdf(np.array(-5e-324 if isinstance(d, Discrete) else 0.0)))
+            if p == 0 and getattr(d, "normal", None) and d.std > 0:
+                p = 1e-300          # possible, mais trop petit pour un nombre à virgule
             if p < 1e-13 and not getattr(d, "normal", None):
                 return None
         return Rare.tell(p, None, [], options, True)
@@ -181,6 +198,10 @@ class Rare:
 
         def value(z):
             return np.broadcast_to(np.real(_Driven(z).sample(event)), len(z)).astype(float)
+        plain = np.concatenate([value(rng.standard_normal((20_000, d))) > 0 for _ in range(3)])
+        if plain.mean() > .02:          # pas si rare : compter suffit
+            p = float(plain.mean())
+            return Rare.tell(p, math.sqrt((1 - p) / p / len(plain)), [], options, False, "en comptant les cas")
         runs = [_climb(value, d, rng) for _ in range(3)]
         ps = np.array([r[0] for r in runs])
         found = np.concatenate([r[1] for r in runs])
@@ -195,6 +216,8 @@ class Rare:
 
     @staticmethod
     def tell(p, err, seen, options, exact, how=""):
+        if p <= 0:
+            return {"kind": "rare", "value": 0.0, "stderr": 0.0, "report": [{"stats": [["Probabilité", pct(0)], ["Précision", "exacte"]]}, {"text": "Impossible : X ne dépasse jamais cette valeur."}]}
         once = "impossible à écrire" if p <= 0 else _num(float(f"{1 / p:.3g}"))
         out = [{"stats": [["Probabilité", pct(p)], ["Une fois sur", 1 / p if p > 0 else None], ["Précision", "exacte" if exact else f"± {200 * err:.0f} %"]]},
                {"text": f"Environ une fois sur {once}." + ("" if exact else f" Une simulation simple aurait besoin d'environ {_num(float(f"{100 / p:.3g}"))} tirages pour la voir ; ici, elle est estimée {how}.")}]

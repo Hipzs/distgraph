@@ -152,6 +152,8 @@ class Tails:
             return min(t[1][0], t[2][0]), min(t[1][1], t[2][1])
         if op == "given" and self._free(*xs):
             return t[0]
+        if op == "compound":          # somme d'un nombre aléatoire de montants : la queue d'un seul montant
+            return t[1]
         if op == "component":
             return self(xs[0].inputs[n.params["i"]]) if xs[0].op in ("stack", "made") and len(xs[0].inputs) > n.params["i"] else (inf, inf)
         return inf, inf

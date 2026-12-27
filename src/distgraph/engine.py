@@ -15,7 +15,7 @@ from functools import reduce
 
 import numpy as np
 from scipy import stats
-from scipy.special import bdtr, expit, logit, ndtri
+from scipy.special import bdtr, expit, logit, ndtr, ndtri
 
 from . import adc, rules, joint, metrics, versus
 from .formulas import describe, expectation
@@ -750,6 +750,8 @@ def return_level(x, years=100, life=50):
     """Valeur dépassée en moyenne une fois toutes les `years` périodes ; x est le maximum d'une période."""
     if not (years > 1 and life > 0):
         raise ValueError("La période de retour doit être supérieure à 1, et la durée positive.")
+    if years > 1e12:
+        raise ValueError("Période de retour : au plus 10¹², au-delà le calcul n'a plus de chiffre juste.")
     return _metric("return", x, years=float(years), life=float(life))
 
 
@@ -823,8 +825,8 @@ def detect(h0, h1, pfa):
     h0 : statistique de test sous bruit seul ; h1 : la même avec signal. Le résultat vaut
     1 en cas de détection : son espérance est la probabilité de détection.
     """
-    if not 1e-9 <= pfa < 1:
-        raise ValueError("La fausse alarme doit être entre 1e-9 et 1.")
+    if not 1e-12 <= pfa < 1:
+        raise ValueError("La fausse alarme doit être entre 10⁻¹² et 1.")
     return _tag(RV("detect", (h0, h1), pfa=float(pfa)), ("detect", (pfa,)))
 
 
@@ -1579,6 +1581,13 @@ def _energy(l):
 
 
 def _noncentral(k, energy, v):
+    if energy / v > 1e8:          # scipy s'y perd ; la formule de Sankaran est juste à 10⁻⁸ près
+        n, lam = 2 * k, 2 * energy / v
+        h, p = 1 - 2 * (n + lam) * (n + 3 * lam) / (3 * (n + 2 * lam) ** 2), (n + 2 * lam) / (n + lam) ** 2
+        m = (h - 1) * (1 - 3 * h)
+        shift, wide, top = h * p * (h - 1 - (2 - h) * m * p / 2), h * math.sqrt(2 * p) * (1 + m * p / 2), v * (n + lam) / 2
+        z = lambda x: (np.expm1(h * np.log(np.maximum(np.asarray(x, float), 1e-300) / top)) - shift) / wide
+        return Continuous(lambda x: ndtr(z(x)), 0, np.inf, mean=top, std=v / 2 * math.sqrt(2 * (n + 2 * lam)), S=lambda x: ndtr(-z(x)), family=("ncx2", (k, energy, v)))
     d = stats.ncx2(2 * k, 2 * energy / v, scale=v / 2)
     return Continuous.from_scipy(d, ("ncx2", (k, energy, v)))
 

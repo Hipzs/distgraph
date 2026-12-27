@@ -256,7 +256,8 @@ table.io th, table.io td { text-align: left; vertical-align: top; } table.io th 
 .words th:first-child, .words td:first-child { text-align: left; } .chart-title { font-size: 13px; font-weight: 600; margin: 14px 0 4px; }
 #palette details > summary { margin: 4px -4px 0; padding: 5px 4px; border-radius: 6px; cursor: pointer; } #palette details > summary:hover { background: var(--grid); } #palette details > summary h2 { display: inline; } #palette #fold-all { color: var(--ink-2); font-size: 12px; }
 .symbolic { overflow: hidden; margin: 2px 0; } .symbolic > span { display: inline-block; transform-origin: 0 50%; white-space: nowrap; color: var(--ink-2); } .symbolic b { color: var(--ink); } .symbolic math { font-size: 14px; } .stats b { overflow-wrap: anywhere; }
-@media (pointer: coarse) { .param textarea { font-size: 16px; } }
+@media (pointer: coarse) { .param textarea { font-size: 16px; white-space: pre-wrap; } }          /* sur téléphone, la fin d'une ligne ne se cache pas */
+.param .read { font-size: 11px; color: var(--ink-2); grid-column: 1 / -1; }
 .mean b { white-space: nowrap; }
 .far .node .pad, .far .node textarea { pointer-events: none; }
 @media (max-width: 760px), (max-height: 500px) and (pointer: coarse) { #palette details { grid-column: 1 / -1; } #palette .fold { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; } #palette #variables .fold { display: block; } #palette details > summary { min-height: 36px; padding-top: 8px; margin: 0; } }

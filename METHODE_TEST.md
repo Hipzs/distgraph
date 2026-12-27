@@ -179,3 +179,27 @@ Ce que la vague change dans la méthode :
 - **« Exact » se vérifie** : toute étiquette « Calcul exact » doit être comparée à une formule connue, surtout loin du cas habituel.
 - **Le nom des scripts** doit porter celui du poste : deux agents se sont écrasé un fichier.
 
+### Vague 5 : processus, extrêmes, fiabilité, signal (5 agents)
+
+24 exercices faits, 24 réussis, sans indice ni solution.
+
+| Gravité | Défaut confirmé | Vu par | Corrigé |
+|---|---|---|---|
+| G1 | File presque saturée : attente deux fois trop courte (506 au lieu de 980) | licence, master | départ proche du régime établi, plus de files simulées |
+| G1 | Markov, « À la longue » faux quand on peut rester bloqué dans un état | licence ×2, master | calculé depuis l'état de départ |
+| G1 | Événement rare : 100 % pour A > A, et 100,47 % pour un quotient | expert tél. | 0 %, et jamais plus de 100 % |
+| G1 | Essais accélérés : résultat absurde quand un seul niveau a des pannes | expert tél. | refusé, avec la raison |
+| G1 | Pertes sans moyenne : une moyenne était affichée, et le bloc suivant l'utilisait | master | dit, et refusé plus loin |
+| G1 | Période de retour d'un dé : « 6 est dépassé » | master | la vraie chance, avec un avertissement |
+| G1 | Planning : une deuxième tâche précédente ignorée après un « ; » | licence tél. | lue |
+| G1 | Écho radar : SNR nécessaire approché, et cumul coupé à 50 % à 80 dB | expert | calculé, et 700 fois plus rapide |
+| G2 | Bayes bloqué sans message pour un nombre moyen très grand | master | calcul exact |
+| G2 | Événement impossible : calcul sans fin | expert tél. | « Impossible », tout de suite |
+| G2 | Avertissements visibles seulement dans le panneau | experts, master | rappelés sur le bloc |
+
+### Ce que les cinq vagues ont appris
+
+- **Les exercices sont presque toujours réussis.** Ils montrent si l'on trouve les blocs, mais ne trouvent presque plus d'erreurs de calcul.
+- **Les pièges et les comparaisons à une formule trouvent les erreurs graves.** Pour la suite : moins d'exercices, plus de cas limites.
+- **Une correction faite à un endroit laisse souvent le même défaut ailleurs** (bloc suivant, panneau, loi discrète) : le contrôle à la vague suivante est indispensable.
+- **Les profils avancés trouvent les erreurs de calcul, les débutants les blocages** : garder les deux.

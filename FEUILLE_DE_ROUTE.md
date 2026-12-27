@@ -35,6 +35,11 @@ Votes des cinq profils, vagues 1 et 2 (`METHODE_TEST.md`) ; rien n'est décidé.
 | 66 | Test unilatéral | La puissance d'un test est bilatérale. Ajouter le choix « dans un seul sens ». | 1 sur 5 |
 | 67 | Écart-type connu ou estimé | Un choix dans « Intervalle de confiance ». | 1 sur 5 |
 | 68 | Renommer « Rapport de vraisemblance » | Par exemple « De A ou de B ? (Bayes) ». Trois agents sont d'abord allés vers « Inférence bayésienne ». | 3 sur 5 |
+| 69 | Nommer les états d'une chaîne | « soleil », « pluie » au lieu de 1 et 2 dans la chaîne de Markov. | 2 sur 5 |
+| 70 | Marge d'erreur des essais accélérés | Un intervalle de confiance sur la durée de vie prolongée. | 1 sur 5 |
+| 71 | Vrai taux de bits faux | Avec le code de Gray, juste aussi quand le signal est très faible. | 1 sur 5 |
+| 72 | Comparer « entre » et « hors de » | Une seule question au lieu de deux comparaisons et d'une union. | 1 sur 5 |
+| 73 | Planning en colonnes | Une vraie saisie en tableau, surtout au téléphone. | 1 sur 5 |
 
 ## Déjà possible
 

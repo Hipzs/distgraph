@@ -266,7 +266,7 @@ def test_the_cheapest_cut_knows_its_side():
     up, down = r(3, 1), r(-3, 1)
     say = lambda r: " ".join(p["text"] for p in r["report"] if "text" in p)
     assert down["mean"] == pytest.approx(-up["mean"], abs=1e-3) and "En dessous du seuil" in say(down) and "Au-dessus" in say(up)
-    assert "Un seul seuil ne suffit pas" in say(r(0, 3)) and "Un seul seuil" not in say(up)
+    assert "un seul seuil ne suffit pas" in say(r(0, 3)) and "un seul seuil" not in say(up)
 
 
 def test_an_interval_admits_when_it_fails():
@@ -297,3 +297,77 @@ def test_a_goal_that_cannot_be_reached_is_refused():
     g = Graph(_graph([("a", "normal", "a", 0, 0, {}), ("k", "constant", "k", 0, 0, {"value": 1}), ("c", "compare", "c", 0, 0, {})], "a>c:0 k>c:1"))
     with pytest.raises(ValueError, match="strictement entre 0"):
         solve(g, "c", "k/value", 0)
+
+
+# --- vague 5 ---
+
+def test_a_queue_close_to_saturation():
+    from distgraph.processes import erlang
+    r = lambda b, c=1: _run([("a", "exponential", {"mean": 10}), ("b", "exponential", {"mean": b}), ("q", "queue", {"servers": c})], "a>q:0 b>q:1", "q")
+    for b, c in ((9.9, 1), (9.99, 1), (28.5, 3)):
+        true = erlang(c, b / 10) * b / (c - b / 10)
+        assert r(b, c)["mean"] == pytest.approx(true, rel=.05)
+    assert "sans fin" in r(11)["error"] and "sans fin" not in r(9.999)["error"]
+
+
+def test_the_long_run_depends_on_the_start():
+    def far(table, start):
+        r = _run([("m", "chain", {"table": table, "start": start, "n": 3})], "", "m")
+        return [row[2]["p"] for part in r["report"] if "table" in part for row in part["table"]["rows"]]
+    assert far("1;0\n0;1", 2) == pytest.approx([0, 1])
+    assert far("1;0;0\n0,8;0;0,2\n0;0;1", 2) == pytest.approx([.8, 0, .2])
+    assert far("0;1\n1;0", 1) == pytest.approx([.5, .5])
+    assert far("0,7, 0,3\n0,4, 0,6", 1) == pytest.approx([4 / 7, 3 / 7])
+
+
+def test_two_tasks_before_one():
+    for after in ("A, B", "A ; B"):
+        assert _run([("p", "project", {"tasks": f"A;2;2;2;0\nB;9;9;9;0\nC;3;3;3;0;{after}"})], "", "p")["mean"] == pytest.approx(12)
+
+
+def test_bayes_with_awkward_first_ideas():
+    r = _learn("gamma", {"shape": 2, "scale": 1}, "1", about="share")          # la gamma sort de 0 et 1
+    assert r["mean"] == pytest.approx((6 - 16 / np.e) / (2 - 5 / np.e), rel=2e-4)
+    r = _learn("gamma", {"shape": 2, "scale": 1}, "100000", about="rate")
+    assert r["mean"] == pytest.approx(50001) and r["std"] == pytest.approx(sqrt(100002) / 2)
+    r = _learn("student", {"df": 4}, "30")
+    assert r["mean"] == pytest.approx(29.83, abs=.02)
+
+
+def test_rare_events_stay_probabilities():
+    same = _run([("a", "normal", {}), ("r", "rare", {})], "a>r:0 a>r:1", "r")
+    assert same["mean"] == 0 and "jamais" in same["report"][1]["text"]
+    q = lambda v: _run([("a", "exponential", {}), ("b", "exponential", {}), ("d", "div", {}), ("k", "constant", {"value": v}), ("r", "rare", {})], "a>d:0 b>d:1 d>r:0 k>r:1", "r")["mean"]
+    assert q(0) == 1 and q(1) == pytest.approx(.5, abs=.01) and q(100_000) == pytest.approx(1e-5, rel=.05)
+    assert _run([("a", "uniform", {}), ("k", "constant", {"value": 6}), ("r", "rare", {})], "a>r:0 k>r:1", "r")["mean"] == 0
+
+
+def test_life_tests_refuse_what_they_cannot_tell():
+    life = lambda d: _run([("a", "accelerated", {"data": d})], "", "a")
+    assert "deux niveaux" in life("100 : 800+ ; 1100+ ; 1500+\n125 : 300 ; 420 ; 600 ; 700")["error"]
+    assert "égales" in life("100 : 1000 ; 1000 ; 1000\n150 : 100 ; 100 ; 100")["error"]
+    assert "après le nombre" in life("100 : +1500 ; 900\n150 : 100 ; 120 ; 150")["error"]
+    a, b = life("100 : 1 000 ; 1 200 ; 1 500\n150 : 100 ; 130 ; 160"), life("100 : 1000 ; 1200 ; 1500\n150 : 100 ; 130 ; 160")
+    assert a["mean"] == b["mean"]
+
+
+def test_a_very_strong_echo():
+    from distgraph.radar import _echo, echo_report
+    law = _echo("0", 1e8, 256)
+    assert law.cdf(law.mean + 3 * law.std) == pytest.approx(stats.norm.cdf(3), abs=1e-4)
+    rows = echo_report("0", -2, 256, 1e-12)[4]["table"]["rows"]
+    s = stats.gamma(256).isf(1e-12)
+    assert stats.ncx2(512, 512 * 10 ** (rows[0][1] / 10), scale=.5).sf(s) == pytest.approx(.9, abs=1e-3)
+
+
+def test_losses_without_a_mean():
+    n = [("c", "poisson", {}), ("m", "extreme", {"loc": 100, "scale": 20, "shape": 1.2}), ("s", "losses", {}), ("w", "shortfall", {})]
+    r = Graph(_graph([(i, t, i, 0, 0, p) for i, t, p in n], "c>s:0 m>s:1 s>w")).summaries()
+    assert r["s"].get("no_mean") and "Attention" in r["s"]["report"][-1]["text"] and "pas de moyenne" in r["w"]["error"]
+
+
+def test_return_level_of_a_discrete_law():
+    r = lambda kind, p: _run([("a", kind, p), ("t", "return_level", {"years": 50})], "a>t", "t")
+    parts = r("die", {})["report"]
+    assert parts[0]["stats"][1][1]["p"] == 0 and any("jamais dépassée" in p.get("text", "") for p in parts)
+    assert not any("Attention" in p.get("text", "") for p in r("normal", {})["report"])

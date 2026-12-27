@@ -87,7 +87,8 @@ def losses(laws, out, **_):
             rows.append([pct(p), float(out.quantile(np.array(1 - p))), tail_mean(out, p)])
         except ValueError:
             rows.append([pct(p), FEW, None])
+    wild = not np.isfinite(laws[1].mean)          # des montants sans moyenne : la somme n'en a pas non plus
     none = float(out.cdf(np.array(0.0)) - out.cdf(np.nextafter(0.0, -1)))
-    return [{"stats": [["Perte moyenne", out.mean], ["Pire cas sur 100", rows[2][1]], ["Aucune perte", pct(none)]]},
-            {"title": "Le pire cas"}, {"table": {"head": ["Chance", "Perte dépassée", "Moyenne au-delà"], "rows": [r for r in rows if r[2] is not None]}},
-            {"text": f"En moyenne {_num(laws[0].mean)} événements de {_num(laws[1].mean)} chacun."}]
+    return [{"stats": [["Perte moyenne", None if wild else out.mean], ["Pire cas sur 100", rows[2][1]], ["Aucune perte", pct(none)]]},
+            {"title": "Le pire cas"}, {"table": {"head": ["Chance", "Perte dépassée", "Moyenne au-delà"], "rows": [[*r[:2], None if wild else r[2]] for r in rows if r[2] is not None]}},
+            {"text": "Attention : les montants n'ont pas de moyenne, la perte non plus. Un seul événement peut dépasser tout le reste : lis les quantiles." if wild else f"En moyenne {_num(laws[0].mean)} événements de {_num(laws[1].mean)} chacun."}]

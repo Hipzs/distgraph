@@ -691,6 +691,11 @@ function listOf(text) {
   const t = String(text ?? "").trim(), parts = t.includes(";") ? t.split(";") : /,\s|\s/.test(t) ? t.split(/,\s+|\s+/) : t.includes(".") || (t.match(/,/g) ?? []).length > 1 ? t.split(",") : [t];
   return [...new Set(parts.map(numeric).filter(v => typeof v === "number"))].slice(0, MOST);
 }
+/** Combien de nombres le moteur lira dans ce texte (même règle que processes._measures). */
+function countOf(text) {
+  const t = String(text).replaceAll("\n", ";").trim(), many = (t.match(/,/g) ?? []).length;
+  return (t.includes(";") ? t.split(";") : /\s/.test(t) ? t.split(/,?\s+/) : t.includes(".") || many !== 1 ? t.split(",") : [t]).filter(v => v.trim().replace(/,$/, "")).length;
+}
 const wiredTo = n => graph.edges.filter(e => e.to === n.id).slice(0, MOST);
 /** Le résultat d'un bloc est-il une probabilité ? */
 const isChance = e => blocks[node(e.from).type].percent || ["logic", "tolerance", "strength", "detect", "compare", "roc", "likelihood", "power", "bernoulli"].includes(node(e.from).type) || node(e.from).type === "joint" && node(e.from).params.measure === "explained";
@@ -1366,6 +1371,10 @@ function renderNode(n) {
       continue;
     }
     const row = el("label", { className: "param" + (["text", "lines", "formula"].includes(p.kind) || WIDE.has(p.name) && p.kind === "choice" && b.late || p.name === "agg" || n.type === "apply" || n.type === "logic" && p.name === "op" || ["scope", "profile"].includes(n.type) ? " wide" : "") }, el("span", {}, p.label), input);
+    if (p.name === "data" && ["learned", "check"].includes(n.type)) {          // « 41,5,66,2 » : deux nombres ou quatre ? On montre ce qui a été lu
+      const read = el("small", { className: "read" }), tell = () => { const k = countOf(input.value); read.textContent = k > 1 ? `${k} nombres lus` : k ? "1 nombre lu" : "aucun nombre"; };
+      tell(); input.addEventListener("input", tell); row.append(read);
+    }
     if (n.type === "likelihood" && p.name === "im" || ["qq", "joint", "profile"].includes(n.type) && p.name === "part") row.dataset.plane = "";      // seulement entre complexes, voir showResult
     if (n.type === "profile" && p.name === "element") row.dataset.many = "";
     if (n.type === "convert" && p.name === "bits") row.dataset.bits = "";
@@ -1400,6 +1409,9 @@ function showResult(n) {
   if (r.error) return box.replaceChildren(el("div", { className: "error" }, r.error));
   const twice = blocks[n.type].variadic && graph.edges.filter(e => e.to === n.id).find((e, i, all) => all.findIndex(f => f.from === e.from && (f.out ?? 0) === (e.out ?? 0)) < i);
   if (twice) setTimeout(() => box.isConnected && box.append(el("div", { className: "twice" }, `« ${node(twice.from)?.name} » est branché deux fois : ${n.type === "linked" ? "ici, deux tirages liés de la même loi" : "c'est le même tirage, pas un deuxième"}.`)));
+  // Un avertissement du panneau se voit aussi sur le bloc : au téléphone, le panneau est souvent fermé.
+  if (r.versus?.mixed || r.detection && r.detection.pd < r.detection.pfa * .9 || r.report?.some?.(p => p.text?.startsWith("Attention")))
+    setTimeout(() => box.isConnected && box.append(el("div", { className: "twice warn" }, "⚠ Attention : lis l'explication dans Résultat.")));
   if (r.versus) return box.replaceChildren(versusChart(n, r.versus, true) ?? "", el("div", { className: "mean" }, el("span", {}, VERSUS[r.versus.kind].label(r.versus) + " ", el("b", {}, versusValue(r))), way(r)));
   const head = r.report && R.headline(r.report);
   if (r.metric !== undefined && head) return box.replaceChildren(R.mini(r.report) ?? "", el("div", { className: "mean" }, el("span", {}, head[0] + " ", el("b", {}, head[1])), way(r)));
@@ -1579,7 +1591,7 @@ canvas.addEventListener("pointerdown", e => {
       changed({ redraw: false, compute: false });
       if (!still || ev.type !== "pointerup") return;
       const input = armed?.out && armed.id !== n.id && freeInput(box);
-      if (input) tapPort(n.id, input); else if (again) setTimeout(rename, 0, title); else if (canvas.classList.contains("far")) setTimeout(zoomTo, 80, n.id);     // après le clic simulé, qui ouvrirait le clavier
+      if (input) tapPort(n.id, input); else if (armed?.out && armed.id !== n.id) { status(refusal(n), true); arm(null); } else if (again) setTimeout(rename, 0, title); else if (canvas.classList.contains("far")) setTimeout(zoomTo, 80, n.id);     // après le clic simulé, qui ouvrirait le clavier
     });
   }
   document.activeElement?.blur();
@@ -1653,6 +1665,8 @@ function frame(e) {
     if (moved ? !picked.size : ev.pointerType === "mouse") pick(null);          // un clic dans le vide quitte la sélection
   });
 }
+/** Le bloc n'a pas d'entrée, ou plus une seule de libre : on le dit, au lieu de ne rien faire. */
+const refusal = n => !blocks[n.type].inputs.length ? `« ${n.name} » n'a pas d'entrée : ses réglages sont des nombres fixes.` : `« ${n.name} » n'a plus d'entrée libre : retire d'abord un fil.`;
 function wire(e, id, port) {
   e.preventDefault();
   const out = port.classList.contains("out"), c = canvas.getBoundingClientRect();
@@ -1678,7 +1692,7 @@ function wire(e, id, port) {
     if (!(target = find(ev))) {
       const box = out && document.elementFromPoint(ev.clientX, ev.clientY)?.closest(".node"), n = box && box.dataset.id !== id && node(box.dataset.id);
       // Le bloc n'a pas d'entrée, ou plus une seule de libre : on le dit, au lieu de ne rien faire.
-      if (n) status(!blocks[n.type].inputs.length ? `« ${n.name} » n'a pas d'entrée : ses réglages sont des nombres fixes.` : `« ${n.name} » n'a plus d'entrée libre : retire d'abord un fil.`, true);
+      if (n) status(refusal(n), true);
       return;
     }
     const other = target.closest(".node").dataset.id;
@@ -2073,7 +2087,7 @@ function inspectVersus(n, r) {
       el("h2", {}, "Courbe ROC"), chart, say("Chaque point est un seuil s. La diagonale : A et B impossibles à distinguer."));
   } else if (d.kind === "qq") {
     out.push(stats(stat("Corrélation", fmt(d.value)), stat("Pente", fmt(d.slope)), stat("Décalage", fmt(d.shift))),
-      say("Corrélation de 1 : les deux lois ont la même forme, et B se comporte comme pente × A + décalage. Lois identiques : pente 1, décalage 0."),
+      say("Corrélation de 1 : les deux lois ont la même forme, et B se comporte comme pente × A + décalage (la pente est le rapport des écarts-types). Lois identiques : pente 1, décalage 0."),
       el("h2", {}, "Quantiles de B selon ceux de A"), chart, say("Sur la diagonale, A et B ont le même quantile. Des points qui s'en écartent aux deux bouts : ce sont les queues qui diffèrent."));
   } else if (d.kind === "likelihood") {
     out.push(stats(stat("P(A | x)", pct(d.value)), stat("Rapport A / B", d.ratio === null ? "∞" : fmt(d.ratio)), stat("Erreur minimale", pct(d.error))),
@@ -2881,7 +2895,7 @@ const seek = $("#seek"), found = $("#found"), common = el("section", { className
 $("#quick").append(el("div", { className: "actions" }, button("Exercices", () => teach(X.page)), button("Quelle loi choisir ?", () => teach(() => guide("start")))), common, listed("Toutes les lois", laws));
 // Les mots de tous les jours, quand le nom du bloc est celui du cours.
 const EVERYDAY = { mul: "multiplier fois", add: "additionner ajouter total plus", sub: "soustraire enlever écart moins", div: "diviser rapport partager", affine: "multiplier ajouter convertir", compare: "dépasser dépasse au moins au plus supérieur inférieur plus grand plus petit égal seuil chance probabilité question", logic: "au moins un tous plusieurs conditions",
-  poisson: "appels par heure pannes clients arrivées", binomial: "pièce pile face succès réussites fois", exponential: "attente bus durée panne", normal: "cloche taille gauss", uniform: "au hasard entre", given: "sachant si on sait", fresh: "relancer nouveau tirage", kth: "troisième deuxième second ranger classer trier rang meilleur", reduce: "troisième ranger classer trier meilleurs somme moyenne maximum étendue", threshold: "dépasse dépassé limite valeur centile", max: "meilleur le plus grand", min: "pire le plus petit premier", repeat: "plusieurs fois moyenne lancers échantillon", linked: "liées liés corrélation ensemble", joint: "corrélation lien liées pearson", mixture: "deux origines fournisseurs", response: "barème tarif", formula: "calcul équation", likelihood: "bayes provenance origine a posteriori vient de quelle machine lequel sachant", learned: "bayes a posteriori a priori croyance proportion inconnue", precision: "marge précision sondage", best_order: "stock commande coût manquer gâcher", power: "taille échantillon combien de patients mesures bilatéral" };
+  poisson: "appels par heure pannes clients arrivées", binomial: "pièce pile face succès réussites fois", exponential: "attente bus durée panne", normal: "cloche taille gauss", uniform: "au hasard entre", given: "sachant si on sait", fresh: "relancer nouveau tirage", kth: "troisième deuxième second ranger classer trier rang meilleur", reduce: "troisième ranger classer trier meilleurs somme moyenne maximum étendue", threshold: "dépasse dépassé limite valeur centile", max: "meilleur le plus grand", min: "pire le plus petit premier", repeat: "plusieurs fois moyenne lancers échantillon", linked: "liées liés corrélation ensemble", joint: "corrélation lien liées pearson", mixture: "deux origines fournisseurs", response: "barème tarif", formula: "calcul équation", accelerated: "arrhenius température chaleur chaud vieillir vieillissement four weibull fiabilité", rare: "événement rare une chance sur million milliard", likelihood: "bayes provenance origine a posteriori vient de quelle machine lequel sachant", learned: "bayes a posteriori a priori croyance proportion inconnue", precision: "marge précision sondage", best_order: "stock commande coût manquer gâcher", power: "taille échantillon combien de patients mesures bilatéral" };
 /** D'abord le nom exact, puis un mot du nom, puis un mot de l'explication. */
 function hunt() {
   // Un accent tapé compte : « dé » ne doit pas trouver tous les « de ».

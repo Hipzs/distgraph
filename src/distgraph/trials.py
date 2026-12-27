@@ -71,6 +71,10 @@ def _fit(text, use, model):
     late = np.array([c for r in rows for _, c in r[1]])
     if (t <= 0).any() or (~late).sum() < 4:
         raise ValueError("Il faut des durées positives, dont au moins 4 pannes (sans « + »).")
+    if len({float(v) for v in s[~late]}) < 2:
+        raise ValueError("Il faut des pannes à au moins deux niveaux d'essai : avec un seul, on ne peut pas savoir combien forcer accélère les pannes.")
+    if all(np.ptp(np.log(t[(s == v) & ~late])) < 1e-3 for v in set(s[~late])):
+        raise ValueError("À chaque niveau, toutes les durées sont égales, ou presque : impossible de voir comment les pannes se dispersent. Vérifie les mesures.")
     x = pull(s)
     x0, xs = x.mean(), x.std()
     z, y = (x - x0) / xs, np.log(t)
@@ -104,10 +108,11 @@ def life_report(laws, out, text, use, model, **_):
     middle = lambda v: f["scale"](v) * math.log(2) ** (1 / f["k"])
     pts = [(s, v) for s, ts in f["rows"] for v, late in ts if not late]
     name = "température d'essai (°C)" if model == "heat" else "effort"
-    rows = [[_num(s), float(f["scale"](use) / f["scale"](s)), float(middle(s))] for s in f["levels"]]
+    rows = [[_num(s), float(f["scale"](use) / f["scale"](s)), float(middle(s)), sum(len(ts) for v, ts in f["rows"] if v == s), sum(not c for v, ts in f["rows"] if v == s for _, c in ts)] for s in f["levels"]]
     return [{"stats": [["Durée médiane", float(middle(use))], ["10 % en panne à", float(out.quantile(np.array(.1)))], ["Énergie d'activation (eV)" if model == "heat" else "Exposant", float(f["gain"])]]},
             {"text": f"Une heure d'essai à {_num(f['levels'][-1])} use autant que {_num(rows[-1][1])} heures à {_num(use)}."},
             chart([line(x, middle(x), "durée médiane"), line(*zip(*pts), "pannes observées", points=True)], name, logy=True, marks=[[use, "usage"]]),
-            {"table": {"head": ["Niveau", "Accélération", "Durée médiane"], "rows": rows}},
+            {"table": {"head": ["Niveau", "Accélération", "Durée médiane", "Pièces", "Pannes"], "rows": rows}},
+            {"text": f"Calcul exact, mais d'après {sum(len(ts) for _, ts in f['rows'])} pièces seulement : une autre série d'essais donnerait un autre résultat, surtout loin des niveaux essayés."},
             {"text": "On suppose que forcer accélère les pannes sans en changer la cause : même forme de loi à tous les niveaux. "
                      f"Forme trouvée : {_num(f['k'])}" + (" (usure)." if f["k"] > 1.1 else " (pannes au hasard)." if f["k"] > .9 else " (défauts de jeunesse).")}]

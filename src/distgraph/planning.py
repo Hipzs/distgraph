@@ -33,7 +33,7 @@ def parse(text):
             raise ValueError(f"« {name} » : les durées et le coût doivent être des nombres.") from None
         if not 0 <= low <= mode <= high:
             raise ValueError(f"« {name} » : range les durées dans l'ordre, de la plus courte à la plus longue.")
-        after = [a.strip() for a in cells[5].split(",") if a.strip()] if len(cells) > 5 else []
+        after = [a.strip() for cell in cells[5:] for a in cell.split(",") if a.strip()]          # « A, B » ou « A ; B »
         for a in after:
             if a.lower() not in tasks:
                 raise ValueError(f"« {name} » vient après « {a} », qui n'est pas dans une ligne au-dessus.")
@@ -87,7 +87,7 @@ def report(laws, out, text, what, share, **_):
     unit = "La date calculée" if what == "time" else "Le budget calculé"
     rows = sorted(([t[0], pct(critical[k].mean()), float(d[k].mean()), float(np.corrcoef(d[k], final)[0, 1]) if d[k].std() > 0 and final.std() > 0 else 0.0] for k, t in tasks.items()), key=lambda r: -r[1]["p"])
     q = np.linspace(.02, .98, 60)
-    return [{"stats": [[f"Tenu {_num(10 * share)} fois sur 10", held], ["En moyenne", out.mean], ["En additionnant les « probable »", naive]]},
+    return [{"stats": [[f"Tenu {_num(10 * share)} fois sur 10", held], ["En moyenne", out.mean], ["Avec les durées probables" if what == "time" else "Avec les coûts probables", naive]]},
             {"text": f"{unit} avec les seules valeurs probables, {_num(naive)}, n'est tenu{'e' if what == 'time' else ''} que {_num(100 * float(out.cdf(np.array(naive))))} fois sur 100."},
             chart([line(out.quantile(q), q, "chance de tenir")], "durée" if what == "time" else "coût", unit="%", marks=[[held, _num(held)]]),
             {"title": "Quelle tâche retarde la fin ?"},

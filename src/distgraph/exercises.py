@@ -231,7 +231,7 @@ MORE = [
     _exo("seuil-qui-s-adapte", "expert", SIGNAL, "Un seuil qui s'adapte", "Un radar estime le bruit en moyennant 24 cases voisines (CA-CFAR), pour une fausse alarme sur 10 000. La cible est Swerling 1, à 18 dB, avec une impulsion. Quelle est la probabilité de détection ?", (1 + (1e-4 ** (-1 / 24) - 1) / (1 + 10 ** 1.8)) ** -24,
          "Un bloc règle le seuil sur les cases voisines.", "Pd = (1 + T/(1 + SNR))^(−24), avec T = Pfa^(−1/24) − 1.",
          [("c", "cfar", "Radar", 0, 0, {"cells": 24, "snr": 18})], "", "c"),
-    _exo("symboles-faux", "master", SIGNAL, "Seize symboles", "On transmet en 16-QAM avec un SNR de 16 dB, dans un bruit gaussien. Quelle part des symboles est mal reçue ?", 0.00715204,
+    _exo("symboles-faux", "master", SIGNAL, "Seize symboles", "On transmet en 16-QAM avec un SNR de 16 dB par symbole (Es/N0), dans un bruit gaussien. Quelle part des symboles est mal reçue ?", 0.00715204,
          "Un bloc donne les erreurs selon la modulation et le bruit.", "Environ 3 Q(√(3 SNR/15)) : sept symboles sur mille.",
          [("s", "symbols", "Symboles faux", 0, 0, {"scheme": "16qam", "snr": 16})], "", "s"),
 ]
