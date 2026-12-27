@@ -1284,7 +1284,7 @@ function render() {
   if (active) document.querySelector(`[data-key="${CSS.escape(active)}"]`)?.focus();
 }
 // Réglages qui ne servent que pour certains choix.
-const WHEN = { logic: { k: p => p.op === "atleast" }, system: { k: p => p.kind === "k" }, path: { keep: p => p.kind === "memory" }, learned: { sigma: p => p.about === "mean" } };
+const WHEN = { compare: { high: p => p.op === "in" || p.op === "out" }, logic: { k: p => p.op === "atleast" }, system: { k: p => p.kind === "k" }, path: { keep: p => p.kind === "memory" }, learned: { sigma: p => p.about === "mean" } };
 const WIDE = new Set(["kind", "about", "give", "rule", "model", "way", "target", "scheme", "what", "side"]);
 /** Le titre sert à déplacer le bloc ; il ne devient un champ que le temps de le renommer. */
 function rename(name) { if (picked) return; name.readOnly = false; name.focus(); name.select(); }
@@ -2398,22 +2398,27 @@ function detail() {
     const spread = [stat("Écart-type", r.std, r.std_error), stat("Médiane", r.quantiles[2][1], r.quantile_errors?.[2])], event = isEvent(n);
     if (event) formulas.push(el("p", {}, "Le bloc vaut 1 si l'événement arrive, et 0 sinon. Sa moyenne 𝔼[Y] est donc exactement la probabilité de l'événement."), el("div", { className: "stats" }, stat("𝔼", r.mean, r.stderr), ...spread));
     parts.push(event ? el("div", { className: "stats two" }, el("div", {}, el("span", {}, "Probabilité"), el("b", {}, eventChance(r))), r.exact ? el("div", {}, el("span", {}, "Valeur précise"), el("b", {}, fmt(r.mean, 6))) : el("div", {}, el("span", {}, "Erreur type"), el("b", {}, bound(r) ? "—" : "± " + chance(r.stderr)))) : el("div", { className: "stats" }, ...(r.nature === "point" ? [stat("Valeur", r.mean, r.stderr)] : [stat("Moyenne 𝔼", r.mean, r.stderr), ...spread])), ...(r.unit ? [el("p", {}, `Résultat en ${r.unit}. Les courbes et les autres chiffres sont dans cette unité, sans préfixe.`)] : []), ...(r.adc ? converted(r.adc) : []), ...formulas);
+    // La question la plus fréquente, donc tout en haut. Un « oui ou non » n'a pas de seuil.
+    if (!event) {
+      const ask = el("input", { id: "ask", type: "number", step: "any", value: asked[n.id] ?? "" });
+      ask.oninput = () => { asked[n.id] = ask.value; clearTimeout(evalTimer); evalTimer = setTimeout(compute, 200); };
+      const top = [el("h2", {}, "Probabilité d'un seuil"), el("label", { className: "ask" }, "Seuil", ask)];
+      if (r.query && asked[n.id] !== "") top.push(table(["", "Probabilité"], [["X ≥ " + fmt(r.query.x), chance(r.query.ge)], ["X ≤ " + fmt(r.query.x), chance(r.query.le)], ...(r.nature === "discrete" ? [["X > " + fmt(r.query.x), chance(r.query.gt)], ["X < " + fmt(r.query.x), chance(r.query.lt)]] : [])]));
+      parts.splice(formulas.length ? parts.indexOf(formulas[0]) : parts.length, 0, ...top);
+    }
     const btn = (m, l) => { const x = el("button", { "aria-pressed": mode === m }, l); x.onclick = () => { mode = m; inspect(); }; return x; };
     parts.push(el("div", { className: "modes" }, btn("y", r.plot.kind === "bars" ? "Probabilités" : "Densité"), btn("cdf", "Cumul")), chart(r.plot));
     if (r.plot.cut) parts.push(el("p", {}, `Hors du dessin : ${pct(r.plot.cut)} des valeurs, très loin du centre.`));
     if (r.plot.atoms?.length) parts.push(el("h2", {}, "Masses ponctuelles, hors courbe"),
       el("div", { className: "scroll" }, table(["x", "P(X = x)"], r.plot.atoms.map(([x, p]) => [fmt(x), pct(p)]))));
     parts.push(el("p", {}, r.exact ? "Calcul exact." : `Simulé sur ${r.n.toLocaleString("fr-FR")} tirages${r.even ? ", répartis régulièrement pour réduire l'erreur" : ""}.${r.no_mean ? "" : " « ± » donne l'erreur type de chaque chiffre."}`), warning(r));
-    const ask = el("input", { id: "ask", type: "number", step: "any", value: asked[n.id] ?? "" });
-    ask.oninput = () => { asked[n.id] = ask.value; clearTimeout(evalTimer); evalTimer = setTimeout(compute, 200); };
-    parts.push(el("h2", {}, "Probabilité d'un seuil"), el("label", { className: "ask" }, "Seuil", ask));
-    if (r.query && asked[n.id] !== "") parts.push(table(["", "Probabilité"], [["X ≥ " + fmt(r.query.x), chance(r.query.ge)], ["X ≤ " + fmt(r.query.x), chance(r.query.le)], ...(r.nature === "discrete" ? [["X > " + fmt(r.query.x), chance(r.query.gt)], ["X < " + fmt(r.query.x), chance(r.query.lt)]] : [])]));
     parts.push(el("h2", {}, "Quantiles"), table(r.quantiles.map(([p]) => Math.round(p * 100) + " %"), [r.quantiles.map(([, v], i) => fmt(sure(v, r.quantile_errors?.[i])))]));
     if (n.type !== "threshold" && !b.law) parts.splice(parts.indexOf(formulas[0]), 0, ...S.solving(n, r));
     parts.push(...sampling(n), el("details", { open: !!open }, el("summary", {}, "Table des valeurs"),
       el("div", { className: "scroll" }, table(["x", r.plot.kind === "bars" ? "P(X = x)" : "Densité", "P(X ≤ x)"],
         r.plot.x.map((x, i) => [fmt(x), r.plot.kind === "bars" ? pct(r.plot.y[i]) : fmt(r.plot.y[i], 3), pct(r.plot.cdf[i])])))));
   }
+  if (r && !r.error && r.shared && n.type !== "linked") parts.push(el("p", { className: "linked" }, r.shared.length ? `Entrées liées : elles partagent le même tirage de « ${r.shared.join(" », « ")} ». Pour un tirage de plus, pose un autre bloc.` : "Entrées indépendantes : elles n'ont aucun tirage en commun."));
   if (r && !r.error && !r.vector && !r.complex) parts.push(...S.panel(n, r));
   box.replaceChildren(...parts);
   box.scrollTop = scroll;
@@ -2876,6 +2881,8 @@ const tools = { "Apprendre": LEARN };
 for (const b of project.blocks) if (!b.old) (tools[b.group] ??= []).push(asBlock(b.type, b.label, b.help, !!b.made, b.law ?? undefined));
 const FIRST = ["normal", "uniform", "die", "binomial", "exponential", "poisson"], rank = b => (FIRST.indexOf(b.id) + 1 || 99);
 tools["Lois de probabilité"] = tools["Lois de probabilité"].map(b => rank(b) < 99 ? { ...b, family: "Les plus courantes" } : b).sort((a, b) => rank(a) - rank(b));
+// « Formule libre » remplace souvent trois ou quatre blocs : elle reste visible dans le ruban, même étroit.
+tools["Opérations sur les variables"].sort((a, b) => (b.id === "add") - (a.id === "add") || (b.id === "formula") - (a.id === "formula"));
 tools["Estimation et inférence"].unshift(asAction("measures", "Ajuster une loi à des mesures", "Importe tes mesures (CSV, Excel) et trouve la loi qui leur ressemble.", measures));
 const views = Object.fromEntries(["scope", "profile", "curve", "map"].map(t => [t, asBlock(t, PANELS[t].label, PANELS[t].help)]));
 const listed = (title, items) => { const f = folding(title, ...items.map(i => i.make([i.label, ...(i.made ? [el("span", { className: "puzzle" }, " " + PUZZLE)] : [])]))); f.classList.add("in-ribbon"); return f; };

@@ -371,3 +371,33 @@ def test_return_level_of_a_discrete_law():
     parts = r("die", {})["report"]
     assert parts[0]["stats"][1][1]["p"] == 0 and any("jamais dépassée" in p.get("text", "") for p in parts)
     assert not any("Attention" in p.get("text", "") for p in r("normal", {})["report"])
+
+
+# --- demandes des essais ---
+
+def test_between_and_outside():
+    q = lambda kind, p, op, lo, hi: _run([("a", kind, p), ("c", "compare", {"op": op, "value": lo, "high": hi})], "a>c", "c")
+    assert q("die", {}, "in", 2, 4)["mean"] == pytest.approx(1 / 2) and q("die", {}, "out", 2, 4)["mean"] == pytest.approx(1 / 2)
+    r = q("normal", {}, "in", -1, 1)
+    assert r["exact"] and r["mean"] == pytest.approx(stats.norm.cdf(1) - stats.norm.cdf(-1)) and r.get("cut") is None
+    assert q("die", {}, "in", 3, 3)["mean"] == pytest.approx(1 / 6)
+    assert "limite basse" in q("die", {}, "in", 4, 2)["error"]
+
+
+def test_a_chain_with_names():
+    r = _run([("m", "chain", {"values": "soleil ; pluie", "n": 3})], "", "m")
+    first, rows = r["report"][0]["stats"], next(p["table"]["rows"] for p in r["report"] if "table" in p)
+    assert first[0][0].startswith("soleil") and first[0][1]["p"] == pytest.approx(.825) and [w[0] for w in rows] == ["soleil", "pluie"]
+    assert "2 attendus" in _run([("m", "chain", {"values": "soleil ; pluie ; neige"})], "", "m")["error"]
+    assert _run([("m", "chain", {"values": "0 ; 10"})], "", "m")["report"][0]["stats"][0][0] == "Valeur à la fin"
+
+
+def test_shared_draws_are_named():
+    n = [("a", "die", {}), ("b", "die", {}), ("s", "add", {}), ("m", "max", {})]
+    r = Graph(_graph([(i, t, i, 0, 0, p) for i, t, p in n], "a>s b>s s>m a>m")).summaries()
+    assert r["s"]["shared"] == [] and r["m"]["shared"] == ["a"]
+
+
+def test_range_of_a_sample():
+    r = _run([("x", "uniform", {"dim": 5}), ("e", "reduce", {"agg": "range"})], "x>e", "e")
+    assert r["mean"] == pytest.approx(4 / 6, abs=.01)

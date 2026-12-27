@@ -196,6 +196,12 @@ def _table(law, name="X"):
     return []
 
 
+def between(op, chance):
+    """« A entre B et C », ou hors de cet intervalle : la question elle-même se lit mieux que sa règle de calcul."""
+    ask = r"P(B \le A \le C) = P(A \le C)-P(A < B)" if op == "in" else r"P(A < B)+P(A > C)"
+    return rf"{ask} \approx {num(chance)}"
+
+
 def named(node, lines, flipped=False):
     """Les mêmes lignes avec les noms des ports : la sortie d'une opération s'appelle Y, et un test A < B se lit dans ce sens."""
     if flipped:

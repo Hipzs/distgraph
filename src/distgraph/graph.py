@@ -15,7 +15,7 @@ from scipy import stats
 from . import adc, engine, expression, planning, processes, radar, rare, reports, trials, units, versus
 from .blocks import BLOCKS
 from .composite import Flat, is_custom, without_panels
-from .formulas import describe, describe_component, expectation, given_probability, named
+from .formulas import between, describe, describe_component, expectation, given_probability, named
 from .matrices import as_matrix
 from .laws import Continuous, Samples, VectorLaw
 from .nature import Nature
@@ -27,7 +27,7 @@ MORE = {"accelerated_life": trials, "adaptive_threshold": radar, "function_of": 
 API = {n: getattr(engine, n) for n in (
     "complex_normal", "complex_normal_vector", "constant", "constant_modulus", "dependence", "die", "discrete", "exponential", "from_scipy", "gamma", "k_law", "kth_largest", "kth_smallest", "maximum", "minimum",
     "detect", "given", "law_distance", "likely_first", "mixture", "nakagami", "normal", "normal_vector", "product", "quantile_match", "rayleigh", "rice", "roc_area", "student", "test_power", "threshold", "total", "uniform", "vector_of", "weibull", "where",
-    "all_of", "any_of", "at_least", "best_cut", "best_order", "compound_sum", "drawn_law", "estimate_precision", "expected_shortfall", "expert_law", "extreme_law", "forecast_check", "interim_risk", "none_of",
+    "all_of", "any_of", "at_least", "best_cut", "between", "best_order", "compound_sum", "drawn_law", "estimate_precision", "expected_shortfall", "expert_law", "extreme_law", "forecast_check", "interim_risk", "none_of",
     "out_of_range", "return_level", "uptime")} | {n: getattr(m, n) for n, m in MORE.items()}
 MAX_DIM = 256          # au-delà, passer par Python
 INLINE_DIM = 8
@@ -285,6 +285,9 @@ class Graph:
                 own = lambda lines, node=self._built[i], flipped=flipped: named(node, lines, flipped)
                 out[i]["formula"] = own(describe(self._built[i], self.solver)) if law.exact else []
                 out[i]["expectation"] = own([expectation(self._built[i], self.solver)])[0] if law.exact else ""
+                if law.exact and self.nodes[i]["type"] == "compare" and self.nodes[i].get("params", {}).get("op") in ("in", "out"):
+                    out[i]["formula"] = [between(self.nodes[i]["params"]["op"], law.mean)]
+                    out[i]["expectation"] = ""
                 if not law.exact and self._built[i].op == "threshold" and isinstance(source := self.laws.get(self.wires[i][0][0]), Samples):
                     p = self._built[i].params
                     out[i]["stderr"] = source._quantile_error(p["p"] if p["side"] == "below" else 1 - p["p"])
@@ -312,6 +315,8 @@ class Graph:
                     out[i]["versus"] = self._built[i].detail[1]
                 if BLOCKS[self.nodes[i]["type"]].report:
                     out[i]["report"] = self._report(i, law)
+                if len(wired := [s for ss in self.wires[i].values() for s in ss]) > 1:
+                    out[i]["shared"] = self._shared(wired)
                 if self._built[i].op == "metric":
                     out[i]["metric"] = float(self._built[i].detail[1]["value"])
                 if self.nodes[i]["type"] == "compare" and (cut := self._cut(i)) is not None:
@@ -369,11 +374,20 @@ class Graph:
         except (ValueError, TypeError) as e:
             return {"error": str(e)}
 
+    def _shared(self, wired):
+        """Blocs dont le tirage arrive par plusieurs fils à la fois : ces entrées ne sont pas indépendantes."""
+        seen, twice = set(), set()
+        for s in wired:
+            mine = engine._reaches(self._built[s], ())[0] if isinstance(self._built.get(s), engine.RV) else set()
+            twice |= seen & mine
+            seen |= mine
+        return [n["name"] for i, n in self.nodes.items() if isinstance(self._built.get(i), engine.RV) and self._built[i] in twice][:4] if twice else []
+
     def _cut(self, node_id):
         """La valeur fixe à laquelle un bloc « Comparer A et B » compare A, ou None : le Scope y trace un seuil."""
         node, wired = self.nodes[node_id], self.wires[node_id].get(1)
         params = {p.name: p.read(node.get("params", {}).get(p.name, p.default), self.variables) for p in BLOCKS["compare"].params}
-        if params["op"] == "==":
+        if params["op"] in ("==", "in", "out"):
             return None
         if not wired:
             return float(params["value"])

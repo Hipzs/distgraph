@@ -146,7 +146,15 @@ def _vec(n):
     return "" if n == 1 and not isinstance(n, Literal) else f".vector({n!r})"
 
 
+def _compare_code(i, p):
+    if p["op"] in ("in", "out"):
+        return f"{'between' if p['op'] == 'in' else 'out_of_range'}({i[0]}, {i[1]}, {p['high']!r})"
+    return f"{i[0]}.eq({i[1]})" if p["op"] == "==" else f"{i[0]} {p['op']} {i[1]}"
+
+
 def _reduce_code(i, p):
+    if p["agg"] == "range":
+        return f"({i[0]}.reduce('max') - {i[0]}.reduce('min'))"
     if p["agg"] == "element":
         return f"{i[0]}[{p['i'] - 1}]"
     k = f", k={p['k']}" if p["agg"].startswith(("kth", "sum_")) else ""
@@ -164,8 +172,13 @@ def _table_of(text):
 
 
 def _chain_code(i, p):
-    values = [v for v, _ in _measures(p["values"])] if p["values"].strip() else None
-    return f"state_chain({_table_of(p['table'])!r}, {values!r}, {p['start']}, {p['n']})"
+    values = names = None
+    if p["values"].strip():
+        try:
+            values = [v for v, _ in _measures(p["values"])]
+        except ValueError:          # « soleil ; pluie » : des noms
+            names = [t.strip() for t in re.split(r"[;,\n]", p["values"]) if t.strip()]
+    return f"state_chain({_table_of(p['table'])!r}, {values!r}, {p['start']}, {p['n']}" + (f", {names!r})" if names else ")")
 
 
 def _system_code(i, p):
@@ -312,7 +325,7 @@ BLOCKS = {b.type: b for b in [
           [Param("i", "Numéro de l'élément", 1, "int", 1)], inputs=[("x", VEC)], output="x_i",
           help="Extrait une valeur du vecteur (la première porte le numéro 1).", old=True),
     Block("reduce", "Statistique d'un vecteur", ORDER, _reduce_code,
-          [Param("agg", "Garder", "max", "choice", choices=[*AGG, ("element", "élément i")]), Param("k", "Rang, ou combien", 2, "int", 1), Param("i", "Numéro de l'élément", 1, "int", 1)],
+          [Param("agg", "Garder", "max", "choice", choices=[*AGG, ("range", "étendue (max − min)"), ("element", "élément i")]), Param("k", "Rang, ou combien", 2, "int", 1), Param("i", "Numéro de l'élément", 1, "int", 1)],
           inputs=[("x", VEC)], help="Une seule valeur à partir du vecteur : son maximum, sa somme… ou un de ses éléments (le premier porte le numéro 1)."),
 
     Block("max", "Maximum", ORDER, _call("maximum"), variadic=True, inputs=[("entrées", REAL)],
@@ -363,8 +376,8 @@ BLOCKS = {b.type: b for b in [
           help="Copie indépendante de X : même loi, autre tirage."),
 
     Block("compare", "Comparer A et B", EVENTS,
-          lambda i, p: f"{i[0]}.eq({i[1]})" if p["op"] == "==" else f"{i[0]} {p['op']} {i[1]}",
-          [Param("op", "Test", ">", "choice", choices=CMP), Param("value", "Valeur de B", 0)],
+          _compare_code,
+          [Param("op", "Test", ">", "choice", choices=[*CMP, ("in", "entre B et C"), ("out", "hors de B à C")]), Param("value", "Valeur de B", 0), Param("high", "Valeur de C", 1)],
           inputs=[("A", REAL), ("B", REAL)], output="0 ou 1", fallback={1: "value"},
           help="Pose une question, comme « A > B ? », et donne la probabilité que ce soit vrai. Vaut 1 si oui, 0 si non. B : un fil, ou une valeur."),
     Block("logic", "Union, intersection (et, ou)", EVENTS, _logic_code,
@@ -403,9 +416,9 @@ BLOCKS = {b.type: b for b in [
            Param("keep", "Part gardée à chaque pas", 0.8, min=-1, max=1), Param("start", "Départ", 0), Param("n", "Nombre de pas", 30, "int", 1, 256)],
           inputs=[("un pas", REAL)], output="trajectoire", help="Chaque pas ajoute un nouveau tirage de X à la valeur d'avant. Sort toute la trajectoire, un élément par pas."),
     Block("chain", "Chaîne de Markov", PROCESS, _chain_code,
-          [Param("table", "Chances de passage, une ligne par état", "0.9 ; 0.1\n0.4 ; 0.6", "lines"), Param("values", "Valeur de chaque état (facultatif)", "", "text"),
+          [Param("table", "Chances de passage, une ligne par état", "0.9 ; 0.1\n0.4 ; 0.6", "lines"), Param("values", "Nom ou valeur de chaque état", "", "text"),
            Param("start", "État de départ", 1, "int", 1, 30), Param("n", "Nombre de pas", 20, "int", 1, 256)], output="états", report="own",
-          help="Chaîne de Markov : beau temps ou pluie, marche ou panne. La suite ne dépend que de l'état présent."),
+          help="Beau temps ou pluie, marche ou panne : la suite ne dépend que de l'état présent. Écris les noms des états, par exemple « soleil ; pluie »."),
     Block("queue", "File d'attente", PROCESS, lambda i, p: f"queue_time({i[0]}, {i[1]}, {p['servers']!r}, {p['what']!r})",
           [Param("servers", "Serveurs", 1, "int", 1, 50), Param("what", "Donner", "wait", "choice", choices=[("wait", "l'attente"), ("stay", "l'attente et le service")])],
           inputs=[("entre deux arrivées", REAL), ("durée du service", REAL)], output="durée", report="own",

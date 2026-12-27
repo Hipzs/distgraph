@@ -24,20 +24,12 @@ Votes des cinq profils, vagues 1 et 2 (`METHODE_TEST.md`) ; rien n'est décidé.
 
 | N° | Action | En une phrase | Votes |
 |---|---|---|---|
-| 54 | Seuil en haut du panneau | « Probabilité d'un seuil » remplace souvent un bloc, mais se trouve tout en bas. | 2 sur 5 |
-| 55 | Dire l'indépendance | Le panneau dit « entrées indépendantes » ou « même tirage », et les fils doublés se voient. | 2 sur 5 |
-| 56 | Formule libre dans le ruban | Elle remplace souvent trois ou quatre blocs. | 2 sur 5 |
 | 60 | Dire pourquoi un bloc est simulé | Et, si possible, quel montage serait exact (« A > 10·B » plutôt que « A ÷ B > 10 »). | 1 sur 5 |
 | 62 | Lire une barre d'un toucher | Toucher une barre du dessin donne sa probabilité, sur le bloc aussi. | 1 sur 5 |
 | 63 | Corrélation exacte des petits cas | Deux dés, un dé et le total : une énumération suffit, au lieu d'une simulation. | 1 sur 5 |
-| 64 | Étendue d'un échantillon | « Étendue » parmi les résumés d'un vecteur. | 1 sur 5 |
-| 65 | Un bloc « Pièce » | Pile ou face, prêt à poser, à côté du dé. | 1 sur 5 |
 | 66 | Test unilatéral | La puissance d'un test est bilatérale. Ajouter le choix « dans un seul sens ». | 1 sur 5 |
-| 67 | Écart-type connu ou estimé | Un choix dans « Intervalle de confiance ». | 1 sur 5 |
-| 69 | Nommer les états d'une chaîne | « soleil », « pluie » au lieu de 1 et 2 dans la chaîne de Markov. | 2 sur 5 |
 | 70 | Marge d'erreur des essais accélérés | Un intervalle de confiance sur la durée de vie prolongée. | 1 sur 5 |
 | 71 | Vrai taux de bits faux | Avec le code de Gray, juste aussi quand le signal est très faible. | 1 sur 5 |
-| 72 | Comparer « entre » et « hors de » | Une seule question au lieu de deux comparaisons et d'une union. | 1 sur 5 |
 | 73 | Planning en colonnes | Une vraie saisie en tableau, surtout au téléphone. | 1 sur 5 |
 
 ## Déjà possible

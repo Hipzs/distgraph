@@ -80,7 +80,8 @@ class Chain(Made):
     """Des états qui s'enchaînent : la suite ne dépend que de l'état présent."""
     nature = "discrete"
 
-    def __init__(self, table, values, start, n):
+    def __init__(self, table, values, start, n, names=None, plain=False):
+        self.names, self.plain = names, plain          # `plain` : les valeurs ne sont que des numéros
         self.dim = self.cost = n
         self.P, self.values, self.start = table, values, start
         self.at = [np.eye(len(values))[start] @ np.linalg.matrix_power(table, k + 1) for k in range(n)]
@@ -107,14 +108,20 @@ class Chain(Made):
     def report(self, laws, out):
         p, t = self.stationary(), np.arange(self.dim + 1)
         at = np.vstack([np.eye(len(self.P))[self.start], *self.at])
-        name = [f"{v:g}".replace(".", ",") for v in self.values]
-        return [{"stats": [["Valeur à la fin", float(self.at[-1] @ self.values)], ["À la longue", float(p @ self.values)]]},
-                {"title": "Chance d'être dans chaque état"}, chart([line(t, at[:, j], f"état {name[j]}") for j in range(min(len(p), 8))], "pas", unit="%"),
+        name = self.names or [f"{v:g}".replace(".", ",") for v in self.values]
+        word = "" if self.names else "état "
+        top = int(np.argmax(self.at[-1]))
+        stats = [[f"{word}{name[j]}, au pas {self.dim}".capitalize() if word else f"{name[j]}, au pas {self.dim}", pct(self.at[-1][j])] for j in sorted(range(len(p)), key=lambda j: (j != top, j))[:3]]
+        if not self.plain:
+            stats = [["Valeur à la fin", float(self.at[-1] @ self.values)], ["À la longue", float(p @ self.values)]]
+        return [{"stats": stats},
+                {"title": "Chance d'être dans chaque état"}, chart([line(t, at[:, j], f"{word}{name[j]}") for j in range(min(len(p), 8))], "pas", unit="%"),
                 {"table": {"head": ["État", f"Au pas {self.dim}", "À la longue"], "rows": [[name[j], pct(self.at[-1][j]), pct(p[j])] for j in range(len(p))]}},
-                {"text": "« À la longue » : la part du temps passée dans chaque état, en partant de l'état " + name[self.start] + "."}]
+                {"text": "« À la longue » : la part du temps passée dans chaque état, en partant de " + ("« " + name[self.start] + " »" if self.names else "l'état " + name[self.start]) + "."},
+                *([{"text": "Dans le fil qui sort, chaque état porte un numéro : " + ", ".join(f"{j + 1} pour « {v} »" for j, v in enumerate(name)) + "."}] if self.names else [])]
 
 
-def state_chain(table, values=None, start=1, n=20):
+def state_chain(table, values=None, start=1, n=20, names=None):
     """Vecteur des n états suivants d'une chaîne de Markov. `table` : une ligne par état, la chance d'aller vers chacun."""
     if len({len(row) for row in table}) > 1:
         raise ValueError("Toutes les lignes doivent avoir autant de nombres : un par état.")
@@ -126,11 +133,13 @@ def state_chain(table, values=None, start=1, n=20):
     v = np.arange(1, len(P) + 1.0) if values is None else np.array(values, float)
     if len(v) != len(P):
         raise ValueError(f"Il faut une valeur par état : {len(P)} attendues, {len(v)} reçues.")
+    if names is not None and (len(names) != len(P) or len(set(names)) < len(names)):
+        raise ValueError(f"Il faut un nom différent par état : {len(P)} attendus, {len(names)} reçus.")
     if not 1 <= start <= len(P):
         raise ValueError(f"État de départ : un numéro de 1 à {len(P)}.")
     if not 1 <= n <= 256:
         raise ValueError("Nombre de pas : entre 1 et 256.")
-    return RV("made", (), spec=Chain(P / P.sum(1, keepdims=True), v, int(start) - 1, int(n)))
+    return RV("made", (), spec=Chain(P / P.sum(1, keepdims=True), v, int(start) - 1, int(n), names and list(names), values is None))
 
 
 # --- file d'attente --------------------------------------------------------------------

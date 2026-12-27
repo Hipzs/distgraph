@@ -702,11 +702,21 @@ def at_least(k, *conds):
     return kth_largest(k, *map(_truth, conds))
 
 
+def _in_order(low, high):
+    if not (isinstance(low, RV) or isinstance(high, RV)) and not low <= high:
+        raise ValueError("La limite basse doit être inférieure à la limite haute.")
+
+
 def out_of_range(x, low, high):
     """1 si x sort de l'intervalle [low, high], sinon 0 : une pièce hors tolérance."""
-    if not low < high:
-        raise ValueError("La limite basse doit être inférieure à la limite haute.")
+    _in_order(low, high)
     return any_of(x < low, x > high)
+
+
+def between(x, low, high):
+    """1 si x est entre low et high, bornes comprises, sinon 0."""
+    _in_order(low, high)
+    return none_of(x < low, x > high)
 
 
 def compound_sum(count, amount):
