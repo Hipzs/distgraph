@@ -99,9 +99,9 @@ MORE = [
 
     _exo("plus-grand-de", "college", ORDER, "Le plus grand des trois", "On lance trois dés et on garde seulement le plus grand. Combien vaut-il en moyenne ?", 119 / 24,
          "Il faut trois dés, reliés à un bloc qui garde la plus grande valeur.", "Le plus grand vaut souvent 5 ou 6 : 91 lancers sur 216 contiennent un 6. Moyenne : 119/24, environ 4,96.",
-         [("a", "die", "Dé 1", 0, 0, {}), ("b", "die", "Dé 2", 0, 400, {}), ("d", "die", "Dé 3", 0, 800, {}), ("m", "max", "Le plus grand", 320, 300, {})], "a>m b>m d>m", "m", kind="number", traps=[(3.5, "C'est la moyenne d'un seul dé. Relie les trois au même bloc.")]),
+         [("a", "die", "Dé 1", 0, 0, {}), ("b", "die", "Dé 2", 0, 400, {}), ("d", "die", "Dé 3", 0, 800, {}), ("m", "max", "Le plus grand", 320, 300, {})], "a>m b>m d>m", "m", kind="number", traps=[(3.5, "C'est la moyenne d'un seul dé. Relie les trois au même bloc."), (5, "C'est la médiane, ou un arrondi. Lis la moyenne, avec un chiffre après la virgule.")]),
     _exo("troisieme-de", "lycee", ORDER, "Le troisième meilleur dé", "On lance cinq dés et on les range du plus grand au plus petit. Quelle est la chance que le troisième vaille 5 ou 6 ?", 17 / 81,
-         "Un bloc range ce qu'on lui branche et garde la valeur d'un rang donné.", "Il faut qu'au moins trois dés sur cinq fassent 5 ou 6 : 51 cas sur 243.",
+         "Il faut cinq dés différents : le même branché cinq fois donnerait un seul lancer. Un bloc les range et garde la valeur d'un rang.", "Il faut qu'au moins trois dés sur cinq fassent 5 ou 6 : 51 cas sur 243.",
          [("d", "die", "Cinq dés", 0, 0, {"dim": 5}), ("k", "reduce", "Le troisième", 320, 0, {"agg": "kth_largest", "k": 3}), ("c", "compare", "5 ou 6", 640, 0, {"op": ">=", "value": 5})], "d>k k>c", "c"),
     _exo("bouteilles", "licence", ORDER, "Vingt-cinq bouteilles", "Une machine remplit des bouteilles : volume normal, moyenne 500 mL, écart-type 10 mL. On calcule la moyenne de 25 bouteilles prises au hasard. Quelle est la chance qu'elle soit sous 497 mL ?", 0.0668072,
          "Fais 25 tirages indépendants de la même loi et prends leur moyenne.", "L'écart-type de la moyenne est 10/√25 = 2 mL : 497 est à 1,5 écart-type sous 500.",

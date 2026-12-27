@@ -29,6 +29,9 @@ Votes des cinq profils, vagues 1 et 2 (`METHODE_TEST.md`) ; rien n'est décidé.
 | 56 | Formule libre dans le ruban | Elle remplace souvent trois ou quatre blocs. | 2 sur 5 |
 | 60 | Dire pourquoi un bloc est simulé | Et, si possible, quel montage serait exact (« A > 10·B » plutôt que « A ÷ B > 10 »). | 1 sur 5 |
 | 62 | Lire une barre d'un toucher | Toucher une barre du dessin donne sa probabilité, sur le bloc aussi. | 1 sur 5 |
+| 63 | Corrélation exacte des petits cas | Deux dés, un dé et le total : une énumération suffit, au lieu d'une simulation. | 1 sur 5 |
+| 64 | Étendue d'un échantillon | « Étendue » parmi les résumés d'un vecteur. | 1 sur 5 |
+| 65 | Un bloc « Pièce » | Pile ou face, prêt à poser, à côté du dé. | 1 sur 5 |
 
 ## Déjà possible
 

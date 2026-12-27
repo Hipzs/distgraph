@@ -34,6 +34,8 @@ sais, tu ne le comprends pas, sauf si l'écran l'explique : c'est un blocage à 
 7. Garde un cinquième de ton effort pour **piéger** les blocs de tes exercices, au niveau de ton profil : valeur nulle, négative, vide ou
    énorme ; mauvais fil ; même question posée de deux façons ; un cas dont tu connais la réponse. Un résultat faux affiché sans
    avertissement est la meilleure trouvaille possible.
+   Mets ["exercice","controles"] puis ["exercice","pieges"] au début de ces deux parties, et ne piège jamais pendant un exercice :
+   les gestes de chaque exercice sont comptés. Fais ces deux parties APRÈS tous les exercices.
 
 Tu en sais plus que ton personnage. Avant d'utiliser un bloc ou un mot absent de ce qu'il sait, note les mots de l'ÉCRAN qui t'y ont
 mené. Si rien ne t'y mène, fais comme lui : chercher ailleurs, ouvrir l'indice ou abandonner. Ne calcule pas la réponse de tête.

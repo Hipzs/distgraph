@@ -17,8 +17,9 @@ from .blocks import BLOCKS
 from .composite import Flat, is_custom, without_panels
 from .formulas import describe, describe_component, expectation, given_probability, named
 from .matrices import as_matrix
-from .laws import Continuous, VectorLaw
+from .laws import Continuous, Samples, VectorLaw
 from .nature import Nature
+from .tails import Tails
 from .variables import check_name, variable
 
 MORE = {"accelerated_life": trials, "adaptive_threshold": radar, "function_of": expression, "interpolate": expression, "learned": processes, "linked": processes, "position_zone": rare, "power_of": expression,
@@ -218,19 +219,6 @@ class Graph:
             raise KeyError(f"{'Aucun bloc' if not ids else 'Plusieurs blocs'} « {block} ».")
         return solve(self, ids[0], variable, target, stat=stat, level=level)["value"]
 
-    def _no_mean(self, node):
-        """Un quotient dont le dénominateur prend des valeurs aussi proches de 0 qu'on veut n'a pas de moyenne finie."""
-        if node.op != "div" or node.dim or node.inputs[0].is_complex or node.inputs[1].is_complex:
-            return False
-        try:
-            shared, below = self.solver._shared(node, {}), self.solver.law(node.inputs[1])
-        except engine.NotExact:
-            return False
-        if shared is not None or not isinstance(below, Continuous):
-            return False
-        step = 1e-6 * below.std if np.isfinite(below.std) else 1e-6
-        return bool(below.cdf(step) - below.cdf(-step) > 1e-7)
-
     def _check_events(self, out):
         """Une entrée « 0 ou 1 » attend un événement : un dé branché là donnerait un résultat faux sans rien dire."""
         for i in self.order():
@@ -240,6 +228,11 @@ class Graph:
             if any(isinstance(out.get(s), ValueError) for ss in wires.values() for s in ss):
                 out[i] = ValueError(LATE)
                 continue
+            node = self._built[i]
+            if getattr(node, "op", "") == "versus" and node.params["kind"] == "joint" and node.params["options"]["measure"] != "spearman":
+                wild = [name for name, x in zip("XY", node.inputs) if not x.is_complex and Tails(self.solver).missing(x)[1]]
+                if wild:
+                    out[i] = ValueError(f"{wild[0]} a une variance infinie : cette mesure n'existe pas. Choisis la corrélation des rangs.")
             for port, (_, accepts) in enumerate(block.inputs):
                 for s in wires.get(port, []) if accepts == "0 ou 1" else ():
                     if s in out and not _is_event(out[s]):
@@ -266,7 +259,7 @@ class Graph:
             from .expected import Expected
             from .literal import LiteralSolver, describe_literal      # charge sympy
         self.laws = self.evaluate(**options)
-        nature = Nature(self.solver)
+        nature, tails = Nature(self.solver), Tails(self.solver)
         if self.variables:
             literal = LiteralSolver(self.solver)
             expected = Expected(literal)
@@ -287,8 +280,15 @@ class Graph:
                 own = lambda lines, node=self._built[i], flipped=flipped: named(node, lines, flipped)
                 out[i]["formula"] = own(describe(self._built[i], self.solver)) if law.exact else []
                 out[i]["expectation"] = own([expectation(self._built[i], self.solver)])[0] if law.exact else ""
-                if not law.exact and "stderr" in out[i] and self._no_mean(self._built[i]):
-                    out[i] |= {"mean": None, "std": None, "stderr": None, "std_error": None, "no_mean": True}
+                if not law.exact and self._built[i].op == "threshold" and isinstance(source := self.laws.get(self.wires[i][0][0]), Samples):
+                    p = self._built[i].params
+                    out[i]["stderr"] = source._quantile_error(p["p"] if p["side"] == "below" else 1 - p["p"])
+                elif not law.exact and "stderr" in out[i]:
+                    no_mean, no_std = tails.missing(self._built[i])
+                    if no_std:
+                        out[i] |= {"std": None, "std_error": None, "no_std": True}
+                    if no_mean:
+                        out[i] |= {"mean": None, "stderr": None, "no_mean": True}
                 form = None if law.exact else self.solver.learnable(self._built[i])
                 if form:
                     out[i]["learn"] = {"key": form[0], "values": form[1]}

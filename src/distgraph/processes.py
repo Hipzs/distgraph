@@ -243,11 +243,26 @@ class Linked(Made):
                 out[np.argsort(u[:, i]), i] = np.sort(take(i, n))
         return out
 
+    def _obtained(self, laws, u):
+        """(corrélation des deux premières entrées, estimée ?). None si une loi n'a pas d'écart-type."""
+        a, b = laws[:2]
+        if self.kind == "normal" and getattr(a, "normal", None) and getattr(b, "normal", None):
+            return self.rho, False
+        if not all(np.isfinite(l.std) and l.std > 0 for l in (a, b)):
+            return None, True
+        v = np.clip(u, 1e-9, 1 - 1e-9)
+        return float(np.corrcoef(a.quantile(v[:, 0]), b.quantile(v[:, 1]))[0, 1]), True
+
     def report(self, laws, out):
         u = self.ranks(100_000, np.random.default_rng(0))[:, :2]
         rare = lambda a: float(((u < .05).all(1) if a else (u > .95).all(1)).mean() / .05)
-        return [{"stats": [["Corrélation voulue", self.rho], ["Très bas ensemble", pct(rare(True))], ["Très hauts ensemble", pct(rare(False))]]},
+        got, gap = self._obtained(laws, u)
+        note = "" if got is not None and abs(got - self.rho) < .02 else (
+            f"Tu as réglé {_n(self.rho)} : c'est la corrélation de deux lois normales liées de la même façon. "
+            + ("Une de tes lois n'a pas d'écart-type, donc pas de corrélation." if got is None else "Avec tes lois, elle est différente, car le lien porte sur les rangs."))
+        return [{"stats": [["Corrélation obtenue", "aucune" if got is None else got if not gap else round(got, 2)], ["Très bas ensemble", pct(rare(True))], ["Très hauts ensemble", pct(rare(False))]]},
                 {"text": "« Très bas ensemble » : quand la première est dans ses 5 % les plus basses, chance que la deuxième y soit aussi. Sans lien, ce serait 5 %."},
+                *([{"text": note}] if note else []),
                 chart([line(u[:800, 0], u[:800, 1], "rangs", points=True)], "rang de la première", ylab="rang de la deuxième"),
                 {"text": "Chaque élément du vecteur garde la loi de son entrée. Sors-les avec « Élément i », dans l'ordre des fils."}]
 

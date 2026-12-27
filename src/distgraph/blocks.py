@@ -45,9 +45,9 @@ class Param:
                 raise ValueError(f"{self.label} : nombre entier attendu.")
             x = x if isinstance(x, Literal) else int(x)
         if self.min is not None and x < self.min:
-            raise ValueError(f"{self.label} : minimum {self.min:g}.")
+            raise ValueError(f"{self.label} : " + ("un nombre plus grand que 0." if 0 < self.min < 1e-5 else "un nombre plus grand que −1." if self.min == -.9999 else f"minimum {self.min:g}."))
         if self.max is not None and x > self.max:
-            raise ValueError(f"{self.label} : maximum {self.max:g}.")
+            raise ValueError(f"{self.label} : " + ("un nombre plus petit que 1." if .999 < self.max < 1 else f"maximum {self.max:g}."))
         return x
 
     def _number(self, raw, variables):
@@ -311,7 +311,7 @@ BLOCKS = {b.type: b for b in [
           [Param("i", "Numéro de l'élément", 1, "int", 1)], inputs=[("x", VEC)], output="x_i",
           help="Extrait une valeur du vecteur (la première porte le numéro 1).", old=True),
     Block("reduce", "Statistique d'un vecteur", ORDER, _reduce_code,
-          [Param("agg", "Garder", "max", "choice", choices=[*AGG, ("element", "élément i")]), Param("k", "Rang k", 2, "int", 1), Param("i", "Numéro de l'élément", 1, "int", 1)],
+          [Param("agg", "Garder", "max", "choice", choices=[*AGG, ("element", "élément i")]), Param("k", "Rang, ou combien", 2, "int", 1), Param("i", "Numéro de l'élément", 1, "int", 1)],
           inputs=[("x", VEC)], help="Une seule valeur à partir du vecteur : son maximum, sa somme… ou un de ses éléments (le premier porte le numéro 1)."),
 
     Block("max", "Maximum", ORDER, _call("maximum"), variadic=True, inputs=[("entrées", REAL)],
@@ -323,7 +323,7 @@ BLOCKS = {b.type: b for b in [
           [Param("k", "Rang", 2, "int", 1),
            Param("side", "En partant du", "largest", "choice",
                  choices=[("largest", "plus grand"), ("smallest", "plus petit")])],
-          variadic=True, inputs=[("entrées", REAL)], help="Le k-ième élément parmi les entrées branchées."),
+          variadic=True, inputs=[("entrées", REAL)], help="Range les entrées branchées et garde celle d'un rang : la 2e plus grande, la 3e plus petite."),
     Block("add", "Somme", OPERATIONS, _call("total"), variadic=True, inputs=[("entrées", ANY)],
           help="La somme des entrées branchées."),
     Block("mul", "Produit", OPERATIONS, _call("product"), variadic=True, inputs=[("entrées", ANY)],
@@ -341,7 +341,7 @@ BLOCKS = {b.type: b for b in [
           help="Le résultat de ton propre calcul, donné point par point : colle deux colonnes, x et y. En ligne droite entre les points."),
     Block("repeat", "Échantillon de n tirages", ORDER, _repeat_code,
           [Param("n", "Tirages", 4, "int", 1, 100000), Param("agg", "Garder", "sum", "choice", choices=AGG),
-           Param("k", "Rang k", 3, "int", 1)], inputs=[("X", ANY)],
+           Param("k", "Rang, ou combien", 3, "int", 1)], inputs=[("X", ANY)],
           help="Fait n nouveaux tirages indépendants de X, puis les résume."),
     Block("affine", "Transformation affine a·X + b", OPERATIONS, lambda i, p: f"{i[0]} * {p['a']!r} + {p['b']!r}",
           [Param("a", "Multiplier par (a)", 1), Param("b", "Ajouter (b)", 0)], inputs=[("X", ANY)],
@@ -477,7 +477,7 @@ BLOCKS = {b.type: b for b in [
           help="Part de symboles mal reçus selon le bruit, pour chaque modulation. Branche une loi de SNR pour un canal qui fluctue."),
 
     Block("linked", "Copule (lois dépendantes)", LINK, lambda i, p: f"linked({', '.join(i)}, rho={p['rho']!r}, kind={p['kind']!r})",
-          [Param("rho", "Corrélation", 0.7, min=-0.9999, max=0.9999), Param("kind", "Lien", "normal", "choice", choices=[("normal", "classique"), ("t", "extrêmes ensemble, haut et bas"), ("low", "elles chutent ensemble"), ("high", "elles montent ensemble")])],
+          [Param("rho", "Corrélation", 0.7, min=-0.9999, max=0.9999), Param("kind", "Lien", "normal", "choice", choices=[("normal", "classique (copule gaussienne)"), ("t", "extrêmes ensemble, haut et bas"), ("low", "elles chutent ensemble"), ("high", "elles montent ensemble")])],
           variadic=True, inputs=[("entrées", REAL)], output="vecteur lié", report="own",
           help="Fait varier ensemble des lois quelconques. Sort un vecteur : un élément par fil, dans l'ordre."),
     Block("joint", "Loi jointe de X et Y", LINK, lambda i, p: f"dependence({i[0]}, {i[1]}, {p['measure']!r}, {p['part']!r}{_method(p)})",

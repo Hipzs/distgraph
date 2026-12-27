@@ -76,7 +76,7 @@ export default function exercises({ el, button, project, openTab, solution, go, 
       say.className = "verdict " + (v.includes(" ") ? "wrong" : v);
       if (e.guided) { finished = v === "right"; progress(); }
       if (v.includes(" ")) return say.replaceChildren(v);
-      say.replaceChildren(...{ right: ["Juste ! " + e.why, ...next()], near: ["Presque. Donne un chiffre de plus, ou vérifie un réglage."], percent: [`Tu veux dire ${field.value.trim()} % ? Ajoute le signe %.`],
+      say.replaceChildren(...{ right: ["Juste ! " + e.why, ...next()], near: ["Presque. Vérifie les fils et les réglages, ou donne un chiffre de plus."], percent: [`Tu veux dire ${field.value.trim()} % ? Ajoute le signe %.`],
         wrong: ["Ce n'est pas ça. Relis la question, ou regarde l'indice."], unread: ["Écris un nombre : 0,25, 25 % ou 1/4."] }[v]);
     };
     const form = el("form", { className: "answer" }, field, el("button", { className: "main" }, "Vérifier"));

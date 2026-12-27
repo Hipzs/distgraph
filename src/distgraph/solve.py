@@ -168,8 +168,12 @@ def solve(graph, node_id, name, target, budget=BUDGET, stat="mean", level=None):
 
     if stat in ("mean", "std"):
         graph.evaluate(n_samples=1000)
-        if graph._no_mean(built):
-            raise ValueError("Ce quotient n'a pas de moyenne : vise plutôt un quantile ou une probabilité.")
+        from .tails import Tails
+        no_mean, no_std = Tails(graph.solver).missing(built)
+        if no_mean:
+            raise ValueError("Ce résultat n'a pas de moyenne : vise plutôt un quantile ou une probabilité.")
+        if no_std and stat == "std":
+            raise ValueError("L'écart-type de ce résultat est infini : vise plutôt un quantile ou une probabilité.")
 
     def at(v):
         return turned(graph, {name: v})

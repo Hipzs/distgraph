@@ -130,3 +130,27 @@ Ce que la vague change dans la méthode :
 
 - **Deux corrections avaient cassé autre chose.** Après une correction d'affichage, refaire les essais du téléphone et ceux avec variables.
 - **Demander de piéger l'outil rapporte plus que les exercices** : les trois défauts de calcul viennent de là.
+
+### Vague 3 : échantillons, ordre, dépendance (5 agents)
+
+21 exercices faits, 21 réussis, un seul indice ouvert. Les gestes ne sont pas comparables : les pièges étaient comptés avec les
+exercices (consigne corrigée depuis).
+
+| Gravité | Défaut confirmé | Vu par | Corrigé |
+|---|---|---|---|
+| G1 | « Pas de moyenne » oublié par le bloc suivant (somme, maximum, formule) | master | le poids des queues suit les fils (`tails.py`) |
+| G1 | Écart-type infini affiché fini ; corrélation affichée alors qu'elle n'existe pas | master, expert | dit, ou refusé |
+| G1 | Poisson(3) > 26 et Normale > 40 : « 0 %, exact » | master | la vraie chance, ou « < 10⁻²⁹⁹ » |
+| G1 | Erreur d'un quantile simulé : ± 4 × 10⁻¹³ | expert | la vraie erreur |
+| G1 | Au téléphone, un toucher près d'un fil le supprime | lycée | il faut toucher deux fois |
+| G2 | Copule : corrélation réglée −0,9, obtenue −0,59, sans le dire | licence | la corrélation obtenue est affichée |
+| G2 | Erreur type d'une corrélation deux fois trop petite hors du cas normal | expert | calculée sans supposer la loi normale |
+| G2 | Le même dé branché plusieurs fois passe pour plusieurs dés | les 5 | le bloc le dit |
+| G2 | Texte trop petit dès quatre blocs : **la correction de la vague 2 ne suffisait pas** | les 5 | blocs compacts dès trois, colonnes de trois lois |
+| G3 | Onglet actif caché, « 1 000 » refusé, recherche sans « troisième » ni « corrélation », « minimum 1e-09 » | 2 à 3 | corrigés |
+
+Ce que la vague change dans la méthode :
+
+- **Les contrôles servent** : deux corrections annoncées ne tenaient pas (texte trop petit, onglet caché).
+- **Un défaut corrigé à un endroit se retrouve un bloc plus loin.** Toujours demander : « et si on branche ce résultat ailleurs ? »
+- **Compter à part** les gestes des exercices, des contrôles et des pièges.

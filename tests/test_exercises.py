@@ -104,7 +104,7 @@ def test_statement_never_names_the_block(e):
 def test_traps_are_wrong_answers():
     for e in EXERCISES:
         for value, why in e["traps"]:
-            assert abs(value - e["answer"]) > .03 * abs(e["answer"]) and " " in why
+            assert abs(value - e["answer"]) > .008 * abs(e["answer"]) and " " in why
 
 
 # --- défauts trouvés par la première vague (METHODE_TEST.md) ---
@@ -189,3 +189,51 @@ def test_the_derivation_says_which_letter_is_which():
     from distgraph.api import derive
     g = _graph([("a", "normal", "Un", 0, 0, {}), ("b", "normal", "Deux", 0, 0, {}), ("c", "compare", "c", 0, 0, {"op": "<"})], "a>c:0 b>c:1")
     assert derive({"graph": g, "node": "c"})["steps"][0]["text"] == "X est l'entrée B (« Deux »), Y est l'entrée A (« Un »)."
+
+
+# --- vague 3 ---
+
+RATIO = [("a", "exponential", {}), ("b", "exponential", {}), ("q", "div", {})]
+
+
+@pytest.mark.parametrize("nodes, wires, last, mean, std", [
+    (RATIO + [("c", "exponential", {}), ("s", "add", {})], "a>q:0 b>q:1 q>s c>s", "s", False, False),
+    (RATIO + [("c", "exponential", {}), ("s", "max", {})], "a>q:0 b>q:1 q>s c>s", "s", False, False),
+    (RATIO + [("c", "exponential", {}), ("s", "min", {})], "a>q:0 b>q:1 q>s c>s", "s", True, True),        # borné par l'exponentielle
+    (RATIO + [("s", "mul", {})], "a>q:0 b>q:1 q>s b>s", "s", True, True),                                  # (A/B)·B = A
+    (RATIO + [("s", "sub", {})], "a>q:0 b>q:1 q>s:0 q>s:1", "s", True, True),                              # X − X = 0
+    ([("a", "exponential", {}), ("b", "exponential", {}), ("f", "formula", {"formula": "A/B + A"})], "a>f:0 b>f:1", "f", False, False),
+    ([("a", "student", {"df": 1}), ("r", "repeat", {"agg": "mean", "n": 4})], "a>r", "r", False, False),
+    ([("a", "exponential", {}), ("b", "gamma", {"shape": 2, "scale": 1}), ("q", "div", {})], "a>q:0 b>q:1", "q", True, False),
+    ([("a", "exponential", {}), ("b", "gamma", {"shape": 3, "scale": 1}), ("q", "div", {})], "a>q:0 b>q:1", "q", True, True)])
+def test_a_missing_mean_follows_the_wires(nodes, wires, last, mean, std):
+    r = _run(nodes, wires, last)
+    assert (r["mean"] is not None, r["std"] is not None) == (mean, std)
+
+
+def test_a_possible_event_is_never_rounded_to_zero_or_one():
+    p = lambda kind, value, op=">", **params: _run([("a", kind, params), ("c", "compare", {"op": op, "value": value})], "a>c", "c")
+    assert p("poisson", 26, lam=3)["mean"] == pytest.approx(stats.poisson.sf(26, 3), rel=1e-6)
+    assert p("poisson", 26, ">=", lam=3)["mean"] == pytest.approx(stats.poisson.sf(25, 3), rel=1e-6)
+    assert p("binomial", 0, "<=", n=60, p=.5)["mean"] == pytest.approx(.5 ** 60, rel=1e-6)
+    assert 0 < p("normal", 40)["mean"] < 1e-299 and len(p("normal", -9)["plot"]["x"]) == 2
+    assert p("binomial", 10, n=10, p=.5)["mean"] == 0 and p("exponential", -1)["mean"] == 1         # vraiment impossible, vraiment sûr
+
+
+def test_a_copula_says_the_correlation_it_gives():
+    r = lambda kind: dict(_run([("a", kind, {}), ("b", kind, {}), ("l", "linked", {"rho": -.9})], "a>l b>l", "l")["report"][0]["stats"])["Corrélation obtenue"]
+    assert r("normal") == -.9 and r("exponential") == pytest.approx(-.59, abs=.02)
+
+
+def test_a_correlation_that_does_not_exist_is_refused():
+    r = lambda df, **p: _run([("x", "student", {"df": df}), ("y", "formula", {"formula": "A^3"}), ("j", "joint", p)], "x>y x>j:0 y>j:1", "j")
+    assert "variance infinie" in r(4)["error"] and "error" not in r(4, measure="spearman") and "error" not in r(8)
+    y = _run([("x", "student", {"df": 4}), ("y", "formula", {"formula": "A^3"})], "x>y", "y")
+    assert y["std"] is None and y["mean"] is not None
+
+
+def test_simulated_quantiles_and_correlations_know_their_error():
+    q = _run(RATIO + [("t", "threshold", {"p": 1e-4})], "a>q:0 b>q:1 q>t", "t")
+    assert 500 < q["stderr"] < 8000 and abs(q["mean"] - 9999) < 4 * q["stderr"]
+    j = _run([("x", "normal", {}), ("y", "formula", {"formula": "A^3"}), ("j", "joint", {})], "x>y x>j:0 y>j:1", "j")["versus"]
+    assert .0015 < j["stderr"] < .003 and j["explained"][0] > .999

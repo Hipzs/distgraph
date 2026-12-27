@@ -41,7 +41,17 @@ def _follow(x, y):
             xs.append(u0)
             ys.append(v0)
     share = 1 - left / max(n - used, 1) / (total * n / (n - 1))
+    if len(values) > BINS:          # un lien net mais très courbé échappe aux tranches : on compare aussi chaque point à son voisin
+        near = y[order]
+        close = 1 - ((near[1:] - near[:-1]) ** 2).mean() / (2 * total)
+        share = close if close > share + .005 else share
     return float(np.clip(share, 0, 1)), [float(v) for v in xs], [float(v) for v in ys]
+
+
+def _corr_error(x, y, r):
+    """Erreur type d'une corrélation, sans supposer les lois normales."""
+    u, v = (x - x.mean()) / x.std(), (y - y.mean()) / y.std()
+    return float((u * v - r * (u * u + v * v) / 2).std() / math.sqrt(len(x)))
 
 
 def look(x, y, measure, part):
@@ -56,7 +66,7 @@ def look(x, y, measure, part):
     value = {"pearson": pearson, "spearman": spearman, "explained": yx}[measure]
     out = {"kind": "joint", "measure": measure, "part": part, "value": value, "pearson": pearson, "spearman": spearman, "explained": [yx, xy],
            "independent": False, "follow": [xs, ys],
-           "stderr": 2 * math.sqrt(value * (1 - value) ** 2 / n) if measure == "explained" else (1 - value ** 2) / math.sqrt(n)}
+           "stderr": 2 * math.sqrt(value * (1 - value) ** 2 / n) if measure == "explained" else _corr_error(x, y, value) if measure == "pearson" else _corr_error(_ranks(x), _ranks(y), value)}
     if len(np.unique(x)) <= FEW and len(np.unique(y)) <= FEW:           # une bulle par couple de valeurs
         pairs, counts = np.unique(np.stack([x, y], 1), axis=0, return_counts=True)
         out["cells"] = [[float(a), float(b), c / n] for (a, b), c in zip(pairs, counts)]

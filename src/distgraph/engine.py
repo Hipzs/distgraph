@@ -397,7 +397,7 @@ def from_scipy(dist):
         keep = p > 1e-18
         law = Discrete(v[keep], p[keep])
         if (dist.dist.name, len(dist.args)) in (("binom", 2), ("poisson", 1)) and not dist.kwds:
-            law.family = dist.dist.name, dist.args
+            law.family, law.whole = (dist.dist.name, dist.args), dist          # la loi entière, pour les chances sous 10⁻¹⁴
     else:
         law = Continuous.from_scipy(dist)
     known = getattr(dist, "dist", None) is not None and not dist.kwds and (dist.dist.name, len(dist.args)) in (("binom", 2), ("poisson", 1), ("beta", 2))
@@ -659,7 +659,7 @@ def vector_of(*xs):
 def _not_one_vector(xs):
     if len(xs) == 1 and as_rv(xs[0]).dim:
         raise ValueError("Une seule entrée, qui est un vecteur : pour combiner ses éléments, "
-                         "utilise « Statistique d'un vecteur » (x.reduce).")
+                         "utilise « Statistique d'un vecteur ».")
     return xs
 
 
@@ -1643,9 +1643,25 @@ def _fold(f, laws):
     return reduce(f, parts)
 
 
+def _far(op, a, b):
+    """Poisson ou binomiale contre un nombre, loin dans la queue : la liste de valeurs s'arrête trop tôt."""
+    count, x = (a, b) if b.is_point else (b, a)
+    d = getattr(count, "whole", None)
+    if d is None or not x.is_point or op == "eq":
+        return None
+    x = x.values[0]
+    at = np.floor(x) if (op == "gt") == (count is a) else np.ceil(x) - 1           # la dernière valeur du côté bas
+    high, low = float(d.sf(at)), float(d.cdf(at))
+    if min(high, low) > 1e-12:
+        return None
+    if high == 0 and at < d.support()[1]:
+        high = 1e-300          # trop petit pour un nombre à virgule, mais possible
+    return Discrete([1, 0], [high, low] if count is a else [low, high])
+
+
 def _compare(op, a, b):
     if isinstance(a, Discrete) and isinstance(b, Discrete):
-        return _outer(BINARY[op], a, b)
+        return _far(op, a, b) or _outer(BINARY[op], a, b)
     if op == "eq":
         return Discrete.point(0)
     if isinstance(b, Discrete):
@@ -1659,7 +1675,12 @@ def _compare(op, a, b):
         p = float(_add(b, _affine(a, -1, 0)).cdf(0))
     else:
         p = _beats(a, b)
-    return Discrete([1, 0], [p, 1 - p])
+    q = 1 - p
+    if isinstance(b, Discrete) and b.is_point and isinstance(a, Continuous) and a.lo < b.values[0] < a.hi:
+        p, q = max(p, 1e-300), q or float(a.cdf(b.values[0])) or 1e-300          # possible, donc jamais « 0 » ni « 1 » tout rond
+    elif isinstance(a, Discrete) and a.is_point and b.lo < a.values[0] < b.hi:
+        p, q = max(p, 1e-300), q or float(b.sf(a.values[0])) or 1e-300
+    return Discrete([1, 0], [p, q])
 
 
 _GAUSS = np.polynomial.legendre.leggauss(16)

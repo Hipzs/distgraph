@@ -128,7 +128,7 @@ export default function studies(ui) {
   function scenarios() {
     const g = ui.graph(), list = g.scenarios ??= [];
     const out = [el("p", {}, "Donne plusieurs valeurs aux variables, et compare les résultats. Une case vide garde la valeur actuelle.")];
-    if (!g.variables.length) return [...out, el("p", {}, "Ajoute d'abord une variable à gauche, et écris-la dans un bloc.")];
+    if (!g.variables.length) return [...out, el("p", {}, "Ajoute d'abord une variable (« Ajouter une variable »), et écris-la dans un bloc.")];
     const all = last(), wanted = all.slice(0, 8), a = answer("scenarios");
     const cols = [{ name: "Aujourd'hui", values: {} }, ...list];
     const grid = el("table", { className: "grid-of" }, el("thead", {}, el("tr", {}, el("th", {}, ""), el("th", {}, "Aujourd'hui"), ...list.map((s, i) => { const t = el("input", { value: s.name, "aria-label": "Nom du scénario" }); t.onchange = () => { s.name = t.value.trim() || `Scénario ${i + 1}`; keep(); }; return el("th", {}, t); }))),
