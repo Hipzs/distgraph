@@ -19,6 +19,7 @@ async function serve(name, kind, dir, url = "https://hipzs.github.io/distgraph/"
   const { chromium, devices } = require("playwright");
   const phone = kind === "tel", browser = await chromium.launch();
   const page = await (await browser.newContext(phone ? { ...devices["Pixel 7"], deviceScaleFactor: 1 } : { viewport: { width: 1440, height: 860 } })).newPage();
+  browser.on("disconnected", () => process.exit(0));        // navigateur fermé : le poste aussi
   page.setDefaultTimeout(5000);
   const sock = path.join(dir, name + ".sock"), log = path.join(dir, name + ".jsonl"), t0 = Date.now();
   let shot = 0, exercise = null, errors = [];
