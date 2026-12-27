@@ -478,10 +478,10 @@ def gamma(shape, scale=1):
                    draw=lambda rng, n: rng.gamma(shape, scale, n)), names)
 
 
-def _classic(name, params, F, lo, mean, std, draw):
+def _classic(name, params, F, lo, mean, std, draw, S=None):
     """Loi continue classique : `params` garde les expressions des variables, `F` est sa répartition."""
     mean, std = (float(v) if np.isfinite(v) else np.nan for v in (mean, std))      # nan : infinie
-    law = Continuous(F, lo, np.inf, mean=mean, std=std, family=(name, tuple(map(float, params))))
+    law = Continuous(F, lo, np.inf, mean=mean, std=std, family=(name, tuple(map(float, params))), S=S)
     return _tag(RV("source", law=law, draw=draw), (name, params))
 
 
@@ -496,7 +496,7 @@ def rayleigh(power=1):
     _positive(Puissance=power)
     v = float(power)
     return _classic("rayleigh", (power,), lambda x: -np.expm1(-np.maximum(x, 0) ** 2 / v), 0, np.sqrt(np.pi * v) / 2, np.sqrt(v * (1 - np.pi / 4)),
-                    lambda rng, n: np.sqrt(rng.exponential(v, n)))
+                    lambda rng, n: np.sqrt(rng.exponential(v, n)), lambda x: np.exp(-np.maximum(x, 0) ** 2 / v))
 
 
 def rice(amplitude=1, var=1):
@@ -505,17 +505,17 @@ def rice(amplitude=1, var=1):
     m, v = float(amplitude), float(var)
     s = np.sqrt(v / 2)
     d = stats.rice(m / s, scale=s)
-    return _classic("rice", (amplitude, var), d.cdf, 0, d.mean(), d.std(), lambda rng, n: np.hypot(rng.normal(m, s, n), rng.normal(0, s, n)))
+    return _classic("rice", (amplitude, var), d.cdf, 0, d.mean(), d.std(), lambda rng, n: np.hypot(rng.normal(m, s, n), rng.normal(0, s, n)), d.sf)
 
 
 def nakagami(shape=1, power=1):
     """Racine d'une gamma ; `power` = E[X²]. Forme 1 : Rayleigh."""
-    from scipy.special import gammainc, poch
+    from scipy.special import gammainc, gammaincc, poch
     _positive(Forme=shape, Puissance=power)
     m, w = float(shape), float(power)
     mean = poch(m, .5) * np.sqrt(w / m)
     return _classic("nakagami", (shape, power), lambda x: gammainc(m, m * np.maximum(x, 0) ** 2 / w), 0, mean, np.sqrt(w - mean ** 2),
-                    lambda rng, n: np.sqrt(rng.gamma(m, w / m, n)))
+                    lambda rng, n: np.sqrt(rng.gamma(m, w / m, n)), lambda x: gammaincc(m, m * np.maximum(x, 0) ** 2 / w))
 
 
 def weibull(shape=1, scale=1):
@@ -524,7 +524,7 @@ def weibull(shape=1, scale=1):
     k, s = float(shape), float(scale)
     mean = s * G(1 + 1 / k)
     return _classic("weibull", (shape, scale), lambda x: -np.expm1(-(np.maximum(x, 0) / s) ** k), 0, mean, np.sqrt(s * s * G(1 + 2 / k) - mean ** 2),
-                    lambda rng, n: s * rng.weibull(k, n))
+                    lambda rng, n: s * rng.weibull(k, n), lambda x: np.exp(-(np.maximum(x, 0) / s) ** k))
 
 
 def student(df=5, loc=0, scale=1):
@@ -534,7 +534,7 @@ def student(df=5, loc=0, scale=1):
     n_, m, s = float(df), float(loc), float(scale)
     return _classic("student", (df, loc, scale), lambda x: stdtr(n_, (np.asarray(x, float) - m) / s), -np.inf,
                     m if n_ > 1 else np.inf, s * np.sqrt(n_ / (n_ - 2)) if n_ > 2 else np.inf,
-                    lambda rng, n: m + s * rng.standard_t(n_, n))
+                    lambda rng, n: m + s * rng.standard_t(n_, n), lambda x: stdtr(n_, (m - np.asarray(x, float)) / s))
 
 
 def k_law(shape=1, power=1):
@@ -1090,7 +1090,7 @@ class ExactSolver:
         if node.op == "detect":         # le seuil ne dépend que de la loi de h0
             h0, h1 = node.inputs
             seuil = self.law(h0).quantile(1 - node.params["pfa"])
-            p = float(1 - self.law(h1, env).cdf(seuil))
+            p = float(self.law(h1, env).sf(seuil))
             return Discrete([1, 0], [p, 1 - p])
         gaussian = self._gaussian(node)
         if gaussian is not None:
@@ -1111,6 +1111,8 @@ class ExactSolver:
         if node.op == "apply" and node.inputs[0].op == "convert" and node.inputs[0].is_complex and node.params["f"] in ("real", "imag"):
             x = node.inputs[0]          # chaque partie passe dans son propre convertisseur
             return self.law(x.inputs[0].apply(node.params["f"]).convert(**x.params), env)
+        if node.op in ("gt", "ge", "eq") and node.inputs[0] is node.inputs[1]:        # le même fil des deux côtés
+            return Discrete.point(float(node.op != "gt"))
         shared = self._shared(node, env)
         if shared is None:
             return _combine(node, [self.law(i, env) for i in node.inputs])
@@ -1516,7 +1518,8 @@ def _mix(laws, weights):
         raise NotExact    # masses ponctuelles + partie continue, ou mélange complexe
     cost = _cost(sum(l.cost for l in laws))
     return Continuous(lambda x: sum(w * l.F(x) for l, w in zip(laws, weights)),
-                      min(l.lo for l in laws), max(l.hi for l in laws), cost=cost)
+                      min(l.lo for l in laws), max(l.hi for l in laws), cost=cost,
+                      S=(lambda x: sum(w * l.S(x) for l, w in zip(laws, weights))) if all(l.S for l in laws) else None)
 
 
 def _cost(c):
@@ -1559,7 +1562,8 @@ def _affine(l, a, b):
     lo, hi = sorted((a * l.lo + b, a * l.hi + b))
     known = l._mean is not None
     out = Continuous(F, lo, hi, mean=a * l._mean + b if known else None,
-                     std=abs(a) * l._std if known else None, cost=l.cost)
+                     std=abs(a) * l._std if known else None, cost=l.cost,
+                     S=(lambda x: l.F((x - b) / a)) if a < 0 else (lambda x: l.S((x - b) / a)) if l.S else None)
     terms = rules.terms_of(l)
     out.terms = terms and rules.scaled(terms, a, b)
     return out
@@ -1645,7 +1649,9 @@ def _compare(op, a, b):
     if op == "eq":
         return Discrete.point(0)
     if isinstance(b, Discrete):
-        p = float(((1 - a.cdf(b.values)) * b.probs).sum())
+        p = float((a.sf(b.values) * b.probs).sum())
+        if p < 1e-12 and not a.S and b.values.min() < a.hi:       # 1 − F n'a plus de chiffre juste ici
+            raise NotExact
     elif isinstance(a, Discrete):
         p = float((b.cdf(a.values) * a.probs).sum())
     elif a.normal and b.normal:
@@ -1668,7 +1674,7 @@ def _beats(a, b):
     t, w = (ends[:-1, None] + half * (1 + _GAUSS[0])).ravel(), (half * _GAUSS[1]).ravel()
     u = expit(t)
     w = w * u * expit(-t)
-    return float(np.clip((1 - a.cdf(b.quantile(u))) @ w / w.sum(), 0, 1))
+    return float(np.clip(a.sf(b.quantile(u)) @ w / w.sum(), 0, 1))
 
 
 def _is_event(node):

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import numpy as np
-from scipy.special import expit, gammainc, gammaincinv, ndtri
+from scipy.special import expit, gammainc, gammaincc, gammaincinv, ndtri
 from scipy.stats import ncx2
 
 QUANTILES = (0.05, 0.25, 0.5, 0.75, 0.95)
@@ -18,13 +18,22 @@ def _num(x):
 class Law:
     exact = True
 
+    def sf(self, x):
+        """P(X > x)."""
+        return 1 - self.cdf(x)
+
+    def _signed(self):
+        """Des valeurs des deux côtés de 0 : une moyenne à 1e-17 près y est un zéro. Une petite probabilité, non."""
+        low = self.lo if isinstance(self, Continuous) else self.values[0] if isinstance(self, Discrete) else self.samples[0] if isinstance(self, Samples) else 0
+        return low < 0
+
     def summary(self):
         q = self.quantile(np.array(QUANTILES))
         if np.isfinite(self.std):       # un zéro calculé à 1e-17 près s'affiche 0
             q = np.where(np.abs(q) < 1e-12 * self.std, 0.0, q)
         return {
             "exact": self.exact,
-            "mean": _num(0.0 if abs(self.mean) < 1e-12 * self.std else self.mean) if np.isfinite(self.std) else _num(self.mean),
+            "mean": _num(0.0 if self._signed() and abs(self.mean) < 1e-12 * self.std else self.mean),
             "std": _num(self.std),
             "quantiles": [[p, _num(v)] for p, v in zip(QUANTILES, q)],
             "plot": self.plot(),
@@ -36,11 +45,20 @@ def _bars(values, probs):
             "cdf": np.minimum(np.cumsum(probs), 1).tolist()}
 
 
+def _readable(lo, q1, q3, hi):
+    """Bornes du dessin. Une queue immense écraserait le pic : on s'arrête à dix fois l'écart entre quartiles."""
+    room = 10 * (q3 - q1)
+    if room <= 0 or hi - lo <= 4 * room:
+        return lo, hi, False
+    return max(lo, q1 - room), min(hi, q3 + room), True
+
+
 def _histogram(values, weights, atom=0.01):
     """Densité par intervalle, sur la partie centrale (99,9 %) de la loi."""
     c = np.cumsum(weights)
     lo = values[np.searchsorted(c, 0.0005)]
     hi = values[min(np.searchsorted(c, 0.9995), len(values) - 1)]
+    lo, hi, cut = _readable(lo, *(values[np.searchsorted(c, q)] for q in (.25, .75)), hi)
     # Une masse ponctuelle (ex. max(X, 0)) écraserait l'histogramme : on la sort.
     heavy = weights > atom
     atoms = [[float(v), float(w)] for v, w in zip(values[heavy], weights[heavy])]
@@ -48,7 +66,8 @@ def _histogram(values, weights, atom=0.01):
     width = edges[1] - edges[0]
     cdf = c[np.clip(np.searchsorted(values, edges[1:], side="right") - 1, 0, len(c) - 1)]
     return {"kind": "histogram", "x": ((edges[1:] + edges[:-1]) / 2).tolist(), "width": width,
-            "y": (h / width).tolist(), "cdf": np.minimum(cdf, 1).tolist(), "atoms": atoms}
+            "y": (h / width).tolist(), "cdf": np.minimum(cdf, 1).tolist(), "atoms": atoms,
+            **({"cut": float(weights[(values < lo) | (values > hi)].sum())} if cut else {})}
 
 
 class Discrete(Law):
@@ -130,7 +149,9 @@ class Continuous(Law):
     empiler des mélanges de mélanges à l'infini.
     """
 
-    def __init__(self, F, lo, hi, *, mean=None, std=None, normal=None, gamma=None, family=None, cost=1):
+    def __init__(self, F, lo, hi, *, mean=None, std=None, normal=None, gamma=None, family=None, cost=1, S=None):
+        """S : P(X > x) calculée directement, quand on l'a. 1 − F perd tout en dessous de 10⁻¹⁶."""
+        self.S = S
         self.F, self.lo, self.hi, self.cost = F, float(lo), float(hi), cost
         self._mean, self._std = mean, std
         self.normal, self.gamma = normal, gamma   # (mu, sigma) ; (forme, échelle)
@@ -142,12 +163,13 @@ class Continuous(Law):
     def make_normal(cls, mu, sigma):
         from scipy.special import ndtr
         return cls(lambda x: ndtr((np.asarray(x, float) - mu) / sigma), -np.inf, np.inf,
-                   mean=mu, std=sigma, normal=(mu, sigma))
+                   mean=mu, std=sigma, normal=(mu, sigma), S=lambda x: ndtr((mu - np.asarray(x, float)) / sigma))
 
     @classmethod
     def make_gamma(cls, shape, scale):
         return cls(lambda x: gammainc(shape, np.maximum(x, 0) / scale), 0, np.inf,
-                   mean=shape * scale, std=np.sqrt(shape) * scale, gamma=(shape, scale))
+                   mean=shape * scale, std=np.sqrt(shape) * scale, gamma=(shape, scale),
+                   S=lambda x: gammaincc(shape, np.maximum(x, 0) / scale))
 
     @classmethod
     def from_quantile(cls, Q, lo=None, hi=None, **more):
@@ -166,13 +188,16 @@ class Continuous(Law):
             family = "uniform", (float(lo), float(hi))
         if family is None and d.dist.name == "beta" and len(d.args) == 2 and not d.kwds:
             family = "beta", d.args
-        return cls(d.cdf, lo, hi, mean=float(d.mean()), std=float(d.std()), family=family)
+        return cls(d.cdf, lo, hi, mean=float(d.mean()), std=float(d.std()), family=family, S=d.sf)
 
     def cdf(self, x):
         return np.clip(self.F(np.asarray(x, float)), 0, 1)
 
+    def sf(self, x):
+        return np.clip(self.S(np.asarray(x, float)), 0, 1) if self.S else 1 - self.cdf(x)
+
     def sf_ge(self, x):
-        return float(1 - self.cdf(x))
+        return float(self.sf(x))
 
     def quantile(self, p):
         p = np.asarray(p, float)
@@ -229,12 +254,13 @@ class Continuous(Law):
         return self._moments()[1]
 
     def plot(self):
-        lo, hi = self.quantile(np.array([0.001, 0.999]))
+        lo, q1, q3, hi = self.quantile(np.array([0.001, 0.25, 0.75, 0.999]))
+        lo, hi, cut = _readable(lo, q1, q3, hi)
         e = np.linspace(lo, hi, 201)
         F = self.cdf(e)
         return {"kind": "density", "x": ((e[1:] + e[:-1]) / 2).tolist(), "width": e[1] - e[0],
                 "y": (np.diff(F) / (e[1] - e[0])).tolist(),
-                "cdf": ((F[1:] + F[:-1]) / 2).tolist(), "atoms": []}
+                "cdf": ((F[1:] + F[:-1]) / 2).tolist(), "atoms": [], **({"cut": float(1 - F[-1] + F[0])} if cut else {})}
 
 
 def _spread_error(x, parts):

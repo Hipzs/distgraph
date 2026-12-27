@@ -96,3 +96,31 @@ Ce que la vague change dans la méthode :
 - **Un énoncé ne doit pas reprendre les réglages d'origine d'un bloc** : la réponse sortait sans rien régler (10 pièces, 3 appels).
 - **Les pièges sont utiles** : une erreur courante (« ≥ » pour « > », le contraire) a maintenant sa propre explication.
 - Le titre du témoin `trajet` était contraire à sa question ; il a changé, pas son énoncé.
+
+### Vague 2 : vérifier les corrections (3 agents neufs)
+
+16 exercices faits, 16 réussis. Nombre de gestes sur les exercices communs aux deux vagues :
+
+| Profil | Vague 1 | Vague 2 | Lecture |
+|---|---|---|---|
+| Lycée, téléphone (4 exercices) | 136 | 103 | un quart de moins ; la recherche et la place des blocs aident |
+| Collège, ordinateur (3 exercices) | 82 | 84 | pas de changement |
+| Master, ordinateur (4 exercices) | 130 | 162 | non comparable : on lui demandait cette fois de tout vérifier |
+
+Un seul agent par case : ces écarts donnent une direction, pas une mesure.
+
+| Défaut confirmé | Vu par | Corrigé |
+|---|---|---|
+| Normale(0, 1) > 9 : « 0 %, exact » | master | la queue droite est calculée directement ; sans calcul sûr, le bloc simule et donne une borne |
+| « Trouver un réglage » vise une moyenne qui n'existe pas | master | refusé |
+| Densité d'un quotient écrasée par sa queue | master, experts (vague 1) | dessin centré, part laissée dehors annoncée |
+| Même fil sur A et B : A < A simulé | master | 0 ou 1, exact |
+| Lettres X et Y du développement inversées avec « < » | master | annoncées en tête |
+| « Tout voir » disparu sur téléphone, **à cause d'une correction de la vague 1** | lycée | rétabli |
+| Moyenne avec variables plus affichée, **à cause de l'action 52** | contrôle interne | rétablie |
+| Exemple gris du champ égal à une mauvaise réponse | collège | neutre |
+
+Ce que la vague change dans la méthode :
+
+- **Deux corrections avaient cassé autre chose.** Après une correction d'affichage, refaire les essais du téléphone et ceux avec variables.
+- **Demander de piéger l'outil rapporte plus que les exercices** : les trois défauts de calcul viennent de là.

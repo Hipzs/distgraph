@@ -14,7 +14,7 @@ NAMES = {"ln": "log", "racine": "sqrt", "log10": "log10", **{n: n for n in PLAIN
 MANY = {"min": "minimum", "max": "maximum", "si": "where"}
 BIN = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*", ast.Div: "/"}
 CMP = {ast.Gt: ">", ast.GtE: ">=", ast.Lt: "<", ast.LtE: "<="}
-HELP = "Tu peux écrire + − * / ^, des parenthèses, sqrt, exp, ln, log10, abs, sin, cos, min, max, et si(A > 3; B; C)."
+HELP = "Tu peux écrire + − * / ^, des parenthèses, sqrt, exp, ln, log10, abs, sin, cos, min, max, π, et si(A > 3; B; C)."
 
 
 def function_of(name, x):
@@ -104,7 +104,7 @@ def rewrite(text, ports, variables):
     try:
         out = go(ast.parse(source, mode="eval").body)
     except (SyntaxError, RecursionError, MemoryError):
-        raise ValueError(f"Formule incomprise. {HELP}") from None
+        raise ValueError(f"Formule incomprise : mets * entre deux facteurs, comme π*A^2. {HELP}") from None
     idle = [k for k, v in ports.items() if v and k not in used]
     if idle:
         raise ValueError(f"L'entrée « {idle[0]} » est branchée mais n'apparaît pas dans la formule.")

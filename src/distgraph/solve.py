@@ -166,6 +166,11 @@ def solve(graph, node_id, name, target, budget=BUDGET, stat="mean", level=None):
     if built.is_complex or built.dim:
         raise ValueError("La recherche porte sur un nombre réel : prends un module, un élément ou un résumé.")
 
+    if stat in ("mean", "std"):
+        graph.evaluate(n_samples=1000)
+        if graph._no_mean(built):
+            raise ValueError("Ce quotient n'a pas de moyenne : vise plutôt un quantile ou une probabilité.")
+
     def at(v):
         return turned(graph, {name: v})
 

@@ -1557,7 +1557,7 @@ function addBeside(type, { id, port, out }) {
 }
 /** Décale la vue, et recule s'il le faut, juste assez pour voir ces blocs ensemble. */
 function reveal(...ids) {
-  const edge = 24, boxes = ids.map(id => layer.querySelector(`[data-id="${id}"]`)), w = canvas.clientWidth, top = $("#over").offsetHeight, h = canvas.clientHeight - top - (small.matches ? 64 : 32);          // le bandeau occupe le haut, la légende le bas
+  const edge = 24, boxes = ids.map(id => layer.querySelector(`[data-id="${id}"]`)), w = canvas.clientWidth, top = $("#over").offsetHeight, h = canvas.clientHeight - top - (small.matches ? 48 : 32);          // le bandeau occupe le haut, la légende le bas
   const x0 = Math.min(...boxes.map(b => b.offsetLeft)), y0 = Math.min(...boxes.map(b => b.offsetTop)), x1 = Math.max(...boxes.map(b => b.offsetLeft + b.offsetWidth)), y1 = Math.max(...boxes.map(b => b.offsetTop + b.offsetHeight));
   const k = Math.min(small.matches ? 1 : view.k, Math.max(0.35, Math.min((w - 2 * edge) / (x1 - x0), (h - 2 * edge) / (y1 - y0))));
   const place = (at, from, size, room) => { const start = at + from * k; return start < edge || size * k > room - 2 * edge ? edge - from * k : Math.min(at, room - edge - size * k - from * k); };
@@ -2324,6 +2324,7 @@ function detail() {
     parts.push(event ? el("div", { className: "stats two" }, el("div", {}, el("span", {}, "Probabilité"), el("b", {}, eventChance(r))), r.exact ? el("div", {}, el("span", {}, "Valeur précise"), el("b", {}, fmt(r.mean, 6))) : el("div", {}, el("span", {}, "Erreur type"), el("b", {}, bound(r) ? "—" : "± " + chance(r.stderr)))) : el("div", { className: "stats" }, stat("Moyenne 𝔼", r.mean), ...spread), ...(r.unit ? [el("p", {}, `Résultat en ${r.unit}. Les courbes et les autres chiffres sont dans cette unité, sans préfixe.`)] : []), ...(r.adc ? converted(r.adc) : []), ...formulas);
     const btn = (m, l) => { const x = el("button", { "aria-pressed": mode === m }, l); x.onclick = () => { mode = m; inspect(); }; return x; };
     parts.push(el("div", { className: "modes" }, btn("y", r.plot.kind === "bars" ? "Probabilités" : "Densité"), btn("cdf", "Cumul")), chart(r.plot));
+    if (r.plot.cut) parts.push(el("p", {}, `Hors du dessin : ${pct(r.plot.cut)} des valeurs, très loin du centre.`));
     if (r.plot.atoms?.length) parts.push(el("h2", {}, "Masses ponctuelles, hors courbe"),
       el("div", { className: "scroll" }, table(["x", "P(X = x)"], r.plot.atoms.map(([x, p]) => [fmt(x), pct(p)]))));
     parts.push(el("p", {}, r.exact ? "Calcul exact." : `Simulé sur ${r.n.toLocaleString("fr-FR")} tirages${r.even ? ", répartis régulièrement pour réduire l'erreur" : ""}.${r.no_mean ? "" : ` Erreur type sur 𝔼 : ${fmt(r.stderr, 2)}.`}`), warning(r));
@@ -2720,7 +2721,7 @@ function showExample(type, k = 0) {
 /** L'onglet d'un exercice : celui qui existe déjà, ou un nouveau, vide. */
 function openExercise(e) {
   if (small.matches) sheet("");
-  bar.show("Probabilités");          // les blocs à poser sont là
+  if (!small.matches) bar.show("Probabilités");          // les blocs à poser sont là ; sur téléphone, le ruban prendrait les boutons du haut
   const open = tabs.find(t => t.exercise === e.id);
   if (open) return open === tab ? X.bar(e.id) : switchTo(open);
   const t = Object.assign(newTab(freeTab(e.title.slice(0, 40))), { exercise: e.id });
@@ -2858,6 +2859,7 @@ if (web) {
   };
   web.onProgress(text => status(text));
 }
+$("#legend button").onclick = () => $("#legend").classList.toggle("open");
 assistant();
 load(first);
 if (got) received(got);

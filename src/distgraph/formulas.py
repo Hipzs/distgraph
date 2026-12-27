@@ -318,6 +318,8 @@ def describe(node, solver):
     pivot = solver._shared(node, {})
     if pivot is not None and isinstance(solver.law(pivot), Continuous):
         return [r"P(C) = P(X \in I),\; I \text{ : les valeurs de } X \text{ qui rendent la condition vraie}"] + _where(solver.law(pivot))
+    if pivot is not None and not isinstance(law, Discrete):
+        return [r"P(Y \le y) = \sum_s P(S=s) \, P(Y \le y \mid S=s)", r"S = \text{tirage partagé entre les entrées}"]
     if pivot is not None:
         return [r"P(Y=y) = \sum_s P(S=s) \, P(Y=y \mid S=s)", r"S = \text{tirage partagé entre les entrées}"]
     laws = [solver.law(i) for i in node.inputs]

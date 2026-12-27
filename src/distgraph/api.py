@@ -63,7 +63,7 @@ def evaluate(body, file):
     q = body.get("query")
     if q and "quantiles" in out.get(q["node"], {}):
         law, x = graph.laws[q["node"]], float(q["x"])
-        out[q["node"]]["query"] = {"x": x, "le": float(law.cdf(x)), "ge": law.sf_ge(x), "gt": float(1 - law.cdf(x)), "lt": 1 - law.sf_ge(x)}
+        out[q["node"]]["query"] = {"x": x, "le": float(law.cdf(x)), "ge": law.sf_ge(x), "gt": float(law.sf(x)), "lt": 1 - law.sf_ge(x)}
     return {"results": out, "python": graph.to_python(file)}
 
 
@@ -155,7 +155,17 @@ def learn(body):
 def derive(body):
     """Calcul développé d'un bloc, étape par étape."""
     from .derivation import derive as run
-    return run(Graph(body["graph"]).variable(body["node"]))
+    graph, i = Graph(body["graph"]), body["node"]
+    out = run(graph.variable(i))
+    node = graph.nodes.get(i, {})
+    wires = [graph.wires[i].get(port, []) for port in (0, 1)] if node.get("type") == "compare" else [[], []]
+    if all(wires):          # le développement écrit X et Y ; les ports s'appellent A et B
+        ports = [f"l'entrée {p} (« {graph.nodes[w[0]]['name']} »)" for p, w in zip("AB", wires) if w[0] in graph.nodes]
+        if str(node.get("params", {}).get("op", ">")).startswith("<"):
+            ports.reverse()
+        if len(ports) == 2:
+            out["steps"].insert(0, {"title": "Les lettres", "text": f"X est {ports[0]}, Y est {ports[1]}.", "lines": []})
+    return out
 
 
 def recipe(body):

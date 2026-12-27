@@ -311,3 +311,6 @@ header .ico { width: 18px; height: 18px; } header #undo .short, header #redo .sh
 .steps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 3px; } .steps li { color: var(--ink-2); } .steps li.now { color: var(--ink); font-weight: 600; } .steps li.ok { color: var(--c6); }
 @media (max-width: 760px) { .steps li:not(.now) { display: none; } }
 #tabs .plus { position: sticky; right: 0; background: var(--surface); }
+#legend button { display: none; pointer-events: auto; }
+@media (max-width: 760px) { #legend { right: auto; max-width: calc(100% - 24px); } #legend button { display: block; } #legend:not(.open) span { display: none; } #legend:not(.open) { padding: 0; background: none; }
+  body[data-sheet="detail"] #look .actions, body[data-sheet="palette"] #look .actions { display: none; } }
