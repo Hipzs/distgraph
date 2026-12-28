@@ -123,7 +123,7 @@ Un seul agent par case : ces écarts donnent une direction, pas une mesure.
 | Même fil sur A et B : A < A simulé | master | 0 ou 1, exact |
 | Lettres X et Y du développement inversées avec « < » | master | annoncées en tête |
 | « Tout voir » disparu sur téléphone, **à cause d'une correction de la vague 1** | lycée | rétabli |
-| Moyenne avec variables plus affichée, **à cause de l'action 52** | contrôle interne | rétablie |
+| Moyenne avec variables plus affichée, **à cause de l'action « Moyenne et écart-type en clair »** | contrôle interne | rétablie |
 | Exemple gris du champ égal à une mauvaise réponse | collège | neutre |
 
 Ce que la vague change dans la méthode :
