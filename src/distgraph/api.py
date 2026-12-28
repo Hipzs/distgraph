@@ -55,11 +55,11 @@ SNR_EXAMPLE = {
 }
 
 
-def evaluate(body, file):
+def evaluate(body, file, emit=None):
     graph = Graph(body["graph"])
     # Un brouillon suffit pendant qu'on modifie ; le calcul complet suit.
     seed, draws = _settings(graph)
-    out = graph.summaries(n_samples=min(DRAFT_SAMPLES, draws) if body.get("draft") else draws, seed=seed)
+    out = graph.summaries(emit, bool(body.get("plain")), n_samples=min(DRAFT_SAMPLES, draws) if body.get("draft") else draws, seed=seed)
     q = body.get("query")
     if q and "quantiles" in out.get(q["node"], {}):
         law, x = graph.laws[q["node"]], float(q["x"])
@@ -187,13 +187,15 @@ ROUTES = {f"/api/{name}": f for name, f in {"matrix": read_matrix, "solve": solv
                                             "influence": influence, "ignorance": ignorance, "proof": proof, "optimize": optimize, "export": export, "table": table, "recipe": recipe}.items()}
 
 
-def handle_json(path, text):
-    """Point d'entrée de la version web : JSON (ou CSV) en texte, erreurs comprises."""
+def handle_json(path, text, emit=None):
+    """Point d'entrée de la version web : JSON (ou CSV) en texte, erreurs comprises.
+    `emit(texte)` reçoit l'aperçu de chaque bloc pendant le calcul."""
     body = json.loads(text)
+    part = lambda i, r: emit(json.dumps({i: r}, allow_nan=False))
     try:
         if path == "/api/sample":
             return json.dumps({"ok": sample(body)})
-        out = ROUTES.get(path, lambda b: evaluate(b, "projet.json"))(body)
+        out = ROUTES.get(path, lambda b: evaluate(b, "projet.json", part if emit else None))(body)
         return json.dumps({"ok": out}, allow_nan=False)
     except (ValueError, KeyError, TypeError) as e:
         return json.dumps({"error": str(e) or "Requête invalide."})

@@ -27,10 +27,15 @@ onmessage = async ({ data: { id, path, body } }) => {
   try { ({ py, handle } = await ready); }
   catch { return postMessage({ id, error: "Python n'a pas pu démarrer : vérifie ta connexion, puis recharge la page." }); }
   // Le calcul formel ne sert qu'aux variables, aux développements et aux règles nouvelles : il est chargé à ce moment-là.
+  const early = text => postMessage({ id, early: JSON.parse(text) });
+  // Première fois avec des variables : les nombres d'abord, sans attendre le calcul formel.
+  if (path === "/api/evaluate" && !symbolic && JSON.parse(body).graph.variables?.length) {
+    try { const r = JSON.parse(handle(path, JSON.stringify({ ...JSON.parse(body), plain: true }), early)); if (r.ok) postMessage({ id, early: r.ok.results }); } catch { /* le calcul complet dira pourquoi */ }
+  }
   if (path === "/api/learn" || path === "/api/derive" || path === "/api/export" && JSON.parse(body).kind === "tex" || (path === "/api/evaluate" || path === "/api/solve") && JSON.parse(body).graph.variables?.length) {
     try { await (symbolic ??= load(py)); }
     catch { symbolic = null; return postMessage({ id, error: "Le calcul des formules n'a pas pu être chargé : vérifie ta connexion." }); }
   }
-  try { postMessage({ id, ...JSON.parse(handle(path, body)) }); }
+  try { postMessage({ id, ...JSON.parse(path === "/api/evaluate" ? handle(path, body, early) : handle(path, body)) }); }
   catch { postMessage({ id, error: "Calcul interrompu, sans doute par manque de mémoire : réduis le projet." }); }
 };

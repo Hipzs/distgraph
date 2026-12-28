@@ -5,7 +5,9 @@ let next = 0, progress = () => {}, last = "", broken = null;
 
 worker.onmessage = ({ data }) => {
   if (data.progress !== undefined) { last = data.progress; return progress(last); }
-  const [ok, no] = waiting.get(data.id); waiting.delete(data.id);
+  const [ok, no, early] = waiting.get(data.id);
+  if (data.early) return early?.(data.early);
+  waiting.delete(data.id);
   data.error === undefined ? ok(data.ok) : no(new Error(data.error));
 };
 worker.onerror = () => {
@@ -27,10 +29,11 @@ const store = async (mode, f) => {
   return new Promise((ok, no) => { t.oncomplete = () => ok(r.result); t.onerror = t.onabort = () => no(new Error("Stockage du navigateur plein ou indisponible.")); });
 };
 
-export async function call(path, body) {
+/** `early` reçoit { bloc: aperçu } au fur et à mesure du calcul. */
+export async function call(path, body, early) {
   if (path === "/api/save") return store("readwrite", s => s.put(body.graph, "projet"));
   if (broken) throw broken;
-  return new Promise((ok, no) => { waiting.set(++next, [ok, no]); worker.postMessage({ id: next, path, body: JSON.stringify(body) }); });
+  return new Promise((ok, no) => { waiting.set(++next, [ok, no, early]); worker.postMessage({ id: next, path, body: JSON.stringify(body) }); });
 }
 export async function project() {
   const base = await (await fetch("project.json")).json();

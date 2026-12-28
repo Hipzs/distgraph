@@ -257,15 +257,32 @@ class Graph:
         self._check_events(out)
         return {**out, **{p: self._cause(p) if isinstance(out[i], ValueError) else out[i] for p, i in self.ports.items()}}
 
-    def summaries(self, **options):
-        """Tout ce que l'interface affiche, par bloc."""
+    def _early(self, emit):
+        """Envoie chaque bloc ordinaire dès que sa loi est connue ; le résumé complet suit, une fois tout calculé."""
+        self._build()
+        shown = {self.real(i) for i in [*self.top, *self.ports]} if self.ports else set(self.nodes)
+        order = [i for i, v in self._built.items() if i in shown and not isinstance(v, ValueError)]
+
+        def each(k, law):
+            i = order[k]
+            block, rv = BLOCKS[self.nodes[i]["type"]], self._built[i]
+            if i not in self.top or block.report or rv.op in ("versus", "metric", "detect", "given", "threshold", "convert") or not law.exact and block.type in ("compare", "logic"):
+                return          # ces blocs montrent plus que leur loi : ils attendent leur résumé
+            unit = units.name(self.dims.get(i))
+            emit(i, law.summary() | {"iid": False, "formula": [], "expectation": "", "early": True} | ({"unit": unit} if unit else {}))
+        return each
+
+    def summaries(self, emit=None, plain=False, **options):
+        """Tout ce que l'interface affiche, par bloc. `emit(id, résumé)` : un aperçu de chacun au fur et à mesure.
+        `plain` : sans les formules écrites avec les variables, donc sans SymPy."""
         out, literal = {}, None
-        if self.variables:
+        written = self.variables and not plain
+        if written:
             from .expected import Expected
             from .literal import LiteralSolver, describe_literal      # charge sympy
-        self.laws = self.evaluate(**options)
+        self.laws = self.evaluate(**options, **({"each": self._early(emit)} if emit else {}))
         nature, tails = Nature(self.solver), Tails(self.solver)
-        if self.variables:
+        if written:
             literal = LiteralSolver(self.solver)
             expected = Expected(literal)
         scoped = {self.real(i) for i in self.scoped}

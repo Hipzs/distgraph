@@ -9,6 +9,7 @@ import reports, { pad } from "./report.js";
 import studies from "./study.js";
 import * as units from "./units.js";
 import ribbon from "./ribbon.js";
+import picker from "./picker.js";
 import columnFields, { columnsOf } from "./table.js";
 import { icon } from "./icons.js";
 import exercises from "./exercises.js";
@@ -90,8 +91,8 @@ const node = id => graph.nodes.find(n => n.id === id);
 // Deux moteurs possibles : le serveur local, ou Python dans le navigateur (site web).
 const web = document.documentElement.dataset.mode === "web" ? await import("./web.js") : null;
 const saved = web ? "Enregistré dans ce navigateur" : "Enregistré";
-async function post(path, body) {
-  if (web) return web.call(path, body);
+async function post(path, body, early) {
+  if (web) return web.call(path, body, early);
   let r;
   try {
     r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -106,22 +107,22 @@ function download(text, name, type) {
   el("a", { href: url, download: name }).click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-function status(text, bad = false) { $("#status").textContent = text; $("#status").title = text; $("#status").className = bad ? "bad" : ""; }
+function status(text, bad = false) { $("#status").textContent = text; $("#status").title = text; $("#status").className = bad ? "bad" : text === "Enregistré" ? "quiet" : ""; }
 
 // --- petits écrans : la palette et le détail s'ouvrent par-dessus le graphe -------------
 const small = matchMedia("(max-width: 760px), (max-height: 500px) and (pointer: coarse)");
 function sheet(name) {
   document.body.dataset.sheet = name;
   if (name === "detail") $("#inspector").scrollTop = 0;
-  for (const s of ["palette", "detail"]) $("#show-" + s).setAttribute("aria-pressed", s === name);
+  $("#show-detail").setAttribute("aria-pressed", name === "detail"); around();
 }
-for (const s of ["palette", "detail"]) $("#show-" + s).onclick = () => sheet(document.body.dataset.sheet === s ? "" : s);
+$("#show-detail").onclick = () => sheet(document.body.dataset.sheet === "detail" ? "" : "detail");
 // Amène un bloc à une taille lisible.
 function zoomTo(id) {
   const box = layer.querySelector(`[data-id="${id}"]`);
   if (!box) return;
   const w = canvas.clientWidth, bar = $("#over").offsetHeight, k = Math.min(1, (w - 48) / box.offsetWidth);
-  view = { k, x: w / 2 - (box.offsetLeft + box.offsetWidth / 2) * k, y: bar + Math.max(12, (canvas.clientHeight - bar - box.offsetHeight * k) / 2) - box.offsetTop * k };
+  view = { k, x: w / 2 - (box.offsetLeft + box.offsetWidth / 2) * k, y: bar + Math.max(12, (canvas.clientHeight - bar - 66 - box.offsetHeight * k) / 2) - box.offsetTop * k };
   applyView();
 }
 
@@ -142,12 +143,12 @@ function load(t) {
   tab = t; evalRun++; clearTimeout(evalTimer);        // un calcul en route pour l'autre onglet est ignoré
   ({ root, past, future, snapshot, selected, inside, results, known } = t);
   graph = inside.length ? root.custom[inside.at(-1)] : root;
-  asked = {}; shown = {}; S.forget(); arm(null); for (const k in sweeps) delete sweeps[k]; pick(null); register(); $("#look").hidden = true;
+  asked = {}; shown = {}; S.forget(); arm(null); for (const k in sweeps) delete sweeps[k]; pick(null); register(); $("#look").hidden = true; $("#look").className = "";
   $("#undo").disabled = !past.length; $("#redo").disabled = !future.length; $("#empty").hidden = graph.nodes.length > 0;
   if (t.exercise) X.bar(t.exercise);
   render(); renderTabs();
   if (t.view) { view = t.view; applyView(); } else fit();
-  schedule();
+  schedule(0);
 }
 function switchTo(t) { if (t === tab) return; park(); if (small.matches) sheet(""); load(t); store(0); }
 function openTab(t) { park(); tabs.splice(tabs.indexOf(tab) + 1, 0, t); switchTo(t); }
@@ -288,9 +289,10 @@ async function learn(id) {
   learning = false; sought = null;
   showBusy(); inspect();
 }
-function schedule() {
+/** Attend la fin de la frappe ; à l'ouverture d'un onglet, rien à attendre. */
+function schedule(wait = 150) {
   computing = true; showBusy(); X.progress();
-  clearTimeout(evalTimer); evalTimer = setTimeout(compute, 150);
+  clearTimeout(evalTimer); evalTimer = setTimeout(compute, wait);
 }
 async function compute() {
   const run = ++evalRun, x = asked[selected];
@@ -301,7 +303,12 @@ async function compute() {
     for (const draft of passes) {
       if (!draft && passes.length > 1) await new Promise(ok => setTimeout(ok, 400));
       if (run !== evalRun) return;
-      const now = C.causes(graph, root.custom), r = await post("/api/evaluate", { graph: payload(), query, draft });
+      const now = C.causes(graph, root.custom), r = await post("/api/evaluate", { graph: payload(), query, draft }, part => {
+        // Chaque bloc s'affiche dès qu'il est prêt, sans attendre les autres.
+        if (run !== evalRun || inside.length) return;
+        for (const [id, one] of Object.entries(part)) if (node(id) && (pending(node(id), now) || results[id]?.early)) { results[id] = one; known = { ...known, [id]: now[id] }; showResult(node(id)); }
+        showBusy();
+      });
       if (run !== evalRun) return;
       ({ results, python } = r);
       if (!draft) { computing = false; known = now; }
@@ -1116,7 +1123,7 @@ function add(type, at) {
   const b = blocks[type], r = canvas.getBoundingClientRect();
   if (!at) { const less = tighten(); insert(type, b.label, defaults(b), ...freeSpot(b)); return showNew(less); }
   insert(type, b.label, defaults(b), (at[0] - r.x - view.x) / view.k - 124, (at[1] - r.y - view.y) / view.k - 16);
-  if (small.matches) { sheet(""); zoomTo(selected); }
+  if (small.matches) { sheet(""); reveal(selected); }
 }
 // Groupes de la colonne de gauche : repliables, et ce choix reste dans ce navigateur.
 const FOLDS = "distgraph-replis", LATER = new Set(["Toutes les lois", "Processus stochastiques", "Valeurs extrêmes", "Fiabilité et risque", "Signal et transmission"]);        // chapitres repliés au départ
@@ -1272,7 +1279,7 @@ function connect(from, to, port, out = 0) {
 function select(id) {
   selected = id;
   document.querySelectorAll(".node").forEach(e => e.classList.toggle("selected", e.dataset.id === id));
-  inspect();
+  inspect(); around();
 }
 
 function render() {
@@ -1525,6 +1532,7 @@ function unplug(e, touch) {
   cut = null; graph.edges.splice(graph.edges.indexOf(e), 1); status(""); changed();
 }
 function drawWires() {
+  around();
   wires.replaceChildren(...graph.edges.map(e => {
     const d = curve(portAt(e.from, `.out[data-out="${e.out ?? 0}"]`), portAt(e.to, `[data-port="${e.port}"]`));
     const t = guess(e.from, e.out), hit = svg("path", { d, class: "wire-hit" }), g = svg("g");
@@ -1545,7 +1553,7 @@ function fit() {
   const [x0, y0] = [0, 1].map(i => Math.min(...boxes.map(b => b[i])));
   const [x1, y1] = [2, 3].map(i => Math.max(...boxes.map(b => b[i])));
   const { width: w, height, top } = canvas.getBoundingClientRect(), chat = $("#chat"), bar = $("#over").offsetHeight;
-  const h = (chat.hidden ? height : Math.max(160 + bar, chat.getBoundingClientRect().top - top)) - bar;      // au-dessus de l'assistant
+  const h = (chat.hidden ? height - (small.matches ? 62 : 0) : Math.max(160 + bar, chat.getBoundingClientRect().top - top)) - bar;      // au-dessus de l'assistant
   const k = Math.max(0.2, Math.min(1, (w - 60) / (x1 - x0), (h - 60) / (y1 - y0)));
   view = { k, x: (w - (x1 + x0) * k) / 2, y: bar + (h - (y1 + y0) * k) / 2 };
   applyView();
@@ -1610,7 +1618,7 @@ function tapPort(id, port) {
   from.out ? connect(from.id, id, +port.dataset.port, +from.port.dataset.out) : connect(id, from.id, +from.port.dataset.port, +port.dataset.out);
 }
 canvas.addEventListener("pointerdown", e => {
-  if (e.button || e.target.closest(".wire-hit, #over")) return;
+  if (e.button || e.target.closest(".wire-hit, #over, #around > *")) return;
   const box = e.target.closest(".node"), port = e.target.closest(".port");
   if (box && (picked || e.shiftKey && !port && !e.target.closest("input, select, button"))) {
     e.preventDefault();
@@ -1619,7 +1627,7 @@ canvas.addEventListener("pointerdown", e => {
   }
   if (port) return wire(e, box.dataset.id, port);
   if (box) {
-    const title = e.target.closest(".name[readonly]"), again = title && e.pointerType !== "mouse" && selected === box.dataset.id && !armed;
+    const title = e.target.closest(".name[readonly]"), again = title && e.pointerType !== "mouse" && selected === box.dataset.id && !armed, was = selected === box.dataset.id;
     if (selected !== box.dataset.id) select(box.dataset.id);
     if (!title && e.target.closest("input, select, button, .keys label")) return;
     let still = true;
@@ -1634,7 +1642,7 @@ canvas.addEventListener("pointerdown", e => {
       changed({ redraw: false, compute: false });
       if (!still || ev.type !== "pointerup") return;
       const input = armed?.out && armed.id !== n.id && freeInput(box);
-      if (input) tapPort(n.id, input); else if (armed?.out && armed.id !== n.id) { status(refusal(n), true); arm(null); } else if (again) setTimeout(rename, 0, title); else if (canvas.classList.contains("far")) setTimeout(zoomTo, 80, n.id);     // après le clic simulé, qui ouvrirait le clavier
+      if (input) tapPort(n.id, input); else if (armed?.out && armed.id !== n.id) { status(refusal(n), true); arm(null); } else if (again) setTimeout(rename, 0, title); else if (was && canvas.classList.contains("far")) setTimeout(zoomTo, 80, n.id);     // après le clic simulé, qui ouvrirait le clavier
     });
   }
   document.activeElement?.blur();
@@ -1642,8 +1650,38 @@ canvas.addEventListener("pointerdown", e => {
   const start = [e.clientX - view.x, e.clientY - view.y]; let moved = false;
   canvas.classList.add("panning");
   drag(e, ev => { moved ||= Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) > 5; view.x = ev.clientX - start[0]; view.y = ev.clientY - start[1]; applyView(); },
-    ev => { canvas.classList.remove("panning"); if (!moved && ev.type === "pointerup") { arm(null); sheet(""); select(null); } });
+    ev => {
+      canvas.classList.remove("panning");
+      if (moved || ev.type !== "pointerup") return;
+      const twice = performance.now() - tapped.at < 380 && Math.hypot(ev.clientX - tapped.x, ev.clientY - tapped.y) < 34;
+      tapped = twice ? { at: 0, x: 0, y: 0 } : { at: performance.now(), x: ev.clientX, y: ev.clientY };
+      arm(null); sheet(""); select(null);
+      if (twice) picking.open({ x: ev.clientX, y: ev.clientY });          // deux touches sur le fond : la petite fenêtre des blocs
+    });
 });
+let tapped = { at: 0, x: 0, y: 0 };
+/** Autour du bloc choisi, sur téléphone : une flèche « + » de chaque côté pour ajouter un bloc déjà relié, et les gestes courants au-dessus. */
+function around() {
+  const zone = $("#around"), n = node(selected), box = n && layer.querySelector(`[data-id="${n.id}"]`);
+  zone.hidden = !box || !small.matches || !!picked || !!document.body.dataset.sheet;
+  if (zone.hidden) return;
+  if (zone.dataset.id !== n.id) {
+    zone.dataset.id = n.id;
+    const plus = (out, label) => {
+      const b = button("+", e => { const port = out ? box().querySelector(".port.out") : freeInput(box()); if (port) picking.open({ x: e.clientX, y: e.clientY, id: selected, port, out }); }, { className: out ? "after" : "before", "aria-label": label });
+      return b;
+    }, box = () => layer.querySelector(`[data-id="${selected}"]`);
+    zone.replaceChildren(plus(false, "Ajouter un bloc avant"), plus(true, "Ajouter un bloc après"), el("div", { className: "quick" },
+      button("Résultat", () => sheet("detail")), button("Copier", () => { copy([selected]); paste(); }, { title: "Pose une copie du bloc" }), button("Supprimer", () => remove(selected))));
+  }
+  const [before, after, quick] = zone.children, k = view.k, x = view.x + box.offsetLeft * k, y = view.y + box.offsetTop * k, w = box.offsetWidth * k, h = box.offsetHeight * k, W = canvas.clientWidth, H = canvas.clientHeight, top = $("#over").offsetHeight;
+  const put = (e, on, left, at) => { e.hidden = !on; e.style.left = left + "px"; e.style.top = at + "px"; };
+  const port = c => { const p = box.querySelector(c)?.getBoundingClientRect(); return p ? p.top + p.height / 2 - canvas.getBoundingClientRect().top : 0; }, open = [...box.querySelectorAll(".port.in")].some(p => !graph.edges.some(g => g.to === n.id && g.port === +p.dataset.port)), seen = v => v > top - 10 && v < H + 10;
+  const yo = port(".port.out"), yi = port(".port.in");
+  put(before, open && yi && seen(yi) && x > 0, Math.max(2, x - 58), yi - 18); put(after, yo && seen(yo) && x + w < W, Math.min(W - 38, x + w + 22), yo - 18);
+  const over = y - 46 > top ? y - 46 : y + h + 10;
+  put(quick, x + w > 0 && x < W && over > top && over < H - 40, Math.max(6, Math.min(x + w / 2 - quick.offsetWidth / 2, W - quick.offsetWidth - 6)), over);
+}
 /** L'entrée d'un nouveau bloc qui convient le mieux à ce fil : une condition va sur « condition », un entier sur « entier ». */
 function bestInput(type, from, out) {
   const r = results[outKey(from, out)], source = blocks[node(from).type], yes = !out && (source.output ?? "").includes("0 ou 1");
@@ -1666,7 +1704,7 @@ function addBeside(type, { id, port, out }) {
 }
 /** Décale la vue, et recule s'il le faut, juste assez pour voir ces blocs ensemble. */
 function reveal(...ids) {
-  const edge = 24, boxes = ids.map(id => layer.querySelector(`[data-id="${id}"]`)), w = canvas.clientWidth, top = $("#over").offsetHeight, h = canvas.clientHeight - top - (small.matches ? 48 : 32);          // le bandeau occupe le haut, la légende le bas
+  const edge = 24, boxes = ids.map(id => layer.querySelector(`[data-id="${id}"]`)), w = canvas.clientWidth, top = $("#over").offsetHeight, h = canvas.clientHeight - top - (small.matches ? 74 : 32);          // le bandeau occupe le haut, la légende le bas
   const x0 = Math.min(...boxes.map(b => b.offsetLeft)), y0 = Math.min(...boxes.map(b => b.offsetTop)), x1 = Math.max(...boxes.map(b => b.offsetLeft + b.offsetWidth)), y1 = Math.max(...boxes.map(b => b.offsetTop + b.offsetHeight));
   const k = Math.min(small.matches ? 1 : view.k, Math.max(0.35, Math.min((w - 2 * edge) / (x1 - x0), (h - 2 * edge) / (y1 - y0))));
   const place = (at, from, size, room) => { const start = at + from * k; return start < edge || size * k > room - 2 * edge ? edge - from * k : Math.min(at, room - edge - size * k - from * k); };
@@ -2479,10 +2517,10 @@ function assistant() {
   const say = (who, text) => { const p = el("p", { className: who }, text); log.append(p); log.scrollTop = log.scrollHeight; return p; };
   const show = open => {
     chat.hidden = !open;
-    $("#talk").setAttribute("aria-expanded", open); $("#show-chat").setAttribute("aria-pressed", open);
+    $("#talk").setAttribute("aria-expanded", open);
     if (open) { sheet(""); if (!opened) { opened = true; prepare(); } } else { ear?.abort(); window.speechSynthesis?.cancel(); }
   };
-  for (const b of ["#talk", "#show-chat"]) $(b).onclick = () => show(chat.hidden);
+  $("#talk").onclick = () => show(chat.hidden);
   $("#chat-close").onclick = () => show(false);
 
   // Premier usage : le modèle est gros, on ne le télécharge que si la personne le demande.
@@ -2858,6 +2896,9 @@ function openExample(e, more = []) {
   $("#look").replaceChildren(el("p", {}, el("b", {}, e.title + (/[?!]$/.test(e.title) ? " " : ". ")), e.look),
     el("div", { className: "actions" }, ...back, button("Voir le code Python", showCode), ...more), button("×", () => { $("#look").hidden = true; }, { title: "Rester sur cet exemple", "aria-label": "Fermer l'explication", className: "remove" }));
   $("#look").hidden = false;
+  // Sur téléphone, le texte se replie sur deux lignes : le graphe garde l'écran.
+  $("#look").className = small.matches ? "short" : "";
+  $("#look p").onclick = () => small.matches && $("#look").classList.toggle("short");
   fit();              // le bandeau prend de la place en haut
 }
 $("#by-trade").onclick = () => { $("#examples").close(); teach(trades); };
@@ -2917,7 +2958,7 @@ for (const group of new Set(project.examples.map(e => e.group)))
   })));
 $("#file").textContent = project.file; document.title = project.file + " · distgraph";
 // Les mêmes blocs à deux endroits : le ruban sur un grand écran, la liste « + Bloc » sur un téléphone.
-const asBlock = (type, label, help, made = false, family) => ({ id: type, label, help, made, family, make: inner => paletteItem(type, label, help, made, inner) });
+const asBlock = (type, label, help, made = false, family) => ({ block: true, id: type, label, help, made, family, make: inner => paletteItem(type, label, help, made, inner) });
 const asAction = (id, label, help, run) => ({ id, label, help, make: inner => { const b = button("", run, { title: help }); b.append(...inner); return b; } });
 const LEARN = [asAction("exercises", "Exercices", "Des questions du collège à l'expert, avec une réponse vérifiée.", () => teach(X.page)), asAction("example", "Exemples", "Des projets tout prêts pour découvrir.", () => $("#example").click()), asAction("trades", "Usages par métier", "Une question typique de ton métier, et un projet prêt à ouvrir.", () => teach(trades)),
   asAction("guide", "Quelle loi choisir ?", "Quelques questions pour trouver la bonne loi.", () => teach(() => guide("start"))), asAction("sheets", "Fiches des lois", "Chaque loi dans la vie courante, et l'effet de ses réglages.", () => teach(sheets)), asAction("lexicon", "Lexique", "Les mots des probabilités, en une phrase et un dessin.", () => teach(lexicon))];
@@ -2949,26 +2990,54 @@ const EVERYDAY = { mul: "multiplier fois", add: "additionner ajouter total plus"
   geometric: "premier succès essais avant de réussir jusqu'à", hypergeometric: "cartes sans remise urne boules tirer lot loterie", chi2: "chi carré khi2 variance", dataset: "csv excel fichier importer données colonnes", regression: "droite prédire prévoir prix tendance machine learning", logistic: "prédire oui non classer probabilité machine learning", naive_bayes: "spam classer catégorie machine learning", groups: "clusters segments mélange gaussiennes", bootstrap: "rééchantillonner intervalle confiance précision", quality: "erreur score validation croisée précision matrice confusion",
   poisson: "appels par heure pannes clients arrivées", binomial: "pièce pile face succès réussites fois", exponential: "attente bus durée panne", normal: "cloche taille gauss", uniform: "au hasard entre", given: "sachant si on sait", fresh: "relancer nouveau tirage", kth: "troisième deuxième second ranger classer trier rang meilleur", reduce: "troisième ranger classer trier meilleurs somme moyenne maximum étendue", threshold: "dépasse dépassé limite valeur centile", max: "meilleur le plus grand", min: "pire le plus petit premier", repeat: "plusieurs fois moyenne lancers échantillon", linked: "liées liés corrélation ensemble", joint: "corrélation lien liées pearson", mixture: "deux origines fournisseurs", response: "barème tarif", formula: "calcul équation", accelerated: "arrhenius température chaleur chaud vieillir vieillissement four weibull fiabilité", rare: "événement rare une chance sur million milliard", likelihood: "bayes provenance origine a posteriori vient de quelle machine lequel sachant", learned: "bayes a posteriori a priori croyance proportion inconnue", precision: "marge précision sondage", best_order: "stock commande coût manquer gâcher", power: "taille échantillon combien de patients mesures bilatéral" };
 /** D'abord le nom exact, puis un mot du nom, puis un mot de l'explication. */
-function hunt() {
+function search(text) {
   // Un accent tapé compte : « dé » ne doit pas trouver tous les « de ».
-  const typed = seek.value.trim().toLowerCase().normalize("NFC"), form = bare(typed) === typed ? bare : t => t.toLowerCase().normalize("NFC"), q = form(typed);
+  const typed = text.trim().toLowerCase().normalize("NFC"), form = bare(typed) === typed ? bare : t => t.toLowerCase().normalize("NFC"), q = form(typed);
   const starts = t => form(t).split(/[^\p{L}\p{N}]+/u).some(w => w.startsWith(q));
   const score = i => form(i.label) === q ? 0 : starts(i.label) || form(i.label).startsWith(q) ? 1 : q.length > 2 && form(EVERYDAY[i.id] ?? "").includes(q) ? 1.5 : q.length > 2 && (form(i.label).includes(q) || form(i.help).includes(q)) ? 2 : 9;
+  return !q ? [] : everyTool.map(i => [score(i), i]).filter(([s]) => s < 9).sort((a, b) => a[0] - b[0]).slice(0, 14).map(([, i]) => i);
+}
+function hunt() {
+  const q = seek.value.trim(), hits = search(q);
   $("#palette").classList.toggle("hunting", !!q); found.hidden = !q;
   if (!q) return;
-  const hits = everyTool.map(i => [score(i), i]).filter(([s]) => s < 9).sort((a, b) => a[0] - b[0]).slice(0, 14);
-  found.replaceChildren(...(hits.length ? hits.map(([, i]) => drawnItem(i)) : [el("p", {}, `Aucun bloc pour « ${seek.value.trim()} ». Essaie un mot plus court.`)]));
+  found.replaceChildren(...(hits.length ? hits.map(drawnItem) : [el("p", {}, `Aucun bloc pour « ${seek.value.trim()} ». Essaie un mot plus court.`)]));
 }
 seek.oninput = hunt;
+/** Ce bloc peut-il se brancher à cette sortie, ou nourrir cette entrée ? */
+function suits(type, { id, port, out }) {
+  const b = blocks[type], here = node(id);
+  if (!b || !here) return false;
+  const gives = (t, n) => t === "dataset" ? "données" : (blocks[t].output ?? "").includes("0 ou 1") ? "0 ou 1" : n && results[n]?.vector ? "vecteur" : "";
+  const fits = (need, have) => !["données", "0 ou 1", "vecteur"].includes(need) ? have !== "données" : need === have || need === "vecteur" && (have === "données" || type === "vector" || type === "stack");
+  return out ? b.inputs.some(i => fits(i.accepts, gives(here.type, id))) : !b.panel && fits(blocks[here.type].inputs[+port.dataset.port]?.accepts, gives(type));
+}
+const picking = picker({ el, groups: tools, all: everyTool, search, suits, more: () => sheet("palette"),
+  choose: (i, from) => {
+    if (!i.block) return i.make([]).click();
+    if (!from.id) return add(i.id, from.auto ? null : [from.x, from.y]);
+    const box = layer.querySelector(`[data-id="${from.id}"]`), port = box?.querySelector(from.out ? ".port.out" : `.port.in[data-port="${from.port.dataset.port}"]`);
+    if (port) addBeside(i.id, { id: from.id, port, out: from.out });
+  } });
+$("#show-picker").onclick = e => { const r = e.currentTarget.getBoundingClientRect(); sheet(""); picking.shown ? picking.close() : picking.open({ x: innerWidth / 2, y: r.top - 4, auto: true }); };
 $("#palette").addEventListener("click", e => { if (e.target.closest(".item, #found button") && seek.value) { seek.value = ""; hunt(); } });
 // Sur un grand écran, les onglets rejoignent la première ligne et quelques commandes vont dans le ruban.
 for (const id of ["undo", "redo", "choose", "fit", "studies"]) { const b = $("#" + id), text = b.textContent; b.setAttribute("aria-label", text); b.innerHTML = icon(id); b.append(el("span", { className: "short" }, text)); }
-const home = ["studies", "choose", "fit"].map(id => [$("#" + id), document.createComment(id)]);
+const home = ["web", "talk", "example", "studies", "share-it", "photo", "choose", "export-open", "fit"].map(id => [$("#" + id), document.createComment(id)]);
 for (const [b, mark] of home) b.before(mark);
+// Sur téléphone, comme dans draw.io : une seule ligne en haut, et le reste derrière ☰.
+const drawer = $("#drawer"), shut = () => { drawer.hidden = true; $("#more").setAttribute("aria-expanded", false); };
+const key = button("Légende", () => $("#legend").classList.toggle("open"));
+$("#more").onclick = () => { drawer.hidden = !drawer.hidden; $("#more").setAttribute("aria-expanded", !drawer.hidden); };
+drawer.addEventListener("click", e => { if (e.target.closest("button")) shut(); });
+drawer.addEventListener("change", shut);
+addEventListener("pointerdown", e => { if (!drawer.hidden && !drawer.contains(e.target) && !e.target.closest("#more")) shut(); }, true);
 const bar = ribbon({ el, groups: tools, fixed: { "Observer": [...Object.values(views), { node: $("#studies") }], "Sélection": [{ node: $("#choose") }, { node: $("#fit") }] } });
 function place() {
-  if (small.matches) { $("header").after($("#tabs")); for (const [b, mark] of home) { mark.after(b); b.classList.remove("tool"); } }
-  else { $("#file").after($("#tabs")); bar.redraw(); }
+  for (const [b, mark] of home) { mark.after(b); b.classList.remove("tool"); }
+  $("#file").after($("#tabs")); shut(); around();
+  if (small.matches) drawer.append(...["example", "talk", "studies", "choose", "share-it", "photo", "export-open", "web"].map(id => $("#" + id)), key);
+  else { key.remove(); bar.redraw(); }
 }
 place(); small.addEventListener("change", place);
 foldLabel();

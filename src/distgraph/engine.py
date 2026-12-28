@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import math
 import operator
-from functools import reduce
+from functools import lru_cache, reduce
 
 import numpy as np
 from scipy import stats
@@ -2025,13 +2025,24 @@ def _sum_extreme(l, n, k, top):
 
 
 # --- simulation -------------------------------------------------------------
+@lru_cache(512)
+def _straight(node):
+    """La loi d'un « n tirages » dont la formule est connue : un seul tirage au lieu de n, sinon None."""
+    if node.op != "repeat" or node.dim or node.is_complex or node.params["n"] < 1000 or node.params["agg"] not in ("sum", "mean") and node.params["k"] != 1:
+        return None
+    try:
+        return ExactSolver().law(node)
+    except (NotExact, ValueError):
+        return None
+
+
 def _draw_cost(node, memo=None):
     memo = {} if memo is None else memo
     if node in memo:
         return 0
     memo[node] = True
     if node.op == "repeat":
-        return node.params["n"] * _draw_cost(node.inputs[0])
+        return 1 if _straight(node) else node.params["n"] * _draw_cost(node.inputs[0])
     if node.op == "compound":
         try:
             often = max(1.0, ExactSolver().law(node.inputs[0]).mean)
@@ -2081,7 +2092,8 @@ class Sampler:
             spread = _spread(node.params["law"], self.rng, self.n, self.parts) if self.parts else None
             return node.params["draw"](self.rng, self.n) if spread is None else spread
         if node.op == "repeat":
-            return self._repeat(node)
+            law = _straight(node)
+            return self._repeat(node) if law is None else law.quantile(self.rng.random(self.n))
         if node.op == "compound":
             return self._compound(node)
         if node.op == "made":
@@ -2280,14 +2292,16 @@ def _stored(nodes):
     return sum((n.dim or 1) * (1 + n.is_complex) for n in seen)
 
 
-def evaluate(nodes, n_samples=DEFAULT_SAMPLES, seed=0, solver=None):
-    """Loi de chaque nœud, ou l'exception `ValueError` qui l'empêche."""
+def evaluate(nodes, n_samples=DEFAULT_SAMPLES, seed=0, solver=None, each=None):
+    """Loi de chaque nœud, ou l'exception `ValueError` qui l'empêche. `each(rang, loi)` : dès que chacune est prête."""
     solver, out, simulated = solver or ExactSolver(), {}, []
     nodes = list(nodes)
-    for node in nodes:
+    each = each or (lambda i, law: None)
+    for i, node in enumerate(nodes):
         solver.cases = 0
         try:
             out[node] = solver.law(node)
+            each(i, out[node])
         except NotExact:
             simulated.append(node)
         except ValueError as e:
@@ -2304,6 +2318,7 @@ def evaluate(nodes, n_samples=DEFAULT_SAMPLES, seed=0, solver=None):
                 samplers[n] = Sampler(n, seed, PARTS)
             x = samplers[n].sample(node)
             out[node] = VectorSamples(x) if node.dim else ComplexSamples(x) if node.is_complex else Samples(np.broadcast_to(x, n), PARTS)
+            each(nodes.index(node), out[node])
         except ValueError as e:
             out[node] = e
     return [out[node] for node in nodes]

@@ -6,6 +6,7 @@
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="style.css">
 <header>
+  <button id="more" aria-expanded="false" aria-label="Menu">☰</button>
   <strong id="file">distgraph</strong>
   <span id="status" role="status"></span>
   <span class="grow"></span>
@@ -29,8 +30,9 @@
     <div id="over"><div id="inside" hidden></div><div id="pick" role="status" hidden></div><div id="look" role="status" hidden></div></div>
     <svg id="wires"><g id="wire-layer"></g></svg>
     <div id="nodes"></div>
+    <div id="around" hidden></div>
     <p id="legend"><button>Légende</button><span class="t-real"><i></i>réel</span><span class="t-complex"><i></i>complexe</span><span><i class="square"></i>discret</span><span><i class="round"></i>continu</span><span><i class="thick"></i>fil épais : vecteur</span><span class="way by-formula" title="Calculé à partir des formules, sans tirage au hasard">Analytique</span><span class="way by-draws" title="Estimé par des tirages au hasard : le résultat est approché">Monte Carlo</span><span>🧩 fait de blocs plus simples</span></p>
-    <p id="empty" hidden>Ajoute un bloc pour commencer. Pour relier deux blocs, touche la sortie de l'un puis l'entrée de l'autre, ou tire un fil.</p>
+    <p id="empty" hidden>Ajoute un bloc pour commencer : double-clic (ou double toucher) sur le fond. Pour relier deux blocs, touche la sortie de l'un puis l'entrée de l'autre, ou tire un fil.</p>
   </div>
   <section id="chat" aria-label="Assistant" hidden>
     <header><b>Assistant</b><label><input type="checkbox" id="chat-aloud"> Lire les réponses à voix haute</label><button id="chat-close" aria-label="Fermer l'assistant">×</button></header>
@@ -40,7 +42,7 @@
   </section>
   <aside id="inspector" aria-label="Détail du bloc"></aside>
 </main>
-<div id="bar"><button id="show-chat" aria-pressed="false">Assistant</button><button id="show-palette" aria-pressed="false">+ Bloc</button><button id="show-detail" aria-pressed="false">Résultat</button></div>
+<div id="bar"><button id="show-picker" class="main">+ Bloc</button><button id="show-detail" aria-pressed="false">Résultat</button></div>
 <dialog id="code">
   <h2>Le même calcul en Python</h2>
   <pre></pre>
@@ -97,6 +99,8 @@
   <div class="body"></div>
   <form method="dialog"><button type="button" id="learn-back">Retour</button><span class="grow"></span><button>Fermer</button></form>
 </dialog>
+<div id="drawer" role="dialog" aria-label="Menu" hidden></div>
+<div id="picker" role="dialog" aria-label="Ajouter un bloc" hidden></div>
 <div id="tip" hidden></div>
 <script src="app.js" type="module"></script>
 </html>

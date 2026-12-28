@@ -21,7 +21,7 @@ modification ; un nouveau projet démarre avec un exemple. Le serveur n'écoute 
 - Plusieurs blocs à la fois : Maj + glisser sur le fond trace un rectangle (ou bouton « Sélectionner », aussi sur téléphone). Glisser
   l'un des blocs choisis les déplace tous ; le bandeau les réunit, les duplique ou les supprime. Ctrl+A : tout choisir. Échap : terminer.
 - Ruban (grand écran) : quatre thèmes, des groupes d'icônes, et un menu ▾ par groupe avec tous ses blocs. Cliquer ajoute le bloc, glisser le
-  pose où tu veux. Sur téléphone, les mêmes blocs sont dans « + Bloc ».
+  pose où tu veux. Un double-clic sur le fond ouvre une petite fenêtre avec tous les blocs, et une recherche.
 - Clic molette sur un onglet : le fermer (« Le rouvrir » reste proposé).
 - Clic sur une entrée ou une sortie, puis sur un bloc du ruban : le nouveau bloc se pose à côté, déjà relié.
 - Exercices (Apprendre) : « Premiers pas » guide geste par geste ; puis des questions du collège à l'expert, un onglet vide pour chacune, une réponse vérifiée. Voir `METHODE_TEST.md`.
@@ -29,7 +29,7 @@ modification ; un nouveau projet démarre avec un exemple. Le serveur n'écoute 
 - Un événement (« Comparer », « Et, ou »…) affiche sa probabilité : 8,3 %, ou 8,3 × 10⁻³ en dessous de 1 %.
 - Onglets : chaque onglet est un cas à part, avec ses blocs, ses variables et son propre « Annuler ». Cliquer sur l'onglet affiché le renomme.
   « Copier » puis « Coller » marche d'un onglet à l'autre ; une variable du même nom garde la valeur de l'onglet où l'on colle.
-- Sur téléphone : « + Bloc » ouvre la liste, « Résultat » le détail du bloc choisi. Pincer pour zoomer ; toucher une sortie, puis
+- Sur téléphone : touche deux fois le fond, ou « + Bloc », pour ouvrir les blocs. Touche un bloc : « + » de chaque côté en ajoute un déjà relié, « Résultat » ouvre son détail. Le reste est derrière ☰. Pincer pour zoomer ; toucher une sortie, puis
   une entrée, pour relier.
 - Ctrl+C puis Ctrl+V : dupliquer le bloc sélectionné, avec ses réglages mais sans ses fils.
 
@@ -248,6 +248,22 @@ Chaque bloc donne une loi, qui se branche ensuite sur « Comparer A et B » ou u
 | Qualité d'un modèle | `model_quality(t, "Prix")` | erreur sur des lignes jamais vues (5 groupes), courbe ROC, justesse des probabilités |
 
 Au plus 5 000 lignes et 30 colonnes. Une ligne avec une case vide est ignorée, et le bloc le dit.
+
+### Limites
+
+| Quoi | Au plus |
+|---|---|
+| Tirages d'une simulation | 200 000 au départ, réglable de 10 000 à 2 millions ; réduit si le projet est lourd (200 millions de tirages élémentaires, 25 millions de valeurs gardées) |
+| « Tirer des points » | 5 millions de valeurs dans le fichier |
+| Échantillon de n tirages | n = 100 000 |
+| Dimension d'un vecteur | 256 ; 1 024 pour un vecteur réuni à partir de plusieurs lois ; matrice saisie à la main : 12 × 12 |
+| Loi discrète | 50 000 valeurs possibles pour rester exacte |
+| Tableau de données | 5 000 lignes, 30 colonnes, 12 mots différents par colonne |
+| Mesures importées pour trouver une loi | 200 000 par colonne |
+| Blocs d'un projet, blocs composés dépliés | 2 000 |
+| « D'où vient-elle ? », planning | 60 sources, 60 tâches |
+| Marche, chaîne de Markov | 256 pas ; 30 états |
+| Test sur échantillons, impulsions radar, quantification | 2 000 mesures, 256 impulsions, 16 bits |
 
 ### Seuil calculé
 
