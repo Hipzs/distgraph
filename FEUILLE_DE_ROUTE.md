@@ -23,8 +23,10 @@ Une action terminée passe dans « Déjà fait » et perd son numéro ; les autr
 | 11 | Corrélation exacte des petits cas | Deux dés, un dé et le total : une énumération suffit, au lieu d'une simulation. | essais |
 | 12 | Vrai taux de bits faux | Avec le code de Gray, juste aussi quand le signal est très faible. | essais |
 | 13 | Planning en colonnes | Une vraie saisie en tableau, surtout au téléphone. | essais |
+| 14 | Lois géométrique, hypergéométrique et khi-deux | Le nombre d'essais avant un succès ; un tirage sans remise, comme des cartes ; une somme de carrés de lois normales. | autres sites |
+| 15 | Exemple « test médical » | Un projet tout prêt montre pourquoi un test positif peut souvent se tromper quand la maladie est rare. | autres sites |
 
-« note » : donnée par le propriétaire du projet. « essais » : demandée pendant les essais (`METHODE_TEST.md`).
+« note » : donnée par le propriétaire du projet. « essais » : demandée pendant les essais (`METHODE_TEST.md`). « autres sites » : idée venue de sites comparables.
 
 ## Mis de côté
 
