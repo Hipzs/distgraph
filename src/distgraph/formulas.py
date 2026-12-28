@@ -180,6 +180,12 @@ def _discrete_family(law):
             n, q = p
             return [rf"X \sim \mathcal{{B}}({n},\, {num(q)})",
                     rf"P(X=x) = \binom{{{n}}}{{x}} {num(q)}^x \cdot {num(1 - q)}^{{{n}-x}}"]
+        if name == "geom":
+            q, = p
+            return [rf"X \sim \mathcal{{G}}({num(q)})", rf"P(X=x) = {num(q)} \cdot {num(1 - q)}^{{x-1}},\; x \ge 1"]
+        if name == "hypergeom":
+            size, good, n = p
+            return [rf"X \sim \mathcal{{H}}({size},\, {good},\, {n})", rf"P(X=x) = \frac{{\binom{{{good}}}{{x}} \binom{{{size - good}}}{{{n}-x}}}}{{\binom{{{size}}}{{{n}}}}}"]
         if name == "poisson":
             m, = p
             return [rf"X \sim \mathcal{{P}}({num(m)})", rf"P(X=x) = \frac{{{num(m)}^x}}{{x!}} e^{{-{num(m)}}}"]

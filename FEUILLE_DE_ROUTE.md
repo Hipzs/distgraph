@@ -23,8 +23,6 @@ Une action terminée passe dans « Déjà fait » et perd son numéro ; les autr
 | 11 | Corrélation exacte des petits cas | Deux dés, un dé et le total : une énumération suffit, au lieu d'une simulation. | essais |
 | 12 | Vrai taux de bits faux | Avec le code de Gray, juste aussi quand le signal est très faible. | essais |
 | 13 | Planning en colonnes | Une vraie saisie en tableau, surtout au téléphone. | essais |
-| 14 | Lois géométrique, hypergéométrique et khi-deux | Le nombre d'essais avant un succès ; un tirage sans remise, comme des cartes ; une somme de carrés de lois normales. | autres sites |
-| 15 | Exemple « test médical » | Un projet tout prêt montre pourquoi un test positif peut souvent se tromper quand la maladie est rare. | autres sites |
 
 « note » : donnée par le propriétaire du projet. « essais » : demandée pendant les essais (`METHODE_TEST.md`). « autres sites » : idée venue de sites comparables.
 
@@ -45,6 +43,14 @@ Une action terminée passe dans « Déjà fait » et perd son numéro ; les autr
 - **Durées de vie incomplètes** : trouver la loi des pannes même quand certaines pièces marchent encore à la fin de l'essai.
 - **Vérifier ses prévisions** : comparer ce que le projet avait prévu à ce qui s'est passé, et dire s'il était trop optimiste.
 - **Échanger avec Excel** : importer et exporter des lois pour les utiliser dans un tableur ou un autre logiciel.
+
+### Apprentissage sur des données
+
+- **Lois géométrique, hypergéométrique et khi-deux** : le nombre d'essais avant un succès ; un tirage sans remise ; une somme de carrés de lois normales.
+- **Exemple « test médical »** : un projet tout prêt montre pourquoi un test positif se trompe souvent quand la maladie est rare.
+- **Tableau de données et régression linéaire** : coller ou importer un tableau, puis prédire un nombre avec toute sa marge.
+- **Régression logistique et qualité d'un modèle** : prédire oui ou non, et mesurer les erreurs sur des lignes jamais vues.
+- **Bayésien naïf, groupes cachés, bootstrap** : reconnaître une catégorie, retrouver des groupes mélangés, dire à combien près on connaît un résultat.
 
 ### Calculs et blocs
 
@@ -134,5 +140,6 @@ Une action terminée passe dans « Déjà fait » et perd son numéro ; les autr
 | Valeurs extrêmes | Événements très rares, crue du siècle |
 | Fiabilité et risque | Tolérances et Cpk, systèmes de pièces, réparations, essais accélérés, indice β, pertes cumulées et au-delà du pire cas, planning |
 | Signal et transmission | Saturation et quantification, cibles de Swerling, CFAR, taux d'erreur |
+| Apprentissage sur des données | Tableaux CSV et Excel, régressions linéaire et logistique, bayésien naïf, groupes cachés, bootstrap, qualité d'un modèle |
 | Calcul et simulation | Calcul exact quand il existe, tirages stratifiés, calcul à l'envers, meilleur réglage sous contrainte, scénarios, preuve du calcul |
 | Partage | Blocs réutilisables, partage par lien, chiffres en CSV, Python ou Excel, document LaTeX, images, exemples, usages par métier |

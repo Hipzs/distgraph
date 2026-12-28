@@ -78,7 +78,7 @@ def test_examples_follow_the_chapters_of_the_blocks():
     order = [CHAPTERS[0], "Représentation des lois", "Analyse de sensibilité", *CHAPTERS[1:]]
     groups = list(dict.fromkeys(e["group"] for e in EXAMPLES))
     assert groups == [c for c in order if c in groups]
-    assert len({e["id"] for e in EXAMPLES}) == len(EXAMPLES) == 32
+    assert len({e["id"] for e in EXAMPLES}) == len(EXAMPLES) == 38
 
 
 def test_a_file_with_tabs_opens_on_the_visible_one(tmp_path):

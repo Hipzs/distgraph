@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from math import e, pi
 
-from .blocks import DECISION, EXTREMES, INFERENCE, LINK, ORDER, PROCESS, RISK, SIGNAL, VERSUS
+from .blocks import DECISION, EXTREMES, HOMES, INFERENCE, LEARNING, LINK, ORDER, PROCESS, RISK, SIGNAL, VERSUS
 from .examples import _graph
 
 LEVELS = {"college": "Collège", "lycee": "Lycée", "licence": "Licence", "master": "Master", "expert": "Expert"}
@@ -16,9 +16,12 @@ LAWS, OPERATIONS, EVENTS = "Lois de probabilité", "Opérations sur les variable
 
 def _exo(id, level, chapter, title, text, answer, hint, why, nodes, wires, select, kind="chance", read="mean", unit="", traps=(), guided=False, **variables):
     return {"id": id, "level": level, "chapter": chapter, "title": title, "text": text, "answer": answer, "hint": hint, "why": why,
-            "kind": kind, "guided": guided, "traps": [list(t) for t in traps], "read": read, "unit": unit, "select": select, "graph": _graph(nodes, wires, **variables)}
+            "kind": kind, "guided": guided, "data": next(({"name": n[2], "text": n[5].get("data", HOMES)} for n in nodes if n[1] == "dataset"), None), "traps": [list(t) for t in traps], "read": read, "unit": unit, "select": select, "graph": _graph(nodes, wires, **variables)}
 
 
+PUPILS = "Heures ; Réussi\n1 ; non\n2 ; non\n3 ; non\n3 ; oui\n4 ; non\n5 ; non\n5 ; oui\n6 ; oui\n7 ; non\n8 ; oui\n9 ; oui\n10 ; oui"
+FRUITS = "Poids ; Fruit\n140 ; pomme\n150 ; pomme\n155 ; pomme\n160 ; pomme\n165 ; pomme\n176 ; pomme\n170 ; orange\n185 ; orange\n190 ; orange\n205 ; orange"
+PARTS = "Température ; Casse\n100 ; non\n105 ; oui\n110 ; non\n115 ; non\n120 ; non\n125 ; non\n130 ; non\n220 ; oui\n225 ; oui\n230 ; oui\n235 ; oui\n240 ; oui\n245 ; non\n250 ; oui"
 PILOT = [
     _exo("premiers-pas", "college", LAWS, "Premiers pas", "On lance un dé. Quelle est la chance de dépasser 2 ? Suis les étapes.", 2 / 3,
          "La réponse est écrite en bas du bloc « Comparer », après « P = ».", "Quatre faces sur six dépassent 2 : 3, 4, 5 et 6. Tu sais tout faire : poser, relier, régler, lire.",
@@ -234,5 +237,24 @@ MORE = [
     _exo("symboles-faux", "master", SIGNAL, "Seize symboles", "On transmet en 16-QAM avec un SNR de 16 dB par symbole (Es/N0), dans un bruit gaussien. Quelle part des symboles est mal reçue ?", 0.00715204,
          "Un bloc donne les erreurs selon la modulation et le bruit.", "Environ 3 Q(√(3 SNR/15)) : sept symboles sur mille.",
          [("s", "symbols", "Symboles faux", 0, 0, {"scheme": "16qam", "snr": 16})], "", "s"),
+
+    _exo("prix-au-metre", "lycee", LEARNING, "Le prix selon la surface", "On connaît 14 ventes de logements, avec leur prix en milliers d'euros. En ne regardant que la surface, quel prix une droite prévoit-elle pour 90 m² ?", 264.3475,
+         "Pose les données, puis relie-les à un bloc qui prédit un nombre. Choisis la colonne « Prix », garde seulement « Surface », et écris 90.", "La droite des moindres carrés est : prix = 27,02 + 2,637 × surface.",
+         [("d", "dataset", "Ventes", 0, 0, {}), ("r", "regression", "Prix prévu", 340, 0, {"target": "Prix", "using": "Surface", "at": "90"})], "d>r", "r", kind="number", unit="k€", traps=[(276.4, "Tu as multiplié la surface par le prix moyen au mètre. La droite a aussi un point de départ, qui n'est pas zéro.")]),
+    _exo("reussir-l-examen", "licence", LEARNING, "Réviser pour réussir", "Douze élèves ont noté leurs heures de révision et leur résultat. D'après une courbe en S (modèle logistique), quelle est la chance de réussir avec 6 heures ?", 0.6195141,
+         "Pose les données, puis cherche un bloc qui prédit oui ou non.", "La courbe la plus vraisemblable passe par 50 % vers 5 heures. À 6 heures, elle donne environ 62 %.",
+         [("d", "dataset", "Élèves", 0, 0, {"data": PUPILS}), ("l", "logistic", "Réussit avec 6 h", 340, 0, {"at": "6"})], "d>l", "l"),
+    _exo("pomme-ou-orange", "licence", LEARNING, "Pomme ou orange ?", "Une machine pèse des fruits, en grammes. Dix fruits connus servent à apprendre, avec une loi normale pour chaque sorte. Un fruit pèse 170 g. Quelle est la chance que ce soit une orange ?", 0.3105263,
+         "Il faut la formule de Bayes, avec le poids comme seul indice. Vérifie quelle réponse est étudiée.", "On compare 4/10 fois la densité des oranges à 170 g, et 6/10 fois celle des pommes.",
+         [("d", "dataset", "Fruits", 0, 0, {"data": FRUITS}), ("b", "naive_bayes", "C'est une orange", 340, 0, {"at": "170", "wanted": "orange"})], "d>b", "b", traps=[(.4, "C'est la part des oranges avant la pesée. Le poids de 170 g fait pencher vers la pomme.")]),
+    _exo("deux-guichets", "licence", LEARNING, "Deux guichets mélangés", "On a noté douze attentes, en minutes : de 5 à 9 pour huit d'entre elles, de 21 à 25 pour les autres. Elles viennent de deux guichets, mais personne n'a noté lequel. On retrouve les deux groupes, chacun avec une loi normale. D'après ce modèle, quelle est la chance que la prochaine attente dépasse 15 minutes ?", 1 / 3,
+         "Un bloc retrouve seul des groupes dans une colonne.", "Quatre attentes sur douze viennent du guichet lent, et presque toutes ses attentes dépassent 15 minutes.",
+         [("d", "dataset", "Attentes", 0, 0, {"data": "Attente\n5\n6\n6\n7\n7\n8\n8\n9\n21\n22\n24\n25"}), ("g", "groups", "Les deux guichets", 340, 0, {}), ("c", "compare", "Plus de 15 min", 680, 0, {"value": 15})], "d>g g>c", "c", traps=[(.3639, "Tu as mis une seule loi normale sur toutes les attentes. Ici, il y a deux groupes bien séparés.")]),
+    _exo("prix-moyen-sur", "licence", LEARNING, "Une moyenne sûre à combien près ?", "On connaît le prix de 14 logements, en milliers d'euros. On retire 14 lignes au hasard, avec remise, et on calcule le prix moyen. On recommence des milliers de fois. Quel est l'écart-type de ces moyennes, en milliers d'euros ?", 18.413576,
+         "Un bloc retire dans tes propres lignes. Lis l'écart-type, pas la moyenne.", "C'est l'écart-type des 14 prix, divisé par √14.",
+         [("d", "dataset", "Ventes", 0, 0, {}), ("b", "bootstrap", "Prix moyen", 340, 0, {"column": "Prix"})], "d>b", "b", kind="number", read="std", unit="k€", traps=[(71.498, "C'est l'écart-type d'un prix. Une moyenne de 14 prix bouge √14 fois moins.")]),
+    _exo("sans-tricher", "master", LEARNING, "Un modèle jugé sans tricher", "Quatorze pièces sont chauffées, et on note si elles cassent. On prédit la casse avec la température, par un modèle logistique. Chaque pièce doit être prédite par un modèle qui ne l'a jamais vue. Quelle part des réponses est fausse ?", 1 / 7,
+         "Un bloc apprend sur une partie des lignes et se teste sur les autres.", "Deux pièces ne suivent pas la règle : celle de 105 degrés et celle de 245. Le modèle se trompe sur elles, et seulement sur elles.",
+         [("d", "dataset", "Pièces", 0, 0, {"data": PARTS}), ("q", "quality", "Réponses fausses", 340, 0, {})], "d>q", "q", traps=[(1 / 2, "C'est l'erreur de quelqu'un qui répond toujours la même chose.")]),
 ]
 EXERCISES = sorted(PILOT + MORE, key=lambda x: list(LEVELS).index(x["level"]))

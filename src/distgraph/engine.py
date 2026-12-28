@@ -396,7 +396,7 @@ def from_scipy(dist):
         p = dist.pmf(v)
         keep = p > 1e-18
         law = Discrete(v[keep], p[keep])
-        if (dist.dist.name, len(dist.args)) in (("binom", 2), ("poisson", 1)) and not dist.kwds:
+        if (dist.dist.name, len(dist.args)) in (("binom", 2), ("poisson", 1), ("geom", 1), ("hypergeom", 3)) and not dist.kwds:
             law.family, law.whole = (dist.dist.name, dist.args), dist          # la loi entière, pour les chances sous 10⁻¹⁴
     else:
         law = Continuous.from_scipy(dist)

@@ -148,7 +148,7 @@ def write_xlsx(sheets):
 # Un tirage de la loi, écrit avec les fonctions du tableur ; {x} : la case du réglage x. RAND() peut valoir 0, jamais 1.
 SAMPLERS = {
     "constant": "{value}", "die": "INT(RAND()*{sides})+1", "bernoulli": "IF(RAND()<{p},1,0)", "binomial": "CRITBINOM({n},{p},RAND())", "normal": "NORMINV(1-RAND(),{mu},{sigma})", "uniform": "{a}+({b}-{a})*RAND()",
-    "exponential": "-{mean}*LN(1-RAND())", "lognormal": "LOGINV(1-RAND(),{mu},{sigma})", "gamma": "GAMMAINV(RAND(),{shape},{scale})", "beta": "BETAINV(RAND(),{a},{b})", "weibull": "{scale}*(-LN(1-RAND()))^(1/{shape})",
+    "exponential": "-{mean}*LN(1-RAND())", "lognormal": "LOGINV(1-RAND(),{mu},{sigma})", "gamma": "GAMMAINV(RAND(),{shape},{scale})", "chi2": "GAMMAINV(RAND(),{df}/2,2)", "geometric": "INT(LN(1-RAND())/LN(1-{p}))+1", "beta": "BETAINV(RAND(),{a},{b})", "weibull": "{scale}*(-LN(1-RAND()))^(1/{shape})",
     "rayleigh": "SQRT(-{power}*LN(1-RAND()))"}
 GRID = 1000
 

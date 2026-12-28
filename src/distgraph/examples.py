@@ -4,6 +4,8 @@
 """
 from __future__ import annotations
 
+from .blocks import HOMES
+
 
 def _graph(nodes, wires, **variables):
     """nodes : (id, type, nom, x, y, réglages) ; wires : « a>b » ou « a>b:1 » pour la deuxième entrée."""
@@ -21,19 +23,20 @@ def _graph(nodes, wires, **variables):
 
 # Le menu suit les mêmes chapitres que les blocs (blocks.CHAPTERS), plus les deux chapitres d'affichage.
 CHAPTERS = {
-    "Lois de probabilité": "deux-des discret-continu",
+    "Lois de probabilité": "deux-des discret-continu premier-six main-de-cartes",
     "Analyse de sensibilité": "zone-qui-marche",
     "Opérations sur les variables": "meme-tirage duree-des-travaux duree-du-trajet eolienne",
     "Échantillons et ordre": "trois-etapes meilleurs-des vers-la-cloche service-le-plus-lent enchere",
     "Événements et conditionnement": "deux-des-reussis test-medical loterie deux-fournisseurs heure-des-clients",
     "Dépendance et corrélation": "liees-sans-correlation",
     "Comparaison de lois": "deux-lignes",
-    "Tests et décision": "signal-ou-bruit combien-de-mesures detection-snr quand-alerter",
+    "Tests et décision": "signal-ou-bruit combien-de-mesures detection-snr quand-alerter de-truque",
     "Estimation et inférence": "peser-juste",
     "Processus stochastiques": "marche-au-hasard meteo",
     "Valeurs extrêmes": "valeurs-extremes",
     "Fiabilité et risque": "cable",
     "Signal et transmission": "puissance-en-db psk-bruitee convertisseur fouillis",
+    "Apprentissage sur des données": "prix-logement vendu-vite groupes-caches",
 }
 
 EXAMPLES = [
@@ -187,6 +190,31 @@ EXAMPLES = [
      "look": "Chaque point de la surface est un couple de réglages, et sa couleur la part de pièces hors limites. La bonne zone est au milieu en largeur, et en bas : machine centrée et régulière.",
      "graph": _graph([("x", "normal", "Cote de la pièce (mm)", 0, 0, {"mu": "centre", "sigma": "dispersion"}), ("t", "tolerance", "Pièce refusée", 320, 0, {"low": 9, "high": 11}), ("m", "map", "La zone qui marche", 640, 0, {"x": "centre", "from": 9, "to": 11, "y": "dispersion", "low": 0.1, "high": 1})],
                      "x>t t>m", centre=10, dispersion=0.4)},
+
+    {"id": "premier-six", "title": "Combien de lancers avant un 6 ?", "select": "g",
+     "text": "Une attente qui se compte en essais.",
+     "look": "Il faut 6 lancers en moyenne, mais le plus probable reste de réussir tout de suite. Et une fois sur trois, 6 lancers ne suffisent pas.",
+     "graph": _graph([("g", "geometric", "Lancers jusqu'au 6", 0, 0, {"p": "1/6"}), ("c", "compare", "Plus de 6 lancers", 320, 0, {"op": ">", "value": 6})], "g>c")},
+    {"id": "main-de-cartes", "title": "Avoir un as dans sa main", "select": "c",
+     "text": "Tirer sans remettre les cartes.",
+     "look": "Une main de 5 cartes contient au moins un as environ une fois sur trois. Remettre chaque carte avant la suivante changerait peu le résultat : le paquet est grand.",
+     "graph": _graph([("h", "hypergeometric", "Nombre d'as", 0, 0, {"size": 52, "good": 4, "n": 5}), ("b", "binomial", "En remettant les cartes", 0, 420, {"n": 5, "p": "4/52"}), ("c", "compare", "Au moins un as", 320, 0, {"op": ">=", "value": 1}), ("s", "scope", "Avec et sans remise", 320, 420, {"view": "y"})], "h>c h>s b>s")},
+    {"id": "de-truque", "title": "Ce dé est-il truqué ?", "select": "c",
+     "text": "Un test du khi-deux.",
+     "look": "Sur 60 lancers, on compte chaque face et on additionne les écarts à 10, au carré, divisés par 10. On trouve ici 13,4. Un dé honnête dépasse ce total 2 fois sur 100 seulement : il est suspect.",
+     "graph": _graph([("x", "chi2", "Écart total d'un dé honnête", 0, 0, {"df": 5}), ("c", "compare", "Autant ou plus que 13,4", 320, 0, {"op": ">=", "value": 13.4}), ("t", "threshold", "Limite à 5 %", 320, 400, {"side": "above", "p": 0.05})], "x>c x>t")},
+    {"id": "prix-logement", "title": "Prédire le prix d'un logement", "select": "r",
+     "text": "Une droite apprise sur 14 ventes inventées.",
+     "look": "Pour 90 m², le prix prévu est 264 000 €, à 20 000 € près 19 fois sur 20. Change la surface dans « Régression linéaire ». L'autre bloc vérifie le modèle sur des ventes qu'il n'a pas vues.",
+     "graph": _graph([("d", "dataset", "Ventes (prix en k€)", 0, 0, {"data": HOMES}), ("r", "regression", "Prix de 90 m²", 340, 0, {"target": "Prix", "using": "Surface", "at": "90"}), ("q", "quality", "Erreur du modèle", 340, 560, {"target": "Prix", "using": "Surface"}), ("c", "compare", "Plus de 280 000 €", 680, 0, {"value": 280})], "d>r d>q r>c")},
+    {"id": "vendu-vite", "title": "Ce logement partira-t-il vite ?", "select": "l",
+     "text": "Prédire oui ou non, de deux façons.",
+     "look": "Pour un logement de 40 m², les deux modèles donnent au moins 8 chances sur 10. Mais avec 14 ventes, la marge est très large : lis « à 95 % » dans le panneau.",
+     "graph": _graph([("d", "dataset", "Ventes (prix en k€)", 0, 0, {"data": HOMES}), ("l", "logistic", "Avec une courbe en S", 340, 0, {"target": "Vendu vite", "using": "Surface", "at": "40"}), ("b", "naive_bayes", "Avec la formule de Bayes", 340, 560, {"target": "Vendu vite", "using": "Surface", "at": "40"})], "d>l d>b")},
+    {"id": "groupes-caches", "title": "Deux files d'attente cachées", "select": "g",
+     "text": "40 attentes inventées, mélangées dans une seule colonne.",
+     "look": "Le bloc trouve seul deux groupes : environ deux clients sur trois attendent 7 minutes, les autres 21. La moyenne, 12 minutes, ne décrit presque personne. Sa marge d'erreur est sur l'autre bloc.",
+     "graph": _graph([("d", "dataset", "Attentes", 0, 0, {"data": "Attente (min)\n8,7\n9,4\n6,2\n25,2\n8,0\n6,0\n19,1\n20,4\n7,1\n7,6\n8,5\n14,4\n7,5\n8,3\n9,0\n21,9\n8,6\n19,6\n5,4\n8,2\n17,4\n22,3\n21,7\n20,2\n6,1\n5,3\n24,7\n7,5\n7,9\n4,2\n21,9\n4,3\n19,6\n10,7\n6,8\n5,5\n7,1\n8,1\n7,0\n20,6"}), ("g", "groups", "Les groupes", 340, 0, {}), ("b", "bootstrap", "Moyenne, et sa marge", 340, 500, {})], "d>g d>b")},
 ]
 _by_id = {e["id"]: e for e in EXAMPLES}
 EXAMPLES = [_by_id[i] | {"group": chapter} for chapter, ids in CHAPTERS.items() for i in ids.split()]

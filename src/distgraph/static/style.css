@@ -322,3 +322,7 @@ header .ico { width: 18px; height: 18px; } header #undo .short, header #redo .sh
 .stats small { display: block; color: var(--ink-2); }
 .twice { margin-top: 6px; font-size: 12px; line-height: 1.3; color: var(--ink-2); }
 .wire.cut { stroke: var(--bad, #c62828); stroke-dasharray: 6 5; }
+/* blocs qui apprennent : colonnes à cocher, et valeurs du nouveau cas */
+.chips { display: flex; flex-wrap: wrap; gap: 4px; } .chip { padding: 2px 9px; font-size: 12px; border-radius: 12px; color: var(--ink-2); } .chip[aria-pressed="true"] { border-color: var(--accent); color: var(--ink); font-weight: 600; } .chip[aria-pressed="true"]::before { content: "✓ "; }
+.case { padding-top: 4px; } .case > span { color: var(--ink-2); padding: 0 12px; } .case .param > span { overflow-wrap: anywhere; } .param .file { justify-self: start; font-size: 12px; }
+@media (pointer: coarse) { .chip { min-height: 36px; padding: 4px 12px; font-size: 14px; } }

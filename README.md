@@ -113,7 +113,10 @@ Le bloc « Variable aléatoire » (et Python : `student`, `weibull`, `rayleigh`,
 - **Nakagami** : amplitude reçue après évanouissements.
 - **Loi K** : amplitude d'un fouillis dont la puissance fluctue.
 
-Ce sont des amplitudes : pour une puissance, ajoute « module carré ». L'import de mesures essaie aussi Student, Weibull et Rayleigh.
+Les lois **géométrique** (essais jusqu'au premier succès), **hypergéométrique** (tirage sans remise) et **khi-deux** sont aussi
+des blocs. En Python : `from_scipy(stats.geom(p))`, `from_scipy(stats.hypergeom(lot, bons, tirages))` et `gamma(k / 2, 2)`.
+
+Rayleigh, Rice, Nakagami et K sont des amplitudes : pour une puissance, ajoute « module carré ». L'import de mesures essaie aussi Student, Weibull et Rayleigh.
 
 ### Vecteurs de composantes indépendantes
 
@@ -228,6 +231,23 @@ complexes, et entre lois invariantes par rotation (bruit, signal de module const
 
 Le calcul est exact quand les deux lois le sont. `method="simulation"` (réglage « Calcul ») force les tirages, pour vérifier.
 Le test sur échantillons n'a de forme exacte qu'avec Student entre deux normales de même écart-type ; sinon il est simulé.
+
+### Apprentissage sur des données
+
+Onglet « Données » : colle un tableau ou importe un fichier (CSV, Excel) dans « Tableau de données », puis branche-le.
+Chaque bloc donne une loi, qui se branche ensuite sur « Comparer A et B » ou une formule.
+
+| Bloc | En Python | Ce qu'il donne |
+|---|---|---|
+| Tableau de données | `t = data_table(texte)` | une ligne au hasard, un élément par colonne |
+| Régression linéaire | `linear_fit(t, "Prix", "Surface", [90])` | loi de Student d'une nouvelle valeur (`give="mean"` : de la moyenne) |
+| Régression logistique | `logistic_fit(t, "Vendu vite", "Surface", [40])` | 0 ou 1, avec la probabilité prévue |
+| Classement bayésien naïf | `bayes_class(t, "Vendu vite", "Surface", [40])` | 0 ou 1, selon les indices supposés indépendants |
+| Groupes cachés | `hidden_groups(t, "Prix")` | mélange de lois normales (EM, nombre de groupes choisi par le BIC) |
+| Marge d'erreur (bootstrap) | `bootstrap(t, "Prix", "median")` | loi de la moyenne, de la médiane, de l'écart-type ou de la corrélation ; simulée |
+| Qualité d'un modèle | `model_quality(t, "Prix")` | erreur sur des lignes jamais vues (5 groupes), courbe ROC, justesse des probabilités |
+
+Au plus 5 000 lignes et 30 colonnes. Une ligne avec une case vide est ignorée, et le bloc le dit.
 
 ### Seuil calculé
 

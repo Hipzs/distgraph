@@ -152,7 +152,7 @@ def document(graph, seed=0, draws=engine.DEFAULT_SAMPLES, title="projet", budget
     ends = [i for i in tops if i not in used]
     label = lambda n: graph.data["custom"][n["type"]].get("label", "Bloc") if is_custom(n) else BLOCKS[n["type"]].label
     unit = lambda i: unit_name(graph.dims.get(graph.real(i)))
-    chance = lambda i: not is_custom(graph.top[i]) and (BLOCKS[graph.top[i]["type"]].percent or graph.top[i]["type"] in ("logic", "tolerance", "strength", "detect", "compare", "bernoulli"))
+    chance = lambda i: not is_custom(graph.top[i]) and (BLOCKS[graph.top[i]["type"]].percent or graph.top[i]["type"] in ("logic", "tolerance", "strength", "detect", "compare", "bernoulli", "logistic", "naive_bayes"))
 
     def amount(i, v):
         if v is None or not math.isfinite(v):

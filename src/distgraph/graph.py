@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 from scipy import stats
 
-from . import adc, engine, expression, planning, processes, radar, rare, reports, trials, units, versus
+from . import adc, engine, expression, learning, planning, processes, radar, rare, reports, trials, units, versus
 from .blocks import BLOCKS
 from .composite import Flat, is_custom, without_panels
 from .formulas import between, describe, describe_component, expectation, given_probability, named
@@ -22,7 +22,7 @@ from .nature import Nature
 from .tails import Tails
 from .variables import check_name, variable
 
-MORE = {"accelerated_life": trials, "adaptive_threshold": radar, "function_of": expression, "interpolate": expression, "learned": processes, "linked": processes, "position_zone": rare, "power_of": expression,
+MORE = {"data_table": learning, "linear_fit": learning, "logistic_fit": learning, "bayes_class": learning, "hidden_groups": learning, "bootstrap": learning, "model_quality": learning, "accelerated_life": trials, "adaptive_threshold": radar, "function_of": expression, "interpolate": expression, "learned": processes, "linked": processes, "position_zone": rare, "power_of": expression,
         "queue_time": processes, "radar_echo": radar, "random_path": processes, "rare_event": rare, "schedule": planning, "state_chain": processes, "symbol_errors": radar, "value_of": expression}
 API = {n: getattr(engine, n) for n in (
     "complex_normal", "complex_normal_vector", "constant", "constant_modulus", "dependence", "die", "discrete", "exponential", "from_scipy", "gamma", "k_law", "kth_largest", "kth_smallest", "maximum", "minimum",
@@ -315,6 +315,8 @@ class Graph:
                     out[i]["versus"] = self._built[i].detail[1]
                 if BLOCKS[self.nodes[i]["type"]].report:
                     out[i]["report"] = self._report(i, law)
+                    if self.nodes[i]["type"] == "dataset":
+                        out[i]["raw"] = True          # des données : ni « Analytique » ni « Monte Carlo »
                 if len(wired := [s for ss in self.wires[i].values() for s in ss]) > 1:
                     out[i]["shared"] = self._shared(wired)
                 if self._built[i].op == "metric":

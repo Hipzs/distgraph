@@ -155,7 +155,7 @@ def solve_all(graph, node_id, names, target, stat="mean", at=None, budget=BUDGET
 
 def _is_chance(kind):
     from .blocks import BLOCKS
-    return kind in ("logic", "tolerance", "strength", "detect", "compare", "likelihood", "power", "bernoulli") or kind in BLOCKS and BLOCKS[kind].percent
+    return kind in ("logic", "tolerance", "strength", "detect", "compare", "likelihood", "power", "bernoulli", "logistic", "naive_bayes") or kind in BLOCKS and BLOCKS[kind].percent
 
 
 def solve(graph, node_id, name, target, budget=BUDGET, stat="mean", level=None):

@@ -72,6 +72,24 @@ def _outside_more():
 
 
 OUTSIDE |= _outside_more()
+
+
+def _outside_learning():
+    """Les réponses des exercices d'apprentissage, sans learning.py."""
+    from scipy import optimize
+    from distgraph.blocks import HOMES
+    from distgraph.exercises import FRUITS, PUPILS
+    rows = lambda t: [[c.strip() for c in line.split(";")] for line in t.split("\n")[1:]]
+    area, price = np.array([[float(r[0]), float(r[2])] for r in rows(HOMES)]).T
+    hours, sign = np.array([[float(h), 1 if v == "oui" else -1] for h, v in rows(PUPILS)]).T
+    a, b = optimize.minimize(lambda c: np.logaddexp(0, -sign * (c[0] + c[1] * hours)).sum(), [0, 0], tol=1e-12).x
+    apple, orange = ([float(w) for w, k in rows(FRUITS) if k == kind] for kind in ("pomme", "orange"))
+    score = lambda v: len(v) * stats.norm.pdf(170, np.mean(v), np.std(v, ddof=1))
+    return {"prix-au-metre": np.polyval(np.polyfit(area, price, 1), 90), "reussir-l-examen": special.expit(a + 6 * b), "pomme-ou-orange": score(orange) / (score(orange) + score(apple)),
+            "deux-guichets": 4 / 12, "prix-moyen-sur": price.std() / sqrt(14), "sans-tricher": 2 / 14}
+
+
+OUTSIDE |= _outside_learning()
 DRAWN = {"cylindre", "regarder-trop-tot", "chantier"}
 
 

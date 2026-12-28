@@ -29,8 +29,8 @@ def read_columns(text):
     return _parse(text)[:2]
 
 
-def _parse(text):
-    """{nom: valeurs}, et le nombre de cases non numériques par colonne, et les durées incomplètes (« 120+ » : marchait encore à 120). Séparateur et virgule décimale sont devinés."""
+def _grid(text):
+    """(noms des colonnes, lignes de cases, virgule décimale ?). Séparateur et titres sont devinés."""
     text = text.lstrip("\ufeff")
     lines = [line for line in text.splitlines() if line.strip()]
     if not lines:
@@ -55,9 +55,15 @@ def _parse(text):
         while name in names:
             name += " (bis)"
         names.append(name)
+    return names, rows[titled:], comma
+
+
+def _parse(text):
+    """{nom: valeurs}, et le nombre de cases non numériques par colonne, et les durées incomplètes (« 120+ » : marchait encore à 120). Séparateur et virgule décimale sont devinés."""
+    names, rows, comma = _grid(text)
     columns, lost, late = {}, {}, {}
     for j, name in enumerate(names):
-        cells = [r[j] for r in rows[titled:] if j < len(r) and r[j].strip()]
+        cells = [r[j] for r in rows if j < len(r) and r[j].strip()]
         values = [x for c in cells if (x := _number(c, comma)) is not None]
         if len(values) >= 2 and len(values) >= len(cells) / 2:
             columns[name], lost[name] = values, len(cells) - len(values)

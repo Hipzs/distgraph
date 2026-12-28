@@ -205,6 +205,20 @@ def _formula_code(i, p):
     return rewrite(p["formula"], dict(zip("ABCD", i)), p["_names"])
 
 
+def _at(p):
+    """« 90 ; 3 ; oui » : des nombres, des mots, ou des variables du projet."""
+    out = []
+    for t in (t.strip() for t in p["at"].replace("\n", ";").split(";")):
+        if t:
+            out.append(t if t in p["_names"] else repr(t))
+    return "[" + ", ".join(out) + "]"
+
+
+def _learn(name, *more):
+    """Appel d'une fonction de learning.py : le tableau, puis les réglages dans l'ordre."""
+    return lambda i, p: f"{name}({i[0]}, " + ", ".join(_at(p) if k == "at" else repr(p[k]) for k in more) + ")"
+
+
 def _call(name):
     return lambda i, p: f"{name}({', '.join(i)})"
 
@@ -218,18 +232,41 @@ def _repeat_code(i, p):
     return f"{i[0]}.repeat({p['n']}, {p['agg']!r}{k})"
 
 
+def _hyper(i, p):
+    if p["good"] > p["size"]:
+        raise ValueError("Il ne peut pas y avoir plus de bons que d'objets dans le lot.")
+    if p["n"] > p["size"]:
+        raise ValueError("On ne peut pas tirer plus d'objets qu'il n'y en a dans le lot.")
+    return f"from_scipy(stats.hypergeom({p['size']}, {p['good']}, {p['n']}))"
+
+
 def _scipy(expr):
     return lambda i, p: "from_scipy(stats." + expr.format(**p) + ")"
 
 
 # Les groupes suivent les chapitres d'un cours de probabilités et statistiques, dans cet ordre.
-CHAPTERS = SOURCES, OPERATIONS, ORDER, EVENTS, LINK, VERSUS, DECISION, INFERENCE, PROCESS, EXTREMES, RISK, SIGNAL = (
+CHAPTERS = SOURCES, OPERATIONS, ORDER, EVENTS, LINK, VERSUS, DECISION, INFERENCE, PROCESS, EXTREMES, RISK, SIGNAL, LEARNING = (
     "Lois de probabilité", "Opérations sur les variables", "Échantillons et ordre", "Événements et conditionnement",
     "Dépendance et corrélation", "Comparaison de lois", "Tests et décision", "Estimation et inférence",
-    "Processus stochastiques", "Valeurs extrêmes", "Fiabilité et risque", "Signal et transmission")
+    "Processus stochastiques", "Valeurs extrêmes", "Fiabilité et risque", "Signal et transmission", "Apprentissage sur des données")
 EDGE = "Entrées et sorties"         # seulement à l'intérieur d'un bloc composé (voir composite.py)
-REAL, ANY, VEC = "réel", "réel ou complexe", "vecteur"
+REAL, ANY, VEC, DATA = "réel", "réel ou complexe", "vecteur", "données"
 
+HOMES = """Surface ; Pièces ; Prix ; Vendu vite
+32 ; 1 ; 118 ; oui
+41 ; 2 ; 131 ; oui
+45 ; 2 ; 156 ; non
+52 ; 2 ; 164 ; oui
+58 ; 3 ; 171 ; oui
+63 ; 3 ; 199 ; oui
+67 ; 3 ; 194 ; non
+74 ; 4 ; 226 ; oui
+79 ; 3 ; 221 ; non
+85 ; 4 ; 257 ; non
+92 ; 4 ; 262 ; oui
+98 ; 5 ; 296 ; non
+110 ; 5 ; 311 ; non
+124 ; 6 ; 362 ; non"""
 TRIALS = {"normal": ("normale", "normal(0, 1)"), "uniform": ("uniforme, 0 à 1", "uniform(0, 1)"), "complex": ("gaussienne complexe", "complex_normal(0, 1)"),
           "event": ("0 ou 1", "discrete([1, 0], [0.5, 0.5])")}
 
@@ -248,6 +285,12 @@ BLOCKS = {b.type: b for b in [
     Block("binomial", "Binomiale", SOURCES, _scipy("binom({n}, {p!r})"),
           [Param("n", "Essais", 10, "int", 1, 10000), Param("p", "Probabilité", 0.5, min=0, max=1)],
           output="X", help="Nombre de succès parmi n essais, comme le nombre de piles sur 10 lancers."),
+    Block("geometric", "Géométrique", SOURCES, _scipy("geom({p!r})"),
+          [Param("p", "Chance de succès", 0.2, min=0.001, max=1)], output="X",
+          help="Nombre d'essais jusqu'au premier succès, comme le nombre de lancers avant de faire un 6."),
+    Block("hypergeometric", "Hypergéométrique", SOURCES, _hyper,
+          [Param("size", "Taille du lot", 52, "int", 1, 100000), Param("good", "Bons dans le lot", 4, "int", 0, 100000), Param("n", "Nombre de tirages", 5, "int", 1, 10000)], output="X",
+          help="Nombre de bons quand on tire sans remettre, comme le nombre d'as dans une main de 5 cartes."),
     Block("poisson", "Poisson", SOURCES, _scipy("poisson({lam!r})"),
           [Param("lam", "Moyenne", 3, min=POS, max=10000)], output="X",
           help="Nombre d'événements sur une période, quand ils arrivent au hasard."),
@@ -278,6 +321,9 @@ BLOCKS = {b.type: b for b in [
     Block("gamma", "Gamma", SOURCES, lambda i, p: f"gamma({p['shape']!r}, {p['scale']!r})",
           [Param("shape", "Forme", 2, min=0.05), Param("scale", "Échelle", 1, min=POS)], output="X",
           help="Somme d'exponentielles, généralisée."),
+    Block("chi2", "Khi-deux", SOURCES, lambda i, p: f"gamma({p['df']!r} / 2, 2)",
+          [Param("df", "Degrés de liberté", 3, min=0.1)], output="X",
+          help="Somme de carrés de gaussiennes centrées réduites, une par degré de liberté. Sert dans beaucoup de tests."),
     Block("beta", "Bêta", SOURCES, _scipy("beta({a!r}, {b!r})"),
           [Param("a", "α", 2, min=0.05), Param("b", "β", 5, min=0.05)], output="X",
           help="Une proportion entre 0 et 1."),
@@ -522,6 +568,31 @@ BLOCKS = {b.type: b for b in [
           inputs=[("A", ANY), ("B", ANY)], output="puissance",
           help="Avec n mesures de A et n de B, quelle chance de voir qu'elles diffèrent, dans un sens ou dans l'autre (test bilatéral) ?"),
 
+    Block("dataset", "Tableau de données", LEARNING, lambda i, p: f"data_table({p['data']!r})",
+          [Param("data", "Données, une ligne par cas", HOMES, "lines")], output="une ligne", report="own",
+          help="Colle ou importe un tableau, avec le nom des colonnes sur la première ligne. Branche-le ensuite sur un bloc qui apprend."),
+    Block("regression", "Régression linéaire", LEARNING, _learn("linear_fit", "target", "using", "at", "give"),
+          [Param("target", "Colonne à prédire", "", "text"), Param("using", "D'après les colonnes", "", "text"), Param("at", "Valeurs connues du nouveau cas", "", "text"),
+           Param("give", "Donner", "next", "choice", choices=[("next", "une nouvelle valeur"), ("mean", "la moyenne des cas semblables")])], inputs=[("tableau", DATA)], output="valeur prévue", report="own",
+          help="Prédit un nombre, comme un prix d'après la surface. Donne toute la loi de la prévision, pas seulement sa moyenne."),
+    Block("logistic", "Régression logistique", LEARNING, _learn("logistic_fit", "target", "using", "at", "wanted"),
+          [Param("target", "Colonne à prédire", "", "text"), Param("using", "D'après les colonnes", "", "text"), Param("at", "Valeurs connues du nouveau cas", "", "text"), Param("wanted", "Réponse étudiée", "", "text")],
+          inputs=[("tableau", DATA)], output="0 ou 1", report="own", help="Prédit une réponse oui ou non, comme « vendu ou pas ? », et donne sa probabilité."),
+    Block("naive_bayes", "Classement bayésien naïf", LEARNING, _learn("bayes_class", "target", "using", "at", "wanted"),
+          [Param("target", "Colonne à prédire", "", "text"), Param("using", "D'après les colonnes", "", "text"), Param("at", "Valeurs connues du nouveau cas", "", "text"), Param("wanted", "Réponse étudiée", "", "text")],
+          inputs=[("tableau", DATA)], output="0 ou 1", report="own", help="Reconnaît une catégorie, comme « spam ou pas ? », en appliquant la formule de Bayes à chaque indice."),
+    Block("groups", "Groupes cachés (mélange appris)", LEARNING, _learn("hidden_groups", "column", "groups"),
+          [Param("column", "Colonne étudiée", "", "text"), Param("groups", "Nombre de groupes (0 : auto)", 0, "int", 0, 8)], inputs=[("tableau", DATA)], output="valeur", report="own",
+          help="Retrouve seul les groupes mélangés dans une colonne, avec la part et la courbe de chacun."),
+    Block("bootstrap", "Marge d'erreur (bootstrap)", LEARNING, _learn("bootstrap", "column", "what", "other"),
+          [Param("column", "Colonne étudiée", "", "text"), Param("what", "Calculer", "mean", "choice", choices=[("mean", "la moyenne"), ("median", "la médiane"), ("std", "l'écart-type"), ("corr", "la corrélation")]),
+           Param("other", "Deuxième colonne", "", "text")], inputs=[("tableau", DATA)], output="estimation", report="own",
+          help="Retire au hasard dans tes propres lignes, des milliers de fois, pour voir de combien un résultat peut bouger."),
+    Block("quality", "Qualité d'un modèle", LEARNING, _learn("model_quality", "target", "using", "model", "wanted"),
+          [Param("target", "Colonne à prédire", "", "text"), Param("using", "D'après les colonnes", "", "text"),
+           Param("model", "Modèle", "auto", "choice", choices=[("auto", "choisi selon la colonne"), ("linear", "régression linéaire"), ("logistic", "régression logistique"), ("bayes", "bayésien naïf")]), Param("wanted", "Réponse étudiée", "", "text")],
+          inputs=[("tableau", DATA)], output="erreur", report="own", help="Mesure les erreurs d'un modèle sur des lignes qu'il n'a jamais vues, et les compare à une réponse toute faite."),
+
     Block("input", "Entrée", EDGE, lambda i, p: TRIALS[p["trial"]][1],
           [Param("trial", "Loi d'essai", "normal", "choice", choices=[(k, label) for k, (label, _) in TRIALS.items()])], output="X",
           help="Une entrée du bloc composé. La loi d'essai ne sert qu'ici, pour voir le résultat pendant que tu construis."),
@@ -531,9 +602,9 @@ BLOCKS = {b.type: b for b in [
 
 # L'interface réunit toutes les sources en un seul bloc : ces lois sont ses choix.
 LAWS = {
-    "Continues": ["normal", "uniform", "exponential", "gamma", "beta", "lognormal", "student", "weibull", "rayleigh", "rice", "nakagami", "k_law", "extreme", "expert", "drawn"],
+    "Continues": ["normal", "uniform", "exponential", "gamma", "chi2", "beta", "lognormal", "student", "weibull", "rayleigh", "rice", "nakagami", "k_law", "extreme", "expert", "drawn"],
     "Complexes": ["complex_normal", "modulus"],
-    "Discrètes": ["die", "bernoulli", "binomial", "poisson", "table", "constant"],
+    "Discrètes": ["die", "bernoulli", "binomial", "poisson", "geometric", "hypergeometric", "table", "constant"],
     "Vecteurs": ["vector"],
 }
 
@@ -552,7 +623,7 @@ for _b in BLOCKS.values():
 
 
 # Blocs aux réglages longs, affichés sur toute la largeur, et dont la sortie est toujours réelle.
-LATE = {"accelerated", "cfar", "chain", "check", "echo", "expert", "interim", "learned", "linked", "logic", "losses", "path", "precision", "project", "queue", "rare", "return_level", "shortfall", "strength", "symbols", "system", "tolerance", "uptime", "zone"}
+LATE = {"dataset", "regression", "logistic", "naive_bayes", "groups", "bootstrap", "quality", "accelerated", "cfar", "chain", "check", "echo", "expert", "interim", "learned", "linked", "logic", "losses", "path", "precision", "project", "queue", "rare", "return_level", "shortfall", "strength", "symbols", "system", "tolerance", "uptime", "zone"}
 
 
 def catalog():

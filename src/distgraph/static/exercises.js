@@ -22,7 +22,7 @@ export function judge(e, text) {
   return off(a.value) <= NEAR ? "near" : "wrong";
 }
 
-export default function exercises({ el, button, project, openTab, solution, go, close, graph, phone }) {
+export default function exercises({ el, button, project, openTab, solution, go, close, graph, phone, give }) {
   const all = project.exercises, of = id => all.find(e => e.id === id);
   const typed = {};          // une réponse commencée revient avec son onglet
   let done = {}, sort = "level";
@@ -82,7 +82,7 @@ export default function exercises({ el, button, project, openTab, solution, go, 
     const form = el("form", { className: "answer" }, field, el("button", { className: "main" }, "Vérifier"));
     form.onsubmit = check; field.oninput = () => { typed[id] = field.value; };
     look.replaceChildren(el("div", { className: "exo" }, el("p", {}, el("b", {}, e.title + (/[?!]$/.test(e.title) ? " " : ". ")), e.text), ...(e.guided ? [steps = el("ol", { className: "steps" })] : []), form, say),
-      el("div", { className: "actions" }, button("Indice", () => { mark(e.id, "tried"); say.className = "verdict"; say.replaceChildren("Indice : " + e.hint); }), button("Voir une solution", () => { mark(e.id, "tried"); solution(e); }), button("Tous les exercices", go)),
+      el("div", { className: "actions" }, ...(e.data ? [button("Poser les données", () => give(e.data), { className: "main" })] : []), button("Indice", () => { mark(e.id, "tried"); say.className = "verdict"; say.replaceChildren("Indice : " + e.hint); }), button("Voir une solution", () => { mark(e.id, "tried"); solution(e); }), button("Tous les exercices", go)),
       button("×", () => { look.hidden = true; }, { title: "Cacher la question", "aria-label": "Cacher la question", className: "remove" }));
     look.hidden = false;
     finished = false; progress();

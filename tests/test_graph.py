@@ -29,7 +29,7 @@ def test_every_block_works_with_defaults():
         ports = [p for p in range(3 if b.type == "formula" else len(b.inputs)) for _ in range(3 if b.variadic else 1)]
         source = {"type": "vector", "params": {"kind": "real"}} if b.inputs and b.inputs[0][1] == "vecteur" else {"type": "die"}
         # Une entrée « 0 ou 1 » attend un événement, pas un dé.
-        feed = [{"type": "bernoulli"} if b.inputs[p if p < len(b.inputs) else 0][1] == "0 ou 1" else source for p in ports]
+        feed = [{"type": "dataset"} if b.inputs[p if p < len(b.inputs) else 0][1] == "données" else {"type": "bernoulli"} if b.inputs[p if p < len(b.inputs) else 0][1] == "0 ou 1" else source for p in ports]
         g = Graph({"nodes": [{"id": f"d{i}", "name": "d", **f} for i, f in enumerate(feed)]
                    + [{"id": "x", "type": b.type, "name": "résultat", "params": {"servers": 2} if b.type == "queue" else {}}],
                    "edges": [{"from": f"d{i}", "to": "x", "port": p} for i, p in enumerate(ports)]})
@@ -42,7 +42,7 @@ def test_every_block_works_with_defaults():
         assert b.help, b.type
         scope = {}
         exec(g.to_python(), scope)
-        assert scope["resultat"].mean() == pytest.approx(law.mean), b.type
+        assert scope["resultat"].mean() == pytest.approx(law.mean, rel=1e-6 if law.exact else 1e-3), b.type      # simulé : le script a ses propres tirages
 
 
 def test_imported_matrix(server):

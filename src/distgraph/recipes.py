@@ -19,6 +19,12 @@ TRIAL = {"normal": "normal", "uniform": "uniform", "complex": "complex_normal", 
 
 # Des calculs qu'aucun petit assemblage de blocs ne reproduit : on dit ce qu'ils font.
 WORDS = {
+    "regression": "Il cherche la droite (ou le plan) qui passe au plus près des données : celle qui rend la somme des écarts au carré la plus petite. Les écarts restants disent à combien près il faut croire la prévision.",
+    "logistic": "Il cherche la courbe en S, de 0 à 100 %, qui rend les réponses du tableau les plus vraisemblables, puis lit la chance du nouveau cas sur cette courbe.",
+    "naive_bayes": "Il part de la fréquence de chaque réponse, puis la multiplie par la chance de voir chaque indice avec cette réponse. Le total est ramené à 1 : c'est la formule de Bayes.",
+    "groups": "Il devine des groupes, calcule la chance que chaque ligne vienne de chacun, corrige les groupes avec ces chances, et recommence jusqu'à ce que plus rien ne bouge (algorithme EM).",
+    "bootstrap": "Il fabrique des milliers de faux tableaux en retirant des lignes du tien, avec remise, refait le calcul sur chacun, et regarde de combien le résultat bouge.",
+    "quality": "Il partage les lignes en cinq groupes. Il apprend sur quatre, prédit le cinquième, et recommence pour chaque groupe. Il compare ensuite les prédictions aux vraies réponses.",
     "losses": "Il tire un nombre N, puis additionne N tirages du montant. Le nombre de blocs à additionner changerait à chaque tirage : aucun montage fixe ne peut le faire.",
     "queue": "Il suit les clients un par un : l'attente du suivant vaut l'attente du précédent, plus son service, moins le temps entre les deux arrivées, sans descendre sous 0. Il répète cela jusqu'à ce que la loi ne bouge plus.",
     "chain": "À chaque pas, il tire le nouvel état dans la ligne du tableau qui correspond à l'état présent, puis recommence.",
