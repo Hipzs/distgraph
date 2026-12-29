@@ -117,7 +117,7 @@ Une action terminée passe dans « Déjà fait » et perd son numéro ; les autr
 - **Ranger « dim »** : le réglage ne s'affiche que si on demande un vecteur.
 - **Fils colorés dès le départ** : les fils ont leur couleur sans attendre le premier calcul.
 - **Légende repliable sur téléphone** : la légende ne prend plus trois lignes en bas de l'écran.
-- **Affichage concis** : un bouton ne laisse sur chaque bloc que son nom et son résultat ; le bloc touché s'ouvre en entier.
+- **Affichage concis** : un bouton ne laisse sur chaque bloc que son nom et sa formule, ou son chiffre pour une probabilité ou un seuil ; le bloc touché s'ouvre en entier.
 - **Téléphone à la manière de draw.io** : double toucher pour ajouter un bloc, « + » autour du bloc choisi, menu ☰.
 - **Blocs affichés un par un** : chaque bloc apparaît dès que son calcul est prêt.
 - **Blocs compacts** : sur la carte réduite, l'explication et la formule des blocs sont cachées.

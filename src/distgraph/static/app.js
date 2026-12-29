@@ -1284,7 +1284,11 @@ let concise = small.matches, openNode = null;          // allumé d'office sur t
 try { concise = (localStorage.getItem(CONCISE) ?? (concise ? "1" : "0")) === "1"; } catch { /* stockage refusé */ }
 function unfold(id) {
   openNode = id;
-  layer.querySelectorAll(".node").forEach(e => e.classList.toggle("open", e.dataset.id === id));
+  layer.querySelectorAll(".node").forEach(e => {
+    const was = e.classList.contains("open"), on = e.dataset.id === id;
+    e.classList.toggle("open", on);
+    if (was !== on && node(e.dataset.id)) showResult(node(e.dataset.id));          // la formule se remet à la bonne taille
+  });
   drawWires();
 }
 function setConcise(on) {
@@ -1486,7 +1490,7 @@ function showResult(n) {
   if (r.metric !== undefined && head) return box.replaceChildren(R.mini(r.report) ?? "", el("div", { className: "mean" }, el("span", {}, head[0] + " ", el("b", {}, head[1])), way(r)));
   const symbolic = r.expected?.tex && !r.vector && !r.detection && /[a-zA-Z]/.test(r.expected.tex);
   box.replaceChildren(r.detection ? rocChart(r.detection, true) : sparkline(r.plot), ...(head ? [el("div", { className: "mean" }, el("span", {}, head[0] + " ", el("b", {}, head[1])))] : []),
-    el("div", { className: "mean" }, r.vector ? el("span", {}, "dim = ", el("b", {}, r.dim)) : r.detection ? el("span", { title: "Probabilité de détection" }, "Pd ", el("b", {}, prob(r.detection.pd)), ...(offTarget(r.detection) ? [el("small", { className: "real-pfa", title: "Le seuil ne peut pas atteindre exactement la fausse alarme demandée" }, `Pfa réelle ${prob(r.detection.pfa)}, demandée ${prob(r.detection.target)}`)] : [])) : symbolic ? el("span", { title: "Valeur actuelle de l'espérance" }, "≈ ", el("b", {}, isEvent(n) ? chance(r.expected.value) : mean({ ...r, mean: r.expected.value }))) : isEvent(n) ? el("span", { title: "Probabilité que ce soit vrai" }, bound(r) ? "P " : "P = ", el("b", {}, eventChance(r))) : r.nature === "point" ? el("span", {}, blocks[n.type].output + " = ", el("b", {}, mean(r))) : r.no_mean ? el("span", { title: "Des valeurs immenses reviennent trop souvent" }, "pas de moyenne") : el("span", { title: "Espérance" }, "Moyenne 𝔼 ", el("b", {}, mean(r))), way(r)), ...(!r.vector && !r.detection && !isEvent(n) && !r.no_mean && r.std !== null && r.std !== undefined && r.nature !== "point" ? [el("div", { className: "std" }, "Écart-type ", el("b", {}, r.complex || !r.unit ? fmt(sure(r.std, r.std_error)) : withUnit(sure(r.std, r.std_error), r.unit)))] : []));
+    el("div", { className: "mean" + (r.vector || r.detection || isEvent(n) || r.nature === "point" ? "" : " average") }, r.vector ? el("span", {}, "dim = ", el("b", {}, r.dim)) : r.detection ? el("span", { title: "Probabilité de détection" }, "Pd ", el("b", {}, prob(r.detection.pd)), ...(offTarget(r.detection) ? [el("small", { className: "real-pfa", title: "Le seuil ne peut pas atteindre exactement la fausse alarme demandée" }, `Pfa réelle ${prob(r.detection.pfa)}, demandée ${prob(r.detection.target)}`)] : [])) : symbolic ? el("span", { title: "Valeur actuelle de l'espérance" }, "≈ ", el("b", {}, isEvent(n) ? chance(r.expected.value) : mean({ ...r, mean: r.expected.value }))) : isEvent(n) ? el("span", { title: "Probabilité que ce soit vrai" }, bound(r) ? "P " : "P = ", el("b", {}, eventChance(r))) : r.nature === "point" ? el("span", {}, blocks[n.type].output + " = ", el("b", {}, mean(r))) : r.no_mean ? el("span", { title: "Des valeurs immenses reviennent trop souvent" }, "pas de moyenne") : el("span", { title: "Espérance" }, "Moyenne 𝔼 ", el("b", {}, mean(r))), way(r)), ...(!r.vector && !r.detection && !isEvent(n) && !r.no_mean && r.std !== null && r.std !== undefined && r.nature !== "point" ? [el("div", { className: "std" }, "Écart-type ", el("b", {}, r.complex || !r.unit ? fmt(sure(r.std, r.std_error)) : withUnit(sure(r.std, r.std_error), r.unit)))] : []));
   if (symbolic) {
     const f = el("span", {}, isEvent(n) ? "P = " : "𝔼 = ", el("b", {}, math(r.expected.tex, false))), line = el("div", { className: "symbolic", title: "Espérance en fonction de tes variables ; en entier dans le panneau de droite" }, f);
     [...box.querySelectorAll(".mean")].at(-1).before(line);
@@ -1494,11 +1498,14 @@ function showResult(n) {
     if (k < 1) f.style.transform = `scale(${Math.max(k, .6)})`;
   }
   if (r.given > 0) box.append(el("div", { className: "true-in" }, "Condition vraie : ", el("b", {}, pct(r.given)), " des cas"));
+  if (!r.exact && !r.raw && !r.early && !r.marginal?.length && !isEvent(n)) box.append(el("div", { className: "by-luck" }, "Loi simulée"));
   const main = r.literal?.lines[0] ?? r.formula[0] ?? r.marginal?.[0];
-  if (main) {
+  if (main && n.type !== "constant") {          // « X = 100 » est déjà écrit juste au-dessus
     const f = el("span", {}, math(main, false), r.formula.length && !r.iid ? "" : " (chaque élément)"), line = el("div", { className: "formula", title: "Formule exacte ; détail dans le panneau de droite" }, f);
     box.append(line);
-    const k = line.clientWidth / f.offsetWidth;
+    const room = () => line.clientWidth / f.offsetWidth;
+    if (room() < 1) line.classList.add("wide");          // en mode concis, une longue formule prend toute la largeur
+    const k = room();
     if (k < 1) f.style.transform = `scale(${Math.max(k, .6)})`;
   }
 }

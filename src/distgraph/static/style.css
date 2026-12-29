@@ -352,7 +352,7 @@ header .ico { width: 18px; height: 18px; } header #undo .short, header #redo .sh
 
 /* Affichage concis : le nom et le résultat, écrits gros pour rester lisibles de loin */
 .node.open { z-index: 2; }
-.concise .node:not(.open) :is(.kind, .param, .case, .howto, .made, .remove, .port-row small, .way, .std, .symbolic, .many, .true-in), .concise .node:not(.open, .law-node) .formula, .concise .node:not(.open, .scope-node) .result svg, .concise .node:not(.open) .result .mean ~ .mean { display: none; }
+.concise .node:not(.open) :is(.kind, .param, .case, .howto, .made, .remove, .port-row small, .way, .std, .symbolic, .many, .true-in), .concise .node:not(.open) .average, .concise .node:not(.open, .scope-node) .result svg, .concise .node:not(.open) .result .mean ~ .mean { display: none; }
 .concise .node:not(.open) .head { padding: 12px 12px 0; } .concise .node:not(.open) .name { font-size: 19px; text-overflow: ellipsis; pointer-events: none; }
 .concise .node:not(.open) .port-row { color: transparent; min-height: 26px; user-select: none; } .concise .node:not(.open) .ports { margin-bottom: -34px; border-color: transparent; }
 .concise .node:not(.open) .result { min-height: 36px; padding: 4px 24px 12px; } .concise .node:not(.open) .result .mean { font-size: 17px; justify-content: flex-start; } .concise .node:not(.open) .result .mean b { font-size: 22px; }
@@ -361,6 +361,7 @@ header .ico { width: 18px; height: 18px; } header #undo .short, header #redo .sh
 .concise .node:not(.open, .scope-node) .result { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; } .concise .node:not(.open, .scope-node) .result::after { content: attr(data-type); margin-left: auto; font-size: 15px; font-weight: 600; color: var(--series); }
 .concise .node:not(.open, .scope-node) .result[data-type=""]::after { content: none; }
 #inspector .said { font-size: 16px; line-height: 1.4; margin: 10px 0 14px; color: var(--ink); }
-/* Une loi garde son nom et sa formule en affichage concis. */
+/* En affichage concis, une distribution montre sa formule, et une loi garde aussi son nom. */
+.by-luck { display: none; } .concise .node:not(.open) .by-luck { display: block; font-size: 16px; color: var(--ink-2); }
 .law-name { display: none; } .concise .node:not(.open) .law-name { display: block; padding: 0 16px; font-size: 16px; color: var(--ink-2); }
-.concise .law-node:not(.open) .formula { flex: 0 0 100%; order: 1; margin: 4px 0 0; padding-top: 4px; } .concise .law-node:not(.open) .formula math { font-size: 17px; }
+.concise .node:not(.open) .result { align-items: center; } .concise .node:not(.open) .formula { flex: 1 1 130px; min-width: 0; margin: 0; padding: 0; border: 0; } .concise .node:not(.open) .formula.wide { flex-basis: 100%; order: 1; margin: 2px -12px 0; } .concise .node:not(.open) .formula math { font-size: 17px; }
