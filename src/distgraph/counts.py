@@ -121,22 +121,35 @@ def plain(node, solver):
     return [rf"X \sim \mathcal{{{letter}}}\left({f',{chr(92)}, '.join(map(tex, p))}\right)", f"P(X=x) = {law.chance_of(AT)}" + (r",\; x \ge 1" if family[0] == "geom" else "")]
 
 
-def counted(node, solver):
-    """`Counted` si `node` est une de ces lois sachant des seuils fixes, sinon None."""
-    x, cond = node.inputs
+def law_of(x, solver):
+    """(nom, paramètres avec les lettres) d'une de ces lois, sinon None."""
     if x.op != "source" or x.dim:
         return None
     family = _family(x, solver.solver.law(x))
     if not family or family[0] not in LAWS:
+        return None
+    return (family[0], *(sp.nsimplify(to_sympy(a), rational=True) for a in (x.symbols[1] if x.symbols else family[1])))
+
+
+def counted(node, solver):
+    """`Counted` si `node` est une de ces lois sachant des seuils fixes, sinon None."""
+    x, cond = node.inputs
+    law = law_of(x, solver)
+    if not law:
         return None
     ends, outside = _ends(cond, x, solver), False
     if not ends:
         ends, outside = _ends(cond, x, solver, no=True), True
         if not ends or None in ends:
             return None
-    params = x.symbols[1] if x.symbols else family[1]
-    law, env = (family[0], *(sp.nsimplify(to_sympy(a), rational=True) for a in params)), values_of(node)
-    first, last = LAWS[law[0]], float(family[1][0]) if law[0] in ("binom", "die") else math.inf
+    return keep(law, ends, outside, values_of(node))
+
+
+def keep(law, ends, outside, env):
+    """La loi gardée entre deux bornes ; None si la condition ne retire rien."""
+    if not law:
+        return None
+    first, last = LAWS[law[0]], float(law[1].subs(env)) if law[0] in ("binom", "die") else math.inf
     low, high = ends
     if not outside and low is high:
         return Counted(law, low, high, False)
@@ -151,6 +164,7 @@ class Counted:
     """Une loi (nom, paramètres) gardée de `low` à `high` compris (None : pas de borne), ou en dehors."""
 
     def __init__(self, law, low, high, outside, point=None):
+        self.front, self.who = None, "X"          # moyenne d'une part du total : voir `others`
         (self.name, *self.p), self.low, self.high, self.outside = law, low, high, outside
         self.point = not outside and low is high if point is None else point
         if self.name == "die" and not self.point:          # nombre de faces gardées
@@ -239,7 +253,8 @@ class Counted:
             up = _times(low - 1, self.before())
             top = f"{down}-{_wrapped(up)}" if self.outside else f"{up}-{_wrapped(down)}"
             return rf"{m} + \frac{{{top}}}{{{P}}}"
-        name, front = ("X", self.p[0]) if self.name == "poisson" else ("Y", self.p[0] * self.p[1])
+        name, front = (self.who, self.p[0]) if self.name == "poisson" else (self._moved(), self.p[0] * self.p[1])
+        front = front if self.front is None else self.front
         a, b = (e if e is None else tex(e - 1) for e in (low, high))
         shifted = rf"{name} \ge {a}" if b is None else rf"{name} \le {b}" if a is None else rf"{a} \le {name} \le {b}"
         return rf"{_wrapped(tex(front))} \, \frac{{{f'1-P({shifted})' if self.outside else f'P({shifted})'}}}{{{P}}}"
@@ -250,5 +265,8 @@ class Counted:
         parts = [self._other(), rf"{tex(cut)} \text{{ : partie entière de }} {tex(cut.args[0])}" if cut is not None else None]
         return r",\; ".join(filter(None, parts)) or None
 
+    def _moved(self):
+        return "Y" if self.who == "X" else "W"
+
     def _other(self):
-        return rf"Y \sim \mathcal{{B}}\left({tex(self.p[0] - 1)},\, {tex(self.p[1])}\right)" if self.name == "binom" and not self.point else None
+        return rf"{self._moved()} \sim \mathcal{{B}}\left({tex(self.p[0] - 1)},\, {tex(self.p[1])}\right)" if self.name == "binom" and not self.point else None

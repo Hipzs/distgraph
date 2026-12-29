@@ -14,7 +14,7 @@ import sympy as sp
 
 from .derivation import Phi
 from .engine import NUMBERS, OPAQUE, RV, NotExact, _is_event
-from .formulas import condition, num
+from .formulas import condition, given_probability, num
 from .laws import Discrete
 from .literal import DB, HALF, BetaCdf, Letters, StudentCdf, _below, _bounds, _mass, _wrapped, meaning, moments, size_of, tex, values_of
 from .literal import expectation as known_line
@@ -60,6 +60,7 @@ def _short(e):
 class Expected:
     def __init__(self, literal):
         self.literal, self.solver, self.memo, self.polys = literal, literal.solver, {}, {}
+        self.answers, literal.expected = {}, self
 
     # --- ce que l'interface affiche --------------------------------------------
     def line(self, node, law):
@@ -603,7 +604,35 @@ class Expected:
         if count := letters.count(node):
             c = condition(node, self.solver, letters.read)[0]
             return count.mean(), count.line, count.mass() if count.name == "geom" else f"P({c})"
+        try:
+            return self._kept_alone(node)
+        except Unknown:
+            answer = self.other(node)
+            _need(answer)
+            c = condition(node, self.solver, letters.read)[0]
+            return answer.mean, answer.line, answer.mass if answer.mass and not answer.long and len(answer.mass) < 90 and "sum" not in answer.mass else f"P({c})"
+
+    def other(self, node):
+        """X sachant une condition sur un autre bloc : voir `others` ; None sans formule."""
+        if node not in self.answers:
+            from . import others
+            self.answers[node] = None
+            try:
+                answer = others.solve(self, node)
+                p = given_probability(node, self.solver)
+                if answer.chance is not None and p is not None and p > 1e-4:
+                    _need(abs(float(sp.N(answer.chance.subs(values_of(node)))) - p) <= 1e-4 * p)
+                self.answers[node] = answer
+            except FAILS:
+                pass
+        return self.answers[node]
+
+    def _kept_alone(self, node):
+        """Condition sur X lui-même, ou lois toutes normales."""
+        x, cond = node.inputs
         s = _about(cond, self.literal)
+        if s is not x and (_bounds(cond, x, self.literal) or _bounds(cond, x, self.literal, no=True)):          # la condition porte sur a X + b
+            s = x
         if s is x:
             law, link = self.literal.base(x), None
         else:                       # la condition porte sur une autre loi normale, liée à X
@@ -624,12 +653,8 @@ class Expected:
             if not ends:
                 ends, outside = _bounds(cond, s, self.literal, no=True), True
             _need(ends and not (outside and None in ends))
-            inside, env = self.solver.law(s), values_of(node)
-            low, high = ends
-            low = low if low is not None and float(sp.N(low.subs(env))) > inside.lo else None
-            high = high if high is not None and float(sp.N(high.subs(env))) < inside.hi else None
-            if outside and None in (low, high):         # un des deux côtés est vide
-                low, high, outside = high, low, False
+            inside = self.solver.law(s)
+            low, high, outside = _clip(*ends, outside, inside.lo, inside.hi, values_of(node))
             ends = low, high
         _need(ends != (None, None))
         e, line = _truncated(law, *ends, outside, link)
@@ -659,11 +684,23 @@ class Expected:
 
     def notes(self, node, body):
         """Sens des lettres qui ne viennent pas du projet."""
+        if self.answers.get(node):
+            return self.answers[node].notes or ([BELL] if r"\varphi" in body else [])
         count = Letters(self.literal, None).count(node) if node.op == "given" else None
         base = self.literal.base(node.inputs[0]) if node.op == "given" and not count else None
         if base and base[0] in ("student", "beta"):
             return meaning(base, density=True)
         return [BELL] if r"\varphi" in body else [count.note()] if count and count.note() else []
+
+
+def _clip(low, high, outside, lo, hi, env):
+    """Bornes utiles : on oublie celles qui sont hors du support."""
+    low = low if low is not None and float(sp.N(low.subs(env))) > lo else None
+    high = high if high is not None and float(sp.N(high.subs(env))) < hi else None
+    if outside and None in (low, high):         # un des deux côtés est vide
+        low, high, outside = high, low, False
+    _need((low, high) != (None, None))
+    return low, high, outside
 
 
 def _about(cond, solver):
@@ -748,7 +785,7 @@ def _truncated(l, low, high, outside, link=None):
         if high is None:
             return low + m, lambda P: tex(low + m)
         if low is None:
-            return m - high / (sp.exp(high / m) - 1), lambda P: rf"{tex(m)} - \frac{{{tex(high * sp.exp(-high / m))}}}{{{P}}}"
+            return m - high / (sp.exp(high / m) - 1), lambda P: rf"{tex(m)} - " + (rf"{tex(high)} \, \frac{{{tex(sp.exp(-high / m))}}}{{{P}}}" if sp.denom(sp.together(high)) != 1 else rf"\frac{{{tex(high * sp.exp(-high / m))}}}{{{P}}}")
         up, down = (high, low) if outside else (low, high)
         weigh = lambda c: c * sp.exp(-c / m)
         return m + (weigh(up) - weigh(down)) / between(lambda c: sp.exp(-c / m)), lambda P: rf"{tex(m)} + \frac{{{tex(weigh(up))}-{_wrapped(tex(weigh(down)))}}}{{{P}}}"

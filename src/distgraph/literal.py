@@ -737,6 +737,13 @@ def _bounds(cond, x, solver, no=False):
         left = cond.inputs[0] is x
         c = solver.law(cond.inputs[1 if left else 0])
         return ((c[1], None) if left != no else (None, c[1])) if c and c[0] == "const" else None
+    if cond.op in ("gt", "ge"):          # la condition porte sur a X + b
+        for i, side in enumerate(cond.inputs):
+            c, found = solver.law(cond.inputs[1 - i]), terms(side, solver, stop=x)
+            if c and c[0] == "const" and found and set(found[0]) == {x}:
+                a, b = found[0][x], found[1]
+                bound, up = sp.simplify((c[1] - b) / a), float(sp.N(a.subs(values_of(cond)))) > 0
+                return (bound, None) if (up == (i == 0)) != no else (None, bound)
     if cond.op == "sub" and (solver.law(cond.inputs[0]) or ("", 0))[1] == 1:
         return _bounds(cond.inputs[1], x, solver, not no)
     if cond.op in ("kth", "mul") and len(cond.inputs) == 2:
@@ -746,6 +753,36 @@ def _bounds(cond, x, solver, no=False):
             low, high = ([p[k] for p in parts if p[k] is not None] for k in (0, 1))
             return (low[0], high[0]) if len(low) == len(high) == 1 else None
     return None
+
+
+def terms(node, solver, stop=None):
+    """({bloc: coefficient}, constante) d'une combinaison linéaire de blocs réels ; None sinon."""
+    if node.dim or node.is_complex:
+        return None
+    if node is stop:
+        return {node: sp.Integer(1)}, sp.Integer(0)
+    l = solver.law(node)
+    if l and l[0] == "const":
+        return {}, l[1]
+    if node.op not in ("add", "sub", "mul", "div"):
+        return {node: sp.Integer(1)}, sp.Integer(0)
+    parts = [terms(i, solver, stop) for i in node.inputs]
+    if None in parts:
+        return None
+    if node.op in ("add", "sub"):
+        out, c = dict(parts[0][0]), parts[0][1]
+        for form, d in parts[1:]:
+            sign = 1 if node.op == "add" else -1
+            c += sign * d
+            for n, k in form.items():
+                out[n] = out.get(n, 0) + sign * k
+        return {n: k for n, k in out.items() if k != 0}, c
+    varying = [i for i, p in enumerate(parts) if p[0]]
+    if len(varying) != 1 or node.op == "div" and varying[0]:
+        return {node: sp.Integer(1)}, sp.Integer(0)          # un vrai produit : un bloc à part entière
+    by = sp.Mul(*(p[1] if node.op == "mul" else 1 / p[1] for i, p in enumerate(parts) if i != varying[0]))
+    form, c = parts[varying[0]]
+    return {n: k * by for n, k in form.items()}, c * by
 
 
 def _gap(a, b):
@@ -765,6 +802,8 @@ def _below(l, s):
     if kind not in ("normal", "lognormal") or not p[0].free_symbols and not p[1].free_symbols:
         return cdf(l, s)
     gap, d = _gap(tex(s) if kind == "normal" else rf"\ln {_wrapped(tex(s))}", p[0]), sp.sqrt(p[1])
+    if s == 0 and kind == "normal" and p[0] != 0:
+        gap = tex(-p[0])
     if d != 1 and (1 / d).is_Integer:
         return rf"\Phi\left({tex(1 / d)} \left({gap}\right)\right)"
     return rf"\Phi\left({gap if d == 1 else rf'{chr(92)}frac{{{gap}}}{{{tex(d)}}}'}\right)"
@@ -872,21 +911,31 @@ def _conditional(node, solver):
     if c == "C" or how == "free" or p is not None and p >= 1:
         return None
     around = _equals(p) if p is not None else ""
+    answer = solver.expected.other(node) if getattr(solver, "expected", None) and how != "region" else None
+    chance = [rf"P({c}) = {answer.mass}" + around] if answer and answer.mass else [f"P({c})" + around] if around else []
+    chance += answer.extra if answer else []
+    if how in ("swap", "through"):
+        return {"lines": chance + more, "expectation": ""} if answer and answer.mass else None
     if isinstance(out, Discrete) and (count := Letters(solver, None).count(node)):
         first = rf"X \mid {c} \; = {tex(count.low)}" if count.point else count.law(c, c.replace("X", "x"))
         return {"lines": [first, rf"P({c}) = {count.mass()}" + around] + more, "expectation": ""}
     if isinstance(out, Discrete):
-        return {"lines": [rf"P(X=x \mid {c}) = \frac{{P({c} \mid X=x) \, P(X=x)}}{{P({c})}}", *([f"P({c})" + around] if around else [])] + more, "expectation": ""}
+        return {"lines": [rf"P(X=x \mid {c}) = \frac{{P({c} \mid X=x) \, P(X=x)}}{{P({c})}}", *chance] + more, "expectation": ""}
     if how == "weight" and base and _density(base) and (seen := Letters(solver, None).seen(x, cond)):
-        return {"lines": [rf"f(x \mid {c}) = {_divided(_density(base), f'P({c})')} \, {seen}", f"P({c})" + around] + more, "expectation": ""}
+        return {"lines": [rf"f(x \mid {c}) = {_divided(_density(base), f'P({c})')} \, {seen}", *chance] + more, "expectation": ""}
     if how == "weight":
-        return {"lines": [rf"f(x \mid {c}) = \frac{{P({c} \mid X=x) \, f_X(x)}}{{P({c})}}", *([f"P({c})" + around] if around else [])] + more, "expectation": ""}
+        return {"lines": [rf"f(x \mid {c}) = \frac{{P({c} \mid X=x) \, f_X(x)}}{{P({c})}}", *chance] + more, "expectation": ""}
     if how != "region":
         return None
     support = exact.law(x)
     where = c.replace("X", "x") if "X" in c and r"\text" not in c.replace(r"\text{ ou }", "").replace(r"\text{ et }", "") else None
     if where is None:
-        return None
+        ends = _bounds(cond, x, solver)
+        out = not ends and _bounds(cond, x, solver, no=True)
+        if not ends and (not out or None in out):
+            return None
+        a, b = (e if e is None else tex(e) for e in (ends or out))
+        where = rf"x < {a} \text{{ ou }} x > {b}" if out else f"x > {a}" if b is None else f"x < {b}" if a is None else f"{a} < x < {b}"
     bounds = _bounds(cond, x, solver)
     if base and bounds and len(region) == 1:
         low, high = (b if inside else None for b, inside in zip(bounds, (region[0][0] > support.lo, region[0][1] < support.hi)))
@@ -937,6 +986,20 @@ class Letters:
         """Ligne qui explique F_ν ou I_x, quand `line` s'en sert."""
         l = self.solver.base(x)
         return [t for t in meaning(l) if line and t.split(r" \text", 1)[0].split("{x}")[0] in line]
+
+    def mass(self, node):
+        """P(condition), quand la condition porte sur un autre bloc."""
+        answer = self.expected.other(node)
+        return answer and answer.mass
+
+    def rest(self, node):
+        """Lignes qui donnent P(condition | X = x)."""
+        from .expected import FAILS
+        from .others import rest
+        try:
+            return rest(node, self.solver)
+        except FAILS:
+            return None
 
     def param(self, node, k=0):
         e = to_sympy(node.literal[1][k]) if node.literal else None

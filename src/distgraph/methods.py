@@ -28,7 +28,7 @@ class Digits:
 
     def _none(self, *_):
         return None
-    param = size = result = threshold = alarm = undo = area = seen = mean = count = _none
+    param = size = result = threshold = alarm = undo = area = seen = mean = count = mass = rest = _none
 
     def sense(self, *_):
         return []
@@ -92,6 +92,10 @@ def _area(region, law, f="f_X(x)"):
     return out
 
 
+def _seen(c, rest):
+    return [rf"P({c} \mid X=x) = {rest[0]}", *rest[1:]] if rest else []
+
+
 # --- loi conditionnelle ------------------------------------------------------
 def _given(node, law, solver, ink):
     x, cond = node.inputs
@@ -117,14 +121,16 @@ def _given(node, law, solver, ink):
         except NotExact:
             p = None
         count = ink.count(node)
+        mass, rest = (count.mass(), None) if count else (ink.mass(node), ink.rest(node))
         general, (body, notes) = rf"E[X \mid {c}] = \sum_x x \, P(X=x \mid {c})", ink.mean(node, law, c) or ("", [])
         mean = step("Moyenne", "", general, rf"E[X \mid {c}] = {body}" + _equals(law.mean), *notes) if body else step("Moyenne", "", general + _equals(law.mean))
         return [step("Probabilité de la condition", "On additionne sur toutes les valeurs de X : c'est la formule des probabilités totales.",
-                     rf"P({c}) = \sum_x P({c} \mid X=x) \, P(X=x)" + ("" if count else chance(p)), *([rf"P({c}) = {count.mass()}" + chance(p)] if count else []), *legend),
+                     rf"P({c}) = \sum_x P({c} \mid X=x) \, P(X=x)" + ("" if mass else chance(p)), *([rf"P({c}) = {mass}" + chance(p)] if mass else []), *legend),
                 step("Formule de Bayes", "On garde les valeurs possibles avec la condition, puis on divise pour que la somme fasse 1.",
-                     rf"P(X=x \mid {c}) = \frac{{P({c} \mid X=x) \, P(X=x)}}{{P({c})}}"),
+                     rf"P(X=x \mid {c}) = \frac{{P({c} \mid X=x) \, P(X=x)}}{{P({c})}}", *_seen(c, rest)),
                 *([step("Résultat", "Seules les valeurs gardées comptent encore.", ink.result(node))] if count and c != "C" else []), mean]
-    mean = []
+    mean, mass = [], ink.mass(node) if how != "region" else None
+    spelled = [rf"P({c}) = {mass}" + chance(p)] if mass else []
     if not np.isnan(law.mean):
         general, (body, notes) = rf"E[X \mid {c}] = \int x \, f(x \mid {c}) \, dx", ink.mean(node, law, c) or ("", [])
         mean = [step("Moyenne", "", general, rf"E[X \mid {c}] = {body}" + _equals(law.mean), *notes) if body else step("Moyenne", "", general + _equals(law.mean))]
@@ -132,7 +138,7 @@ def _given(node, law, solver, ink):
         s = solver.pivots.get((x, cond))
         name = solver.names.get(s)
         return [step("Formule de Bayes sur S", f"X et la condition dépendent du même tirage S{f' (« {name} »)' if name else ''} : on corrige d'abord la loi de S.",
-                     rf"f_S(s \mid {c}) = \frac{{P({c} \mid S=s) \, f_S(s)}}{{P({c})}}", rf"P({c}) = \int P({c} \mid S=s) \, f_S(s) \, ds" + chance(p), *legend),
+                     rf"f_S(s \mid {c}) = \frac{{P({c} \mid S=s) \, f_S(s)}}{{P({c})}}", rf"P({c}) = \int P({c} \mid S=s) \, f_S(s) \, ds" + ("" if mass else chance(p)), *spelled, *legend),
                 step("Probabilités totales", "On revient à X en intégrant sur toutes les valeurs de S.",
                      rf"P(X \le x \mid {c}) = \int P(X \le x \mid S=s) \, f_S(s \mid {c}) \, ds")] + mean
     if p is not None and p >= 1:
@@ -150,10 +156,11 @@ def _given(node, law, solver, ink):
     if how != "weight":
         return []
     seen = ink.seen(x, cond) or _chance_at(x, cond, solver)
+    rest = None if seen else ink.rest(node)
     return [step("Probabilité de la condition", "On intègre sur toutes les valeurs de X : c'est la formule des probabilités totales.",
-                 rf"P({c}) = \int P({c} \mid X=x) \, f_X(x) \, dx" + chance(p), *legend),
+                 rf"P({c}) = \int P({c} \mid X=x) \, f_X(x) \, dx" + ("" if mass else chance(p)), *spelled, *legend),
             step("Formule de Bayes", "Chaque valeur de X compte plus ou moins, selon la chance qu'elle donne à la condition.", bayes,
-                 *([rf"P({c} \mid X=x) = {seen}"] if seen else []))] + mean
+                 *([rf"P({c} \mid X=x) = {seen}"] if seen else _seen(c, rest)))] + mean
 
 
 # --- opérations --------------------------------------------------------------
