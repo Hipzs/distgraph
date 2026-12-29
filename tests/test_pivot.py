@@ -106,3 +106,17 @@ def test_sums_and_products_without_a_known_rule():
     assert t.cdf(at) == pytest.approx(stats.exponnorm(2).cdf(at), abs=1e-5)
     assert (dg.student(1) + dg.student(1)).cdf(2.) == pytest.approx(.75, abs=1e-5)
     assert (x * a()).cdf(0) == pytest.approx(.5, abs=1e-6)
+
+
+def test_the_coefficient_is_always_written():
+    """a·X + b : « a » se lit dans la formule, quelle que soit la loi, et avec sa lettre quand c'est une variable."""
+    assert (3 * dg.uniform(0, 1) + 1).formula()[0] == r"Y = 3 X + 1 \sim \mathcal{U}\left(1,\, 4\right)"
+    for law in (dg.exponential(2), dg.weibull(1.5, 1), dg.die(), dg.normal(1, 2)):
+        assert (3 * law + 1).formula()[0].startswith("Y = 3 X + 1")
+        assert (3 * law + 1).mean_formula().startswith("E[Y] = 3 E[X] + 1")
+    x = dg.weibull(1.5, 1)
+    assert [(v.formula()[0]) for v in (x - 3, 5 - 2 * x, x / 4, -x, -2 * x - 1)] == \
+        ["Y = X - 3", "Y = 5 - 2 X", r"Y = \frac{X}{4}", "Y = -X", "Y = -2 X - 1"]
+    k = dg.variable("k", 3)
+    assert (k * dg.uniform(0, 1) + 1).literal_formula()[0] == r"Y = k X + 1 \sim \mathcal{U}\left(1,\, k + 1\right)"
+    assert (k * x + 1).literal_formula()[0] == "Y = k X + 1"

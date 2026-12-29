@@ -148,7 +148,7 @@ def test_a_test_reads_in_its_own_direction():
 
 def test_the_output_has_its_own_name():
     r = _run([("a", "normal", {}), ("f", "affine", {"a": 2, "b": 1})], "a>f", "f")
-    assert r["formula"][0].startswith(r"Y \sim") and r["expectation"].startswith("E[Y]")
+    assert r["formula"][0].startswith(r"Y = 2 X + 1 \sim") and r["expectation"].startswith("E[Y]")
     assert _run([("a", "exponential", {}), ("f", "affine", {"b": -3})], "a>f", "f")["formula"][0] == "Y = X - 3"
 
 

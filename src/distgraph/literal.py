@@ -14,7 +14,7 @@ import sympy as sp
 from scipy import special, stats
 
 from .engine import ExactSolver, NotExact
-from .formulas import independent, num
+from .formulas import _equals, independent, num, scaled
 from .variables import to_sympy
 
 HALF = sp.Rational(1, 2)
@@ -334,8 +334,8 @@ class LiteralSolver:
             return kind, p[0], a * p[1], a * p[2]
         if kind in ("rayleigh", "rice") and a.is_positive:
             return (kind, a ** 2 * p[0]) if kind == "rayleigh" else (kind, a * p[0], a ** 2 * p[1])
-        if kind == "uniform" and a.is_positive:
-            return kind, a * p[0], a * p[1]
+        if kind == "uniform" and (a.is_positive or a.is_negative):
+            return (kind, *(a * v for v in (p if a.is_positive else p[::-1])))
         if kind in ("weibull", "nakagami", "k") and a.is_positive:
             return kind, p[0], a ** (1 if kind == "weibull" else 2) * p[1]
         if kind == "student" and a.is_positive:
@@ -361,6 +361,10 @@ class LiteralSolver:
             a, b = b, a
         if a[0] in ("circle", "noisy") and b[0] == "cn" and b[1] == 0:
             return "noisy", a[1], b[2] + (a[2] if a[0] == "noisy" else 0)
+        if a[0] == "const":
+            a, b = b, a
+        if a[0] == "uniform" and b[0] == "const":
+            return "uniform", a[1] + b[1], a[2] + b[1]
         if a[0] == b[0] == "gamma" and sp.simplify(a[2] - b[2]) == 0:
             return "gamma", a[1] + b[1], a[2]
         if a[0] == b[0] == "ncx2" and sp.simplify(a[3] - b[3]) == 0:
@@ -700,9 +704,20 @@ def describe_literal(node, solver):
             law = solver.law(node[0])
             out = {"lines": lines(law), "expectation": expectation(law, solver.solver.law(node[0]).mean)}
         return out and out | {"lines": out["lines"] + [independent(tex(size))]}
-    law = solver.law(node)
+    law, line = solver.law(node), None
+    if node.op in ("add", "sub", "mul", "div"):
+        def read(n):
+            l = solver.law(n)
+            return (tex(l[1]), float(solver.solver.law(n).values[0])) if l and l[0] == "const" else None
+        line = scaled(node, read)
     if not law or not _symbols(law):
+        if line and solver.solver.law(node).exact and any(s.name in line[3] for s in values_of(node)):          # la loi reste en chiffres, la relation garde ses lettres
+            return {"lines": [f"Y = {line[3]}"], "expectation": f"E[Y] = {line[3].replace('X', 'E[X]')}" + (_equals(solver.solver.law(node).mean) if math.isfinite(solver.solver.law(node).mean) else "")}
         return None
+    if line:
+        out = [t.replace("f(x)", "f_Y(x)").replace("F(x)", "F_Y(x)") for t in lines(law)]
+        return {"lines": [f"Y = {line[3]} {out[0][2:]}" if out[0].startswith(r"X \sim") else f"Y = {line[3]}", *out[not not out[0].startswith(r"X \sim"):]],
+                "expectation": expectation(law, solver.solver.law(node).mean).replace("E[X]", "E[Y]", 1)}
     if node.op == "threshold":
         s = solver.solver.law(node).values[0]
         side = ">" if node.params["side"] == "above" else "<"

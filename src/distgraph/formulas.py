@@ -294,6 +294,76 @@ def _aggregate(law, n, agg, k):
             rf"T_{{{k}}}(x) = \text{{somme des {k} plus {side} }} x_i"] + _where(law)
 
 
+def fixed_in(solver):
+    """Lecteur de nombres fixes pour `scaled` : (texte, valeur) d'une entrée constante, sinon None."""
+    def read(n):
+        try:
+            law = solver.law(n)
+        except Exception as e:
+            if type(e).__name__ != "NotExact":
+                raise
+            return None
+        return (num(law.values[0]), float(law.values[0])) if isinstance(law, Discrete) and law.is_point else None
+    return read
+
+
+def scaled(node, read):
+    """(X, a, b, « a X + b ») si le nœud vaut a·X + b avec a et b fixes, sinon None. Le « a » se lit donc toujours."""
+    if node.dim or node.is_complex:
+        return None
+
+    def split(n, ops):          # (partie qui varie, texte du nombre, valeur, opération, nombre à gauche ?)
+        if n.op not in ops or len(n.inputs) != 2 or any(i.is_complex or i.dim for i in n.inputs):
+            return None
+        left, right = map(read, n.inputs)
+        if (left is None) == (right is None) or n.op == "div" and left is not None:
+            return None
+        return (n.inputs[1 if left else 0], *(left or right), n.op, left is not None)
+    outer = split(node, ("add", "sub"))
+    x, b, tail, turned = node, 0.0, "", False
+    if outer:
+        x, text, v, op, first = outer
+        turned = op == "sub" and first          # c − X
+        b = v if op == "add" or first else -v
+        if first and op == "sub":
+            head = text
+        elif v:
+            minus = (v < 0) != (op == "sub")
+            size = text[1:] if v < 0 and text.startswith("-") else text
+            if v < 0 and size == text or minus and re.search(r"(?<!\{)[+-]", size):
+                size, minus = rf"\left({text}\right)", op == "sub"
+            tail = f" {'-' if minus else '+'} {size}"
+    inner = split(x, ("mul", "div"))
+    if not outer and not inner:
+        return None
+    a, body = 1.0, "X"
+    if inner:
+        x, text, v, op, _ = inner
+        if v == 0:
+            return None
+        a = 1 / v if op == "div" else v
+        body = rf"\frac{{X}}{{{text}}}" if op == "div" else "X" if text == "1" else "-X" if text == "-1" else (rf"\left({text}\right)" if re.search(r"(?<=.)[+-]", text.replace("e^{-", "")) else text) + " X"
+    if turned:
+        return x, -a, b, f"{head} - " + (rf"\left({body}\right)" if body.startswith("-") else body)
+    return x, a, b, body + tail
+
+
+def _scaled_law(line, law, solver):
+    """Y = a X + b : la relation, puis la densité de Y."""
+    x, a, b, text = line
+    base, known, rel = solver.law(x), _family(law), f"Y = {text}"
+    if isinstance(law, Discrete):
+        return [rel] + [t.replace("=x)", "=y)").replace(r"x \in", r"y \in") for t in _table(law, "Y")] + _where(base)
+    own = density(law, "y")
+    named = [f"{rel} {known[0][2:]}"] if known and known[0].startswith(r"X \sim") else [rel]
+    if own:
+        return named + [f"f_Y(y) = {own[0]}" + (rf",\; {own[1]}" if own[1] else "")]
+    back = "y" + _signed(b) if b else "y"
+    inside = back if a == 1 else _over(back if a > 0 or not b else rf"\left({back}\right)", a) if a > 0 else rf"\frac{{{back}}}{{{num(a)}}}"
+    front = "" if abs(a) == 1 else rf"\frac{{1}}{{{num(abs(a))}}} "
+    return named + [rf"f_Y(y) = {front}f_X\left({inside}\right)"] + (_densities([base], "X", "x") or _where(base))
+
+
 def describe(node, solver):
     """Lignes LaTeX ; la première est la principale. Suppose le calcul exact."""
     law = solver.law(node)
@@ -316,6 +386,9 @@ def describe(node, solver):
     if isinstance(law, MixedVector):
         n = law.dim
         return [r"X = \left(X_1, \ldots, X_{%d}\right)" % n, r"F_X(x) = \prod_i F_i(x_i) \text{, une loi par " + ("morceau" if any(p.dim > 1 for p in law.parts) else "élément") + r"}"]
+    line = scaled(node, fixed_in(solver))
+    if line and not (isinstance(law, Discrete) and law.is_point):
+        return _scaled_law(line, law, solver)
     known = _family(law)
     if known:
         return known
@@ -860,6 +933,9 @@ def expectation(node, solver):
         if getattr(power, "gamma", None) and power.gamma[0] == 1:
             x = "X" if node.params["f"] == "db" else "|Z|^2" if node.inputs[0].is_complex else "X^2"
             return rf"E[Y] = 10 \log_{{10}} E[{x}] - \frac{{10 \gamma}}{{\ln 10}}" + _equals(law.mean)
+    line = scaled(node, fixed_in(solver))
+    if line and not (isinstance(law, Discrete) and law.is_point) and not np.isnan(law.mean):
+        return f"E[Y] = {line[3].replace('X', 'E[X]')}" + _equals(law.mean)
     closed = _closed_mean(law)
     if closed:
         var, formula, numbers = closed
