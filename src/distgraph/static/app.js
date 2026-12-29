@@ -81,8 +81,8 @@ function register() {
   for (const [k, def] of Object.entries(root.custom)) blocks[k] = C.describe(k, def);
 }
 const typeOf = r => !r || r.error ? null : r.complex ? "complex" : "real";
-const NATURES = { point: "nombre fixe", discrete: "discret", continuous: "continu", mixed: "mixte" };
-const typeName = r => (r.complex ? "complexe " : "") + (NATURES[r.nature] ?? (r.complex ? "" : "réel")) + (r.vector ? " × " + r.dim : "");
+const NATURES = { point: "fixe", discrete: "discret", continuous: "continu", mixed: "mixte" };
+const typeName = r => ((r.complex ? "complexe " : "réel ") + (NATURES[r.nature] ?? "")).trim() + (r.vector ? " × " + r.dim : "");
 /** Un chiffre simulé, sans les décimales que son erreur rend fausses. */
 const sure = (x, e) => { if (x == null || !(e > 0) || !(e < Infinity)) return x; const p = 10 ** Math.floor(Math.log10(e)); return p < 1 ? +(Math.round(x / p) * p).toPrecision(12) + 0 : x; };
 const mean = r => typeof r.mean === "number" || !r.complex ? withUnit(sure(r.mean, r.stderr), r.unit)
@@ -1278,8 +1278,8 @@ function connect(from, to, port, out = 0) {
 }
 // Affichage concis : chaque bloc montre son nom et son résultat ; celui qu'on touche s'ouvre en entier.
 const CONCISE = "distgraph-concis";
-let concise = false, openNode = null;
-try { concise = localStorage.getItem(CONCISE) === "1"; } catch { /* stockage refusé */ }
+let concise = small.matches, openNode = null;          // allumé d'office sur téléphone, sauf choix contraire
+try { concise = (localStorage.getItem(CONCISE) ?? (concise ? "1" : "0")) === "1"; } catch { /* stockage refusé */ }
 function unfold(id) {
   openNode = id;
   layer.querySelectorAll(".node").forEach(e => e.classList.toggle("open", e.dataset.id === id));
@@ -1514,6 +1514,8 @@ function showPorts(n) {
   const r = results[keyOf(n.id)];
   box.classList.remove("t-real", "t-complex");
   if (typeOf(r)) box.classList.add("t-" + typeOf(r));
+  const res = box.querySelector(".result");
+  if (res) res.dataset.type = typeOf(r) ? (r.complex ? "complexe" : "réel") + (r.vector ? " × " + r.dim : "") : "";          // écrit en mode concis
 }
 
 const portAt = (id, sel) => {
