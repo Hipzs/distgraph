@@ -211,7 +211,7 @@ table.io th, table.io td { text-align: left; vertical-align: top; } table.io th 
   #palette button { min-height: 42px; padding: 6px 10px; border-color: var(--grid); } #palette #variables .remove { min-width: 42px; }
   #variables input { padding: 8px; }
   #bar { display: flex; gap: 6px; position: fixed; z-index: 6; left: 50%; bottom: calc(10px + env(safe-area-inset-bottom)); transform: translateX(-50%); padding: 5px; background: var(--surface); border: 1px solid var(--axis); border-radius: 27px; box-shadow: 0 3px 14px rgb(0 0 0 / .18); }
-  #bar button { min-height: 42px; padding: 0 20px; border-radius: 21px; border-color: transparent; font-weight: 600; white-space: nowrap; } #bar [aria-pressed=true] { background: var(--ink); color: var(--surface); }
+  #bar button { min-height: 42px; padding: 0 16px; border-radius: 21px; border-color: transparent; font-weight: 600; white-space: nowrap; } #bar [aria-pressed=true] { background: var(--ink); color: var(--surface); }
   .far .node input, .far .node select, .far .node label, .far .node .remove, .far .node .howto, .far .node .made { pointer-events: none; }
   .actions button, .modes button, .ask button { min-height: 40px; } .ask { flex-wrap: wrap; }
   #talk { display: none; } #chat { bottom: 8px; max-height: 56%; } #chat form button { min-height: 44px; }
@@ -347,3 +347,12 @@ header .ico { width: 18px; height: 18px; } header #undo .short, header #redo .sh
   #around .quick { display: flex; background: var(--surface); border: 1px solid var(--axis); border-radius: 19px; box-shadow: 0 2px 10px rgb(0 0 0 / .2); overflow: hidden; } #around .quick button { min-height: 38px; padding: 0 12px; border: 0; border-radius: 0; font-size: 13px; white-space: nowrap; }
   #chat { bottom: 72px !important; }
 }
+
+/* Affichage concis : le nom et le résultat, écrits gros pour rester lisibles de loin */
+.node.open { z-index: 2; }
+.concise .node:not(.open) :is(.kind, .param, .case, .howto, .made, .remove, .port-row small, .way, .std, .formula, .symbolic, .many), .concise .node:not(.open, .scope-node) .result svg, .concise .node:not(.open) .result .mean ~ .mean { display: none; }
+.concise .node:not(.open) .head { padding: 12px 12px 0; } .concise .node:not(.open) .name { font-size: 19px; text-overflow: ellipsis; pointer-events: none; }
+.concise .node:not(.open) .port-row { color: transparent; min-height: 26px; user-select: none; } .concise .node:not(.open) .ports { margin-bottom: -34px; border-color: transparent; }
+.concise .node:not(.open) .result { min-height: 36px; padding: 4px 24px 12px; } .concise .node:not(.open) .result .mean { font-size: 17px; justify-content: flex-start; } .concise .node:not(.open) .result .mean b { font-size: 22px; }
+.concise .node:not(.open) .error { font-size: 16px; line-height: 1.25; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.concise .node:not(.open) .twice { display: none; } .concise .node:not(.open) .twice.warn { display: block; font-size: 0; } .concise .node:not(.open) .twice.warn::before { content: "⚠ Attention"; font-size: 16px; }

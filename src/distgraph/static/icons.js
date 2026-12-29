@@ -50,6 +50,7 @@ const DRAW = {
   sliders: p("l", "M4 9H28M4 16H28M4 23H28") + dot(11, 9, 3) + dot(21, 16, 3) + dot(14, 23, 3),
   input: box(16, 8, 12, 16) + box(16, 8, 12, 16, "s") + p("o", "M3 16H15M11 12L15 16L11 20"), output: box(4, 8, 12, 16) + box(4, 8, 12, 16, "s") + p("o", "M17 16H29M25 12L29 16L25 20"),
   // commandes
+  concise: box(4, 5, 24, 8) + p("s", "M8 9H18") + box(4, 19, 24, 8) + p("s", "M8 23H18") + dot(24, 9) + dot(24, 23),
   undo: p("s", "M9 6L4 11L9 16M4 11H19A7 7 0 0 1 19 25H11"), redo: p("s", "M23 6L28 11L23 16M28 11H13A7 7 0 0 0 13 25H21"), choose: p("l dash", "M4 4H24V24H4Z") + p("q", "M14 13L28 19L22 21L20 27Z"), fit: p("s", "M4 11V4H11M21 4H28V11M28 21V28H21M11 28H4V21") + box(10, 11, 12, 10), studies: circle(14, 14, 9, "f") + circle(14, 14, 9) + p("o", "M20.5 20.5L28 28"),
   exercises: p("f", "M6 4H26V28H6Z") + p("s", "M6 4H26V28H6Z") + p("o", "M10 11L12 13L16 9M10 21L12 23L16 19") + p("l", "M19 11H23M19 21H23"), example: box(4, 4, 10, 10) + box(18, 4, 10, 10, "q") + box(4, 18, 10, 10, "q") + box(18, 18, 10, 10), trades: box(4, 10, 24, 17) + box(4, 10, 24, 17, "s") + p("s", "M12 10V6H20V10M4 17H28"), guide: circle(16, 16, 12) + word("?", 17, 16, 22, "hot"), sheets: p("f", "M7 3H20L26 9V29H7Z") + p("s", "M7 3H20L26 9V29H7ZM11 14H22M11 19H22M11 24H18"), lexicon: p("f", "M4 6C9 4 13 5 16 8V27C13 24 9 24 4 25Z") + p("s", "M16 8C13 5 9 4 4 6V25C9 24 13 24 16 27C19 24 23 24 28 25V6C23 4 19 5 16 8V27"),
 };

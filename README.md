@@ -29,7 +29,9 @@ modification ; un nouveau projet démarre avec un exemple. Le serveur n'écoute 
 - Un événement (« Comparer », « Et, ou »…) affiche sa probabilité : 8,3 %, ou 8,3 × 10⁻³ en dessous de 1 %.
 - Onglets : chaque onglet est un cas à part, avec ses blocs, ses variables et son propre « Annuler ». Cliquer sur l'onglet affiché le renomme.
   « Copier » puis « Coller » marche d'un onglet à l'autre ; une variable du même nom garde la valeur de l'onglet où l'on colle.
-- Sur téléphone : touche deux fois le fond, ou « + Bloc », pour ouvrir les blocs. Touche un bloc : « + » de chaque côté en ajoute un déjà relié, « Résultat » ouvre son détail. Le reste est derrière ☰. Pincer pour zoomer ; toucher une sortie, puis
+- Sur téléphone : touche deux fois le fond, ou « + Bloc », pour ouvrir les blocs. Touche un bloc : « + » de chaque côté en ajoute un déjà relié, « Résultat » ouvre son détail. Le reste est derrière ☰.
+- « Concis » (en bas sur téléphone, dans le ruban sur ordinateur) ne laisse sur chaque bloc que son nom et son résultat. Touche un bloc pour l'ouvrir en entier ; le choix est gardé.
+- Au doigt : pincer pour zoomer ; toucher une sortie, puis
   une entrée, pour relier.
 - Ctrl+C puis Ctrl+V : dupliquer le bloc sélectionné, avec ses réglages mais sans ses fils.
 

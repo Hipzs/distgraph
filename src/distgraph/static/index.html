@@ -19,6 +19,7 @@
   <button id="undo" title="Ctrl+Z">Annuler</button>
   <button id="redo" title="Ctrl+Maj+Z">Rétablir</button>
   <button id="choose" aria-pressed="false" title="Choisir plusieurs blocs avec un rectangle (Maj + glisser sur le fond)">Sélectionner</button>
+  <button id="concise" aria-pressed="false" title="Sur chaque bloc : le nom et le résultat seulement. Touche un bloc pour l'ouvrir.">Concis</button>
   <button id="fit">Tout voir</button>
   <button id="export-open" title="Chiffres, Excel, document LaTeX, code Python">Exporter</button>
 </header>
@@ -42,7 +43,7 @@
   </section>
   <aside id="inspector" aria-label="Détail du bloc"></aside>
 </main>
-<div id="bar"><button id="show-picker" class="main">+ Bloc</button><button id="show-detail" aria-pressed="false">Résultat</button></div>
+<div id="bar"><button id="show-picker" class="main">+ Bloc</button><button id="show-detail" aria-pressed="false">Résultat</button><button id="show-concise" aria-pressed="false">Concis</button></div>
 <dialog id="code">
   <h2>Le même calcul en Python</h2>
   <pre></pre>

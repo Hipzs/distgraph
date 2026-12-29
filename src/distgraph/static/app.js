@@ -143,7 +143,7 @@ function load(t) {
   tab = t; evalRun++; clearTimeout(evalTimer);        // un calcul en route pour l'autre onglet est ignoré
   ({ root, past, future, snapshot, selected, inside, results, known } = t);
   graph = inside.length ? root.custom[inside.at(-1)] : root;
-  asked = {}; shown = {}; S.forget(); arm(null); for (const k in sweeps) delete sweeps[k]; pick(null); register(); $("#look").hidden = true; $("#look").className = "";
+  asked = {}; shown = {}; openNode = null; S.forget(); arm(null); for (const k in sweeps) delete sweeps[k]; pick(null); register(); $("#look").hidden = true; $("#look").className = "";
   $("#undo").disabled = !past.length; $("#redo").disabled = !future.length; $("#empty").hidden = graph.nodes.length > 0;
   if (t.exercise) X.bar(t.exercise);
   render(); renderTabs();
@@ -1204,7 +1204,7 @@ function insert(type, base, params, x, y, link = null) {
   const name = freeName(base);
   while (graph.nodes.some(n => Math.abs(n.x - x) < 24 && Math.abs(n.y - y) < 24)) { x += 32; y += 32; }
   graph.nodes.push({ id, type, name, x: Math.round(x), y: Math.round(y), params });
-  selected = id; link?.(id); changed();      // le bloc et son fil : un seul « Annuler »
+  selected = openNode = id; link?.(id); changed();      // le bloc et son fil : un seul « Annuler »
 }
 // Copier-coller : le bloc et ses réglages, sans ses fils.
 let copied = null;
@@ -1276,8 +1276,23 @@ function connect(from, to, port, out = 0) {
   graph.edges.push({ from, ...(out ? { out } : {}), to, port });
   changed();
 }
+// Affichage concis : chaque bloc montre son nom et son résultat ; celui qu'on touche s'ouvre en entier.
+const CONCISE = "distgraph-concis";
+let concise = false, openNode = null;
+try { concise = localStorage.getItem(CONCISE) === "1"; } catch { /* stockage refusé */ }
+function unfold(id) {
+  openNode = id;
+  layer.querySelectorAll(".node").forEach(e => e.classList.toggle("open", e.dataset.id === id));
+  drawWires();
+}
+function setConcise(on) {
+  concise = on; openNode = null;
+  try { localStorage.setItem(CONCISE, on ? "1" : "0"); } catch { /* idem */ }
+  render(); fit();
+}
 function select(id) {
   selected = id;
+  if (concise && openNode && openNode !== id) unfold(null);
   document.querySelectorAll(".node").forEach(e => e.classList.toggle("selected", e.dataset.id === id));
   inspect(); around();
 }
@@ -1285,7 +1300,8 @@ function select(id) {
 function render() {
   const active = document.activeElement?.dataset?.key;
   layer.replaceChildren(...graph.nodes.map(renderNode));
-  canvas.classList.toggle("compact", graph.nodes.length >= MANY);
+  canvas.classList.toggle("compact", graph.nodes.length >= MANY); canvas.classList.toggle("concise", concise);
+  for (const id of ["concise", "show-concise"]) $("#" + id).setAttribute("aria-pressed", concise);
   graph.nodes.forEach(showResult); showBusy();
   renderVariables(); renderMine(); drawWires(); inspect();
   if (picked) showPicked();
@@ -1338,7 +1354,7 @@ function renderNode(n) {
   const close = el("button", { className: "remove", title: "Supprimer (touche Suppr, ou clic molette sur le bloc)", "aria-label": "Supprimer " + n.name }, "×");
   close.onclick = () => remove(n.id);
   const how = helpFor(n.type).length ? [button("?", () => showExample(n.type), { className: "howto", title: "Voir un exemple qui utilise ce bloc", "aria-label": `Voir un exemple avec « ${b.label} »` })] : [];
-  const box = el("div", { className: "node" + (n.id === selected ? " selected" : "") + (["scope", "curve", "profile", "map"].includes(n.type) ? " scope-node" : "") },
+  const box = el("div", { className: "node" + (n.id === selected ? " selected" : "") + (n.id === openNode ? " open" : "") + (["scope", "curve", "profile", "map"].includes(n.type) ? " scope-node" : "") },
     el("div", { className: "head" }, name, ...how, ...(isMade(b) ? [button(PUZZLE, () => showMade(n), { className: "made", title: "Pas une brique de base : voir comment il est fait", "aria-label": `Voir comment « ${b.label} » est fait` })] : []), close), el("div", { className: "kind" }, ...(b.law ? [lawPicker(n)] : [el("b", {}, b.label)]), el("span", { className: "tell" }, b.help)));
   box.dataset.id = n.id; box.querySelector(".kind").title = b.help;
   box.onmousedown = e => { if (e.button === 1) e.preventDefault(); };        // sinon le navigateur se met à défiler
@@ -1642,7 +1658,10 @@ canvas.addEventListener("pointerdown", e => {
       changed({ redraw: false, compute: false });
       if (!still || ev.type !== "pointerup") return;
       const input = armed?.out && armed.id !== n.id && freeInput(box);
-      if (input) tapPort(n.id, input); else if (armed?.out && armed.id !== n.id) { status(refusal(n), true); arm(null); } else if (again) setTimeout(rename, 0, title); else if (was && canvas.classList.contains("far")) setTimeout(zoomTo, 80, n.id);     // après le clic simulé, qui ouvrirait le clavier
+      if (input) tapPort(n.id, input); else if (armed?.out && armed.id !== n.id) { status(refusal(n), true); arm(null); } else if (concise && openNode !== n.id) setTimeout(() => {          // après le clic simulé, qui tomberait sur un réglage
+        if (!node(n.id)) return;
+        unfold(n.id); if (canvas.classList.contains("far")) zoomTo(n.id); else reveal(n.id);
+      }, 80); else if (again) setTimeout(rename, 0, title); else if (was && canvas.classList.contains("far")) setTimeout(zoomTo, 80, n.id);     // après le clic simulé, qui ouvrirait le clavier
     });
   }
   document.activeElement?.blur();
@@ -3019,11 +3038,12 @@ const picking = picker({ el, groups: tools, all: everyTool, search, suits, more:
     const box = layer.querySelector(`[data-id="${from.id}"]`), port = box?.querySelector(from.out ? ".port.out" : `.port.in[data-port="${from.port.dataset.port}"]`);
     if (port) addBeside(i.id, { id: from.id, port, out: from.out });
   } });
+for (const id of ["concise", "show-concise"]) $("#" + id).onclick = () => { if (small.matches) sheet(""); setConcise(!concise); };
 $("#show-picker").onclick = e => { const r = e.currentTarget.getBoundingClientRect(); sheet(""); picking.shown ? picking.close() : picking.open({ x: innerWidth / 2, y: r.top - 4, auto: true }); };
 $("#palette").addEventListener("click", e => { if (e.target.closest(".item, #found button") && seek.value) { seek.value = ""; hunt(); } });
 // Sur un grand écran, les onglets rejoignent la première ligne et quelques commandes vont dans le ruban.
-for (const id of ["undo", "redo", "choose", "fit", "studies"]) { const b = $("#" + id), text = b.textContent; b.setAttribute("aria-label", text); b.innerHTML = icon(id); b.append(el("span", { className: "short" }, text)); }
-const home = ["web", "talk", "example", "studies", "share-it", "photo", "choose", "export-open", "fit"].map(id => [$("#" + id), document.createComment(id)]);
+for (const id of ["undo", "redo", "choose", "concise", "fit", "studies"]) { const b = $("#" + id), text = b.textContent; b.setAttribute("aria-label", text); b.innerHTML = icon(id); b.append(el("span", { className: "short" }, text)); }
+const home = ["web", "talk", "example", "studies", "share-it", "photo", "choose", "concise", "export-open", "fit"].map(id => [$("#" + id), document.createComment(id)]);
 for (const [b, mark] of home) b.before(mark);
 // Sur téléphone, comme dans draw.io : une seule ligne en haut, et le reste derrière ☰.
 const drawer = $("#drawer"), shut = () => { drawer.hidden = true; $("#more").setAttribute("aria-expanded", false); };
@@ -3032,9 +3052,10 @@ $("#more").onclick = () => { drawer.hidden = !drawer.hidden; $("#more").setAttri
 drawer.addEventListener("click", e => { if (e.target.closest("button")) shut(); });
 drawer.addEventListener("change", shut);
 addEventListener("pointerdown", e => { if (!drawer.hidden && !drawer.contains(e.target) && !e.target.closest("#more")) shut(); }, true);
-const bar = ribbon({ el, groups: tools, fixed: { "Observer": [...Object.values(views), { node: $("#studies") }], "Sélection": [{ node: $("#choose") }, { node: $("#fit") }] } });
+const bar = ribbon({ el, groups: tools, fixed: { "Observer": [...Object.values(views), { node: $("#studies") }], "Sélection": [{ node: $("#choose") }, { node: $("#concise") }, { node: $("#fit") }] } });
 function place() {
   for (const [b, mark] of home) { mark.after(b); b.classList.remove("tool"); }
+  $("#concise").hidden = small.matches;          // sur téléphone, il est en bas
   $("#file").after($("#tabs")); shut(); around();
   if (small.matches) drawer.append(...["example", "talk", "studies", "choose", "share-it", "photo", "export-open", "web"].map(id => $("#" + id)), key);
   else { key.remove(); bar.redraw(); }
