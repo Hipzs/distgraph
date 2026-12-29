@@ -36,6 +36,35 @@ class Log10(sp.Function):
         return body if exp is None else rf"\left({body}\right)^{{{exp}}}"
 
 
+class StudentCdf(sp.Function):
+    """F_ν(t) : répartition de la loi de Student."""
+
+    def _eval_is_real(self):
+        return True
+
+    def _eval_evalf(self, prec):
+        return _numeric(special.stdtr, *self.args)
+
+    def _latex(self, printer, exp=None):
+        out = rf"F_{{{printer._print(self.args[0])}}}\left({printer._print(self.args[1])}\right)"
+        return out if exp is None else rf"\left({out}\right)^{{{exp}}}"
+
+
+class BetaCdf(sp.Function):
+    """I_x(a, b) : répartition de la loi bêta."""
+
+    def _eval_is_real(self):
+        return True
+
+    def _eval_evalf(self, prec):
+        return _numeric(lambda x, a, b: special.betainc(a, b, x), *self.args)
+
+    def _latex(self, printer, exp=None):
+        x, a, b = map(printer._print, self.args)
+        out = rf"I_{{{x}}}\left({a},\, {b}\right)"
+        return out if exp is None else rf"\left({out}\right)^{{{exp}}}"
+
+
 def _numeric(f, *args):
     values = [a.evalf() for a in args]
     return sp.Float(float(f(*map(float, values)))) if all(v.is_number for v in values) else None
@@ -163,6 +192,15 @@ class LiteralSolver:
         self.solver, self.memo = solver, {}
 
     # --- loi ---------------------------------------------------------------
+    def base(self, node):
+        """Loi d'un bloc à conditionner : `law`, ou la bêta, dont seul ce cas s'écrit avec les variables."""
+        if node.op == "source" and not node.dim and node.literal and node.literal[0] == "student":          # même sans variance, que `law` compare
+            return ("student", *map(to_sympy, node.literal[1]))
+        if (found := self.law(node)) or node.op != "source" or node.dim:
+            return found
+        name, p = node.symbols or getattr(self.solver.law(node), "family", None) or ("", ())
+        return ("beta", *(sp.nsimplify(to_sympy(a), rational=True) for a in p)) if name == "beta" else None
+
     def law(self, node):
         if node not in self.memo:
             try:
@@ -629,9 +667,8 @@ def lines(l):
                 rf"f(x) = {tex(2 * (m / w) ** m / sp.gamma(m) * x ** (2 * m - 1))} \, {tex(sp.exp(-m * x ** 2 / w))},\; x \ge 0"]
     if kind == "student":
         n, m, s = p
-        u = (sp.Symbol("x", real=True) - m) / s
-        return [rf"X = {tex(m) + '+' if m != 0 else ''}{tex(s) if s != 1 else ''} \, T,\; T \sim t_{{{tex(n)}}}",
-                rf"f(x) \propto \left(1+\frac{{1}}{{{tex(n)}}} \left({tex(u)}\right)^{{2}}\right)^{{-{tex((n + 1) / 2)}}}"]
+        return [rf"X \sim t_{{{tex(n)}}}" if m == 0 and s == 1 else rf"X = {tex(m) + '+' if m != 0 else ''}{_wrapped(tex(s)) + ' ' + chr(92) + ', ' if s != 1 else ''}T,\; T \sim t_{{{tex(n)}}}",
+                f"f(x) = {_density(l)}"]
     if kind == "k":
         return [rf"X \sim K\left({tex(p[0])},\, {tex(p[1])}\right)", f"F(x) = {cdf(l)}"]
     if kind == "lognormal":
@@ -719,6 +756,10 @@ def _gap(a, b):
 def _below(l, s):
     """P(X < s), les différences écrites dans le bon ordre."""
     kind, *p = l
+    if kind == "student":
+        return _below(("normal", p[1], p[2] ** 2), s).replace(r"\Phi", rf"F_{{{tex(p[0])}}}")
+    if kind == "beta":
+        return tex(BetaCdf(s, *p))
     if kind == "uniform" and _symbols(l) | s.free_symbols:
         return rf"\frac{{{_gap(tex(s), p[0])}}}{{{_gap(tex(p[1]), p[0])}}}"
     if kind not in ("normal", "lognormal") or not p[0].free_symbols and not p[1].free_symbols:
@@ -730,6 +771,8 @@ def _below(l, s):
 
 
 def _above(l, s):
+    if l[0] in ("student", "beta"):
+        return "1-" + _below(l, s)
     if l[0] == "uniform" and _symbols(l) | s.free_symbols:
         return rf"\frac{{{_gap(tex(l[2]), s)}}}{{{_gap(tex(l[2]), l[1])}}}"
     return "1-" + _below(l, s) if l[0] in ("normal", "lognormal") else tail(l, s)
@@ -737,7 +780,7 @@ def _above(l, s):
 
 def _mass(l, low, high, outside=False):
     """P(low < X < high), ou le contraire ; None : pas de borne de ce côté, ou pas de forme connue pour le résultat."""
-    if cdf(l) is None or low is None and high is None:
+    if l[0] not in ("student", "beta") and cdf(l) is None or low is None and high is None:
         return None
     if low is not None and high is not None and (l[0] in ("rayleigh", "weibull") or l[0] == "gamma" and l[1] == 1):       # 1 − F est plus court que F
         a, b = tail(l, low), tail(l, high)
@@ -747,10 +790,54 @@ def _mass(l, low, high, outside=False):
     return _above(l, low) if high is None else _below(l, high) if low is None else f"{_below(l, high)}-{_wrapped(_below(l, low))}"
 
 
+def _shared(l, density, c):
+    """densité / P(c) ; avec des lettres elle est trop longue pour un bloc : f_ν pour Student, B(a, b) pour la bêta."""
+    if not _symbols(l):
+        return rf"\frac{{1}}{{P({c})}} \cdot {density}"
+    if l[0] == "beta":
+        powers = density.split(rf"\Gamma\left({tex(l[2])}\right)}}", 1)[1].strip() or "1"
+        return rf"\frac{{{powers}}}{{\text{{B}}\left({tex(l[1])},\, {tex(l[2])}\right) \, P({c})}}"
+    n, m, s = l[1:]
+    at = _gap("x", m) if s == 1 else rf"\frac{{{_gap('x', m)}}}{{{tex(s)}}}"
+    return rf"\frac{{f_{{{tex(n)}}}\left({at}\right)}}{{{'' if s == 1 else _wrapped(tex(s)) + ' ' + chr(92) + ', '}P({c})}}"
+
+
+def constant(l):
+    """Définition de B(a, b), quand `_shared` s'en sert."""
+    if l[0] != "beta" or not _symbols(l):
+        return []
+    a, b = l[1:]
+    return [rf"\text{{B}}\left({tex(a)},\, {tex(b)}\right) = \frac{{\Gamma\left({tex(a)}\right) \Gamma\left({tex(b)}\right)}}{{\Gamma\left({tex(a + b)}\right)}}"]
+
+
+def meaning(l, density=False):
+    """Sens de F_ν (Student) et de I_x (bêta), en une ligne ; [] pour les autres lois."""
+    if l and l[0] == "student":
+        n = tex(l[1])
+        return [rf"f_{{{n}}},\, F_{{{n}}} \text{{ : densité et répartition de }} t_{{{n}}}" if density else rf"F_{{{n}}} \text{{ : répartition de }} t_{{{n}}}"]
+    if l and l[0] == "beta":
+        return [r"I_{x}\left(a,\, b\right) \text{ : répartition de } \text{Beta}\left(a,\, b\right)"]
+    return []
+
+
 def _density(l):
     """f(x) en LaTeX, sans son domaine, ou None."""
     kind, *p = l
     x = sp.Symbol("x", positive=True)
+    if kind == "student":
+        n, m, s = p
+        gap, below = _gap("x", m), "" if s == 1 else _wrapped(tex(s)) + r" \, "
+        gap = gap if gap == "x" else rf"\left({gap}\right)"
+        front = rf"\frac{{\Gamma\left(\frac{{{tex(n + 1)}}}{{2}}\right)}}{{{below}\sqrt{{{tex(n * sp.pi)}}} \, \Gamma\left(\frac{{{tex(n)}}}{{2}}\right)}}" if n.free_symbols or s.free_symbols \
+            else num(float(sp.gamma((n + 1) / 2) / sp.gamma(n / 2) / sp.sqrt(n * sp.pi) / s))
+        power = rf"\frac{{{tex(n + 1)}}}{{2}}" if n.free_symbols or not ((n + 1) / 2).is_Integer else tex((n + 1) / 2)
+        square = rf"{gap}^{{2}}" if n * s ** 2 == 1 else rf"\frac{{{gap}^{{2}}}}{{{tex(n * s ** 2)}}}"
+        return rf"{front} \left(1+{square}\right)^{{-{power}}}"
+    if kind == "beta":
+        a, b = p
+        front = rf"\frac{{\Gamma\left({tex(a + b)}\right)}}{{\Gamma\left({tex(a)}\right) \Gamma\left({tex(b)}\right)}}" if a.free_symbols or b.free_symbols else num(float(sp.gamma(a + b) / sp.gamma(a) / sp.gamma(b)))
+        raised = lambda t, e: "" if e == 0 else f" {t}" if e == 1 else rf" {t}^{{{tex(e)}}}"
+        return front + raised("x", a - 1) + raised(r"\left(1-x\right)", b - 1)
     if kind == "weibull":
         k, s = p
         power = "" if k == 1 else rf" \left({tex(x / s)}\right)^{{{tex(k - 1)}}}"
@@ -774,7 +861,7 @@ def _conditional(node, solver):
         return (tex(l[1]), float(exact.law(n).values[0])) if l and l[0] == "const" else None
     c, long = condition(node, exact, read)
     more = [long] if long else []
-    law, base = solver.law(node), solver.law(x)
+    law, base = solver.law(node), solver.base(x)
     if law and law[0] == "const" or law and law[0] == "normal" and law[2] == 0:
         return {"lines": [rf"X \mid {c} \; = {tex(law[1])}"] + more, "expectation": ""} if _symbols(law) else None
     if law:                     # une égalité entre lois normales : la loi obtenue porte un nom
@@ -811,11 +898,15 @@ def _conditional(node, solver):
             return {"lines": [rf"f(x \mid {c}) = {'' if m == 1 else rf'{chr(92)}frac{{1}}{{{tex(m)}}} '}e^{{-{_gap('x', low) if m == 1 and low == 0 else rf'{chr(92)}left({_gap("x", low)}{chr(92)}right)' if m == 1 else rf'{chr(92)}frac{{{_gap("x", low)}}}{{{tex(m)}}}'}}},\; {where}", rf"P({c}) = {tail(base, low)}" + around] + more, "expectation": ""}
         mass = _mass(base, low, high)
         top = _density(base)
+        if mass and top and base[0] in ("student", "beta"):
+            return {"lines": [rf"f(x \mid {c}) = {_shared(base, top, c)},\; {where}", rf"P({c}) = {mass}" + around, *meaning(base, density=bool(_symbols(base))), *constant(base)] + more, "expectation": ""}
         if mass and top:
             return {"lines": [rf"f(x \mid {c}) = {_divided(top, _wrapped(mass))},\; {where}", rf"P({c}) = {mass}" + around] + more, "expectation": ""}
     top = _density(base) if base else None
     hole = _bounds(cond, x, solver, no=True) if len(region) == 2 else None          # hors de deux valeurs : le contraire d'« entre »
     if base and top and hole and None not in hole and (mass := _mass(base, *hole, True)):
+        if base[0] in ("student", "beta"):
+            return {"lines": [rf"f(x \mid {c}) = {_shared(base, top, c)},\; {where}", rf"P({c}) = {mass}" + around, *meaning(base, density=bool(_symbols(base))), *constant(base)] + more, "expectation": ""}
         return {"lines": [rf"f(x \mid {c}) = {_divided(top, _wrapped(mass))},\; {where}", rf"P({c}) = {mass}" + around] + more, "expectation": ""}
     if top is None and not values_of(x):
         top = (density(support) or ("",))[0]
@@ -842,6 +933,11 @@ class Letters:
         from .counts import counted
         return counted(node, self.solver)
 
+    def sense(self, x, line):
+        """Ligne qui explique F_ν ou I_x, quand `line` s'en sert."""
+        l = self.solver.base(x)
+        return [t for t in meaning(l) if line and t.split(r" \text", 1)[0].split("{x}")[0] in line]
+
     def param(self, node, k=0):
         e = to_sympy(node.literal[1][k]) if node.literal else None
         return tex(e) if e is not None and e.free_symbols else None
@@ -854,6 +950,11 @@ class Letters:
     def result(self, node):
         out = describe_literal(node, self.solver)
         return out and out["lines"][0]
+
+    def extra(self, node):
+        """Lignes qui définissent les fonctions nommées dans `result`."""
+        base = self.solver.base(node.inputs[0])
+        return [] if not base or not _symbols(base) else constant(base) if base[0] == "beta" else meaning(base, density=True) if base[0] == "student" else []
 
     def moments(self, node):
         """(μ, σ²) d'une loi normale, l'un ou l'autre None s'il n'a pas de lettre."""
@@ -907,7 +1008,7 @@ class Letters:
 
     def area(self, x, event, region, f):
         """« ∫ … dx = … » : la probabilité que x rende `event` vrai."""
-        l, law = self.solver.law(x), self.exact.law(x)
+        l, law = self.solver.base(x), self.exact.law(x)
         if len(region) == 2 and (hole := _bounds(event, x, self.solver, no=True)) and None not in hole and region[0][0] <= law.lo and region[1][1] >= law.hi:
             parts = [self._piece(l, law, f, *ends) for ends in ((None, hole[0]), (hole[1], None))]
             mass = l and _mass(l, *hole, True)
@@ -982,6 +1083,8 @@ def describe_literal(node, solver):
         from .counts import plain
         if found := plain(node, solver):
             return {"lines": found, "expectation": ""}
+        if node.symbols[0] == "beta" and (l := solver.base(node)):
+            return {"lines": [rf"X \sim \text{{Beta}}\left({tex(l[1])},\, {tex(l[2])}\right)", rf"f(x) = {_density(l)},\; 0 \le x \le 1"], "expectation": ""}
     law, line = solver.law(node), None
     if node.op in ("add", "sub", "mul", "div"):
         def read(n):

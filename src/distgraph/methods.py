@@ -30,6 +30,10 @@ class Digits:
         return None
     param = size = result = threshold = alarm = undo = area = seen = mean = count = _none
 
+    def sense(self, *_):
+        return []
+    extra = sense
+
     def moments(self, *_):
         return None, None
     gap = moments
@@ -138,10 +142,11 @@ def _given(node, law, solver, ink):
     if how == "region":
         inside = _interval([(max(a, base.lo), min(b, base.hi)) for a, b in region if max(a, base.lo) < min(b, base.hi)], base)
         own = c.replace("X", "x") if re.search(r"(?<![A-Za-z])X(?![A-Za-z])", c) and not re.search(r"\\text\{(?! ou | et )", c) else inside
-        return [step("Probabilité de la condition", "C'est l'aire sous la densité de X, là où la condition est vraie : une intégrale.", rf"P({c}) = {ink.area(x, cond, region, 'f_X(x)') or _area(region, base)}" + chance(p), *legend),
+        area = ink.area(x, cond, region, "f_X(x)")
+        return [step("Probabilité de la condition", "C'est l'aire sous la densité de X, là où la condition est vraie : une intégrale.", rf"P({c}) = {area or _area(region, base)}" + chance(p), *ink.sense(x, area), *legend),
                 step("Formule de Bayes", "Quand X vaut x, la condition est vraie ou fausse à coup sûr : sa probabilité vaut 1 ou 0.", bayes,
                      rf"P({c} \mid X=x) = 1 \text{{ si }} {own} \text{{, 0 sinon}}"),
-                step("Résultat", "On garde la densité de X à cet endroit, et on la divise par la probabilité de la condition : l'aire refait 1.", ink.result(node) or describe(node, solver)[0])] + mean
+                step("Résultat", "On garde la densité de X à cet endroit, et on la divise par la probabilité de la condition : l'aire refait 1.", ink.result(node) or describe(node, solver)[0], *ink.extra(node))] + mean
     if how != "weight":
         return []
     seen = ink.seen(x, cond) or _chance_at(x, cond, solver)
@@ -161,7 +166,8 @@ def _by_cases(node, law, solver, ink):
     if isinstance(known, Continuous) and _is_event(node):
         region = solver._region(node, s)
         if region is not None:
-            return [step("Intégrale", who + " On intègre la densité de S là où l'événement est vrai.", "P = " + (ink.area(s, node, region, "f_S(x)") or _area(region, known, "f_S(x)")) + _equals(law.mean))]
+            area = ink.area(s, node, region, "f_S(x)")
+            return [step("Intégrale", who + " On intègre la densité de S là où l'événement est vrai.", "P = " + (area or _area(region, known, "f_S(x)")) + _equals(law.mean), *ink.sense(s, area))]
     one = "P(Z=z" if isinstance(law, Discrete) else r"P(Z \le z"
     return [step("Probabilités totales", who + " On calcule pour chaque valeur de S, puis on additionne.", rf"{one}) = \sum_s P(S=s) \, {one} \mid S=s)")]
 
@@ -230,7 +236,8 @@ def _compare(node, law, solver, ink):
         if isinstance(l, Discrete) and l.is_point:
             c, name = float(l.values[0]), "BA"[i]
             region = [(-np.inf, c)] if i == 0 else [(c, np.inf)]
-            return [step("Intégrale", f"C'est l'aire sous la densité de {name}, du bon côté du seuil.", "P = " + (ink.area(node.inputs[1 - i], node, region, f"f_{name}(x)") or _area(region, laws[1 - i], f"f_{name}(x)")) + _equals(law.mean))]
+            area = ink.area(node.inputs[1 - i], node, region, f"f_{name}(x)")
+            return [step("Intégrale", f"C'est l'aire sous la densité de {name}, du bon côté du seuil.", "P = " + (area or _area(region, laws[1 - i], f"f_{name}(x)")) + _equals(law.mean), *ink.sense(node.inputs[1 - i], area))]
     if all(isinstance(l, Continuous) and l.normal for l in laws):
         (ma, sa), (mb, sb), (mu, var) = laws[0].normal, laws[1].normal, ink.gap(*node.inputs)
         return [step("Loi de la différence", "A et B sont indépendantes et normales : leur différence D l'est aussi.", "D = A-B", r"\mu_D = \mu_A-\mu_B" + _letter(mu, ma - mb), r"\sigma_D^2 = \sigma_A^2+\sigma_B^2" + _letter(var, sa ** 2 + sb ** 2)),

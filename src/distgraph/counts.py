@@ -1,10 +1,11 @@
-"""Poisson, binomiale ou géométrique sachant un seuil : probabilité, loi et moyenne écrites avec les variables.
+"""Dé, Poisson, binomiale ou géométrique sachant un seuil : probabilité, loi et moyenne écrites avec les variables.
 
 Ces lois ne prennent que des valeurs entières : « X > k » veut dire « X ≥ k + 1 », et « X > 2,5 » veut dire « X ≥ 3 ».
 """
 from __future__ import annotations
 
 import math
+import re
 
 import mpmath
 import sympy as sp
@@ -14,7 +15,7 @@ from .literal import _wrapped, values_of
 from .literal import tex as latex
 from .variables import to_sympy
 
-LAWS = {"poisson": 0, "binom": 0, "geom": 1}          # la plus petite valeur possible
+LAWS = {"poisson": 0, "binom": 0, "geom": 1, "die": 1}          # la plus petite valeur possible
 I = sp.Symbol("i", positive=True)
 AT = sp.Symbol("x", positive=True)
 
@@ -23,14 +24,24 @@ def tex(e):
     return latex(e).replace(r"\left\lfloor{", r"\lfloor ").replace(r"}\right\rfloor", r" \rfloor")
 
 
+def _minus(first, minus):
+    """« first − minus », dans cet ordre."""
+    if minus == 0 or first.is_number and minus.is_number:
+        return tex(first - minus)
+    if first.is_number and (minus + first).is_Add:          # 6 − (k − 1) : on regroupe les nombres
+        number, letters = minus.as_coeff_Add()
+        first, minus = first - number, letters
+    away = re.sub(r" ([+-]) ", r"\1", tex(-minus)).replace("- ", "-", 1)
+    return tex(first) + (away if away.startswith("-") else "+" + away)
+
+
 def _power(base, first, minus):
     """base^(first − minus), dans cet ordre."""
     if base == 1:
         return "1"
-    away = tex(-minus).replace("- ", "-", 1).replace(" - ", "-")
     body = tex(base)
     body = body if body.isalnum() else rf"\left({body}\right)"
-    return rf"{body}^{{{tex(first)}{away if away.startswith('-') else '+' + away}}}"
+    return rf"{body}^{{{_minus(first, minus)}}}"
 
 
 def _times(k, weight):
@@ -89,12 +100,22 @@ def _ends(cond, x, solver, no=False):
     return None
 
 
+def _family(x, law):
+    """(nom, paramètres en nombres) ; un dé est la loi où 1, 2, …, n ont la même chance."""
+    n = len(getattr(law, "values", ()))
+    if n > 1 and (x.symbols or ("die",))[0] == "die" and law.values[0] == 1 and law.values[-1] == n and law.probs.max() - law.probs.min() < 1e-12:
+        return "die", (n,)
+    return getattr(law, "family", None)
+
+
 def plain(node, solver):
     """Lignes d'une de ces lois, sans condition ; None si aucune variable n'intervient."""
-    family = getattr(solver.solver.law(node), "family", None)
+    family = _family(node, solver.solver.law(node))
     if node.op != "source" or not node.symbols or not family or family[0] not in LAWS:
         return None
     p = [sp.nsimplify(to_sympy(a), rational=True) for a in node.symbols[1]]
+    if family[0] == "die":
+        return [rf"P(X=x) = \frac{{1}}{{{tex(p[0])}}},\; x \in \{{1,\, 2,\, \ldots,\, {tex(p[0])}\}}"]
     letter = {"poisson": "P", "binom": "B", "geom": "G"}[family[0]]
     law = Counted((family[0], *p), None, None, False, point=False)
     return [rf"X \sim \mathcal{{{letter}}}\left({f',{chr(92)}, '.join(map(tex, p))}\right)", f"P(X=x) = {law.chance_of(AT)}" + (r",\; x \ge 1" if family[0] == "geom" else "")]
@@ -105,7 +126,7 @@ def counted(node, solver):
     x, cond = node.inputs
     if x.op != "source" or x.dim:
         return None
-    family = getattr(solver.solver.law(x), "family", None)
+    family = _family(x, solver.solver.law(x))
     if not family or family[0] not in LAWS:
         return None
     ends, outside = _ends(cond, x, solver), False
@@ -115,7 +136,7 @@ def counted(node, solver):
             return None
     params = x.symbols[1] if x.symbols else family[1]
     law, env = (family[0], *(sp.nsimplify(to_sympy(a), rational=True) for a in params)), values_of(node)
-    first, last = LAWS[law[0]], float(family[1][0]) if law[0] == "binom" else math.inf
+    first, last = LAWS[law[0]], float(family[1][0]) if law[0] in ("binom", "die") else math.inf
     low, high = ends
     if not outside and low is high:
         return Counted(law, low, high, False)
@@ -132,6 +153,11 @@ class Counted:
     def __init__(self, law, low, high, outside, point=None):
         (self.name, *self.p), self.low, self.high, self.outside = law, low, high, outside
         self.point = not outside and low is high if point is None else point
+        if self.name == "die" and not self.point:          # nombre de faces gardées
+            within = (self.p[0] if high is None else high) - (1 if low is None else low) + 1
+            self.faces = self.p[0] - within if outside else within
+            most = self.p[0] if high is None else high
+            self.size = _minus(self.p[0], high - low + 1) if outside else tex(most) if low is None else _minus(most, low - 1)
         if self.name == "geom":
             self.before = lambda: None if low is None else (1 - self.p[0]) ** (low - 1)          # P(X ≥ low)
             self.after = lambda: None if high is None else (1 - self.p[0]) ** high                # P(X > high)
@@ -139,6 +165,8 @@ class Counted:
     # --- écritures ---------------------------------------------------------
     def chance_of(self, v):
         """P(X = v) avec les lettres."""
+        if self.name == "die":
+            return rf"\frac{{1}}{{{tex(self.p[0])}}}"
         if self.name == "poisson":
             return rf"\frac{{{tex(self.p[0] ** v)}}}{{{tex(v)}!}} {tex(sp.exp(-self.p[0]))}"
         if self.name == "binom":
@@ -150,6 +178,8 @@ class Counted:
         """P(condition) avec les lettres."""
         if self.point:
             return self.chance_of(self.low)
+        if self.name == "die":
+            return rf"\frac{{{self.size}}}{{{tex(self.p[0])}}}" if self.faces.free_symbols else tex(self.faces / self.p[0])
         if self.name == "geom":
             a, b = (e if e is None else tex(e) for e in (self.before(), self.after()))
             return f"1-{a}+{b}" if self.outside else a if b is None else f"1-{b}" if a is None else f"{a}-{b}"
@@ -162,6 +192,8 @@ class Counted:
 
     def law(self, c, where):
         """Loi de X sachant la condition c."""
+        if self.name == "die":
+            return rf"P(X=x \mid {c}) = \frac{{1}}{{{self.size}}},\; {where}"
         if self.name == "geom" and self.high is None:          # sans mémoire : la même loi, décalée
             return rf"P(X=x \mid {c}) = {_wrapped(tex(self.p[0]))} \cdot {_power(1 - self.p[0], AT, self.low)},\; {where}"
         return rf"P(X=x \mid {c}) = \frac{{1}}{{P({c})}} \cdot {self.chance_of(AT)},\; {where}"
@@ -174,6 +206,9 @@ class Counted:
         low, high = self.low, self.high
         if self.point:
             return low
+        if self.name == "die":
+            n, first, last = self.p[0], 1 if low is None else low, self.p[0] if high is None else high
+            return (n * (n + 1) - (first + last) * (last - first + 1)) / (2 * self.faces) if self.outside else (first + last) / 2
         if self.name == "geom":
             a, b, m = self.before(), self.after(), 1 / self.p[0]
             up = 0 if a is None else (low - 1) * a
@@ -190,6 +225,11 @@ class Counted:
         low, high = self.low, self.high
         if self.point:
             return tex(low)
+        if self.name == "die":
+            n = self.p[0]
+            if self.outside:
+                return rf"\frac{{{tex(n * (n + 1))}-{_wrapped(tex(low + high))} \, {_wrapped(_minus(high, low - 1))}}}{{2 \, {_wrapped(self.size)}}}"
+            return rf"\frac{{{tex(2 * self.mean())}}}{{2}}" if self.mean().free_symbols else tex(self.mean())
         if self.name == "geom":
             if high is None:
                 return tex(low - 1 + 1 / self.p[0])

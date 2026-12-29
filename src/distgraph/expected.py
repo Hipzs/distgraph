@@ -16,7 +16,7 @@ from .derivation import Phi
 from .engine import NUMBERS, OPAQUE, RV, NotExact, _is_event
 from .formulas import condition, num
 from .laws import Discrete
-from .literal import DB, HALF, Letters, _below, _bounds, _mass, _wrapped, moments, size_of, tex, values_of
+from .literal import DB, HALF, BetaCdf, Letters, StudentCdf, _below, _bounds, _mass, _wrapped, meaning, moments, size_of, tex, values_of
 from .literal import expectation as known_line
 from .variables import to_sympy
 
@@ -95,7 +95,7 @@ class Expected:
         got, std = complex(law.mean), float(law.std)
         _need(math.isfinite(abs(got)) and math.isfinite(abs(value)))
         # `std` d'une queue très lourde ne se mesure pas bien : la formule n'est alors pas vérifiable
-        margin = 1e-4 * max(std, abs(got), 1e-300) if law.exact else 6 * std / math.sqrt(len(law.samples)) + 1e-9 * abs(got)
+        margin = 1e-4 * max(std if math.isfinite(std) else 0, abs(got), 1e-300) if law.exact else 6 * std / math.sqrt(len(law.samples)) + 1e-9 * abs(got)
         _need(math.isfinite(margin) and abs(value - got) <= margin)
 
     # --- calcul ----------------------------------------------------------------
@@ -605,7 +605,7 @@ class Expected:
             return count.mean(), count.line, count.mass() if count.name == "geom" else f"P({c})"
         s = _about(cond, self.literal)
         if s is x:
-            law, link = self.literal.law(x), None
+            law, link = self.literal.base(x), None
         else:                       # la condition porte sur une autre loi normale, liée à X
             own, other = self.literal._form(x), self._gap_form(cond) if s is None else self.literal._form(s)
             _need(own and other and own[0] and other[0])
@@ -660,6 +660,9 @@ class Expected:
     def notes(self, node, body):
         """Sens des lettres qui ne viennent pas du projet."""
         count = Letters(self.literal, None).count(node) if node.op == "given" else None
+        base = self.literal.base(node.inputs[0]) if node.op == "given" and not count else None
+        if base and base[0] in ("student", "beta"):
+            return meaning(base, density=True)
         return [BELL] if r"\varphi" in body else [count.note()] if count and count.note() else []
 
 
@@ -709,6 +712,30 @@ def _truncated(l, low, high, outside, link=None):
         size = tex(-slope if slope.could_extract_minus_sign() else slope)
         size = "" if size == "1" else (_wrapped(size) if "+" in size or "-" in size else size) + r" \, "
         return e, lambda P: ("" if mean == 0 else tex(mean) + " ") + ("- " if minus else "" if mean == 0 else "+ ") + rf"{size}\frac{{{top}}}{{{P}}}"
+    if kind == "student":
+        n, m, s = p
+        z = lambda c: (c - m) / s
+        up, down = (high, low) if outside else (low, high)
+        pdf = lambda t: sp.gamma((n + 1) / 2) / sp.sqrt(n * sp.pi) / sp.gamma(n / 2) * (1 + t ** 2 / n) ** (-(n + 1) / 2)
+        weigh = lambda c: 0 if c is None else (n + z(c) ** 2) * pdf(z(c))
+
+        def write(c):
+            at = _below(l, c).split(r"\left(", 1)[1][:-len(r"\right)")]
+            square = rf"{at}^{{2}}" if at.isalnum() else rf"\left({at}\right)^{{2}}"
+            return rf"\left({tex(n)}+{square}\right) \, f_{{{tex(n)}}}\left({at}\right)"
+
+        def line(P):
+            sign = "-" if up is None else "" if m == 0 else "+"
+            top = write(down if up is None else up) if None in (up, down) else f"{write(up)}-{write(down)}"
+            under = "" if n == 2 else _wrapped(tex(n - 1)) + r" \, "
+            return ("" if m == 0 else tex(m) + " ") + sign + (" " if m != 0 else "") + ("" if s == 1 else _wrapped(tex(s)) + r" \, ") + rf"\frac{{{top}}}{{{under}{_wrapped(P) if under else P}}}"
+        return m + s * (weigh(up) - weigh(down)) / (n - 1) / between(lambda c: StudentCdf(n, -z(c)), lambda c: StudentCdf(n, z(c))), line
+    if kind == "beta":
+        a, b = p
+        moved = ("beta", a + 1, b)
+        over, under = lambda a: lambda c: BetaCdf(1 - c, b, a), lambda a: lambda c: BetaCdf(c, a, b)
+        mean = a / (a + b)
+        return mean * between(over(a + 1), under(a + 1)) / between(over(a), under(a)), lambda P: rf"{tex(mean)} \, \frac{{{_mass(moved, low, high, outside)}}}{{{P}}}"
     if kind == "uniform":
         a, b = p
         if not outside:

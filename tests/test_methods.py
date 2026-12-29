@@ -95,7 +95,7 @@ def letters(kind, params, op, k=11, high=13):
     ("normal", {"mu": "m", "sigma": "d"}, "in", r"f(x \mid k \le X \le q) = \frac{1}{\left(\Phi\left(\frac{q-m}{d}\right)-\Phi\left(\frac{k-m}{d}\right)\right) \cdot d \sqrt{2\pi}}"),
     ("exponential", {"mean": "m"}, ">", r"f(x \mid X > k) = \frac{1}{m} e^{-\frac{x-k}{m}},\; x > k"),
     ("uniform", {"a": "d", "b": "q"}, ">", r"X \mid X > k \sim \mathcal{U}\left(k,\, q\right)"),
-    ("student", {"df": 3}, ">", r"f(x \mid X > k) = \frac{1}{P(X > k)} \cdot 0{,}3676"),
+    ("student", {"df": 3}, ">", r"f(x \mid X > k) = \frac{1}{P(X > k)} \cdot 0{,}3676 \left(1+\frac{x^{2}}{3}\right)^{-2},\; x > k"),
     ("normal", {"mu": "m", "sigma": "d"}, "==", r"X \mid X = k \; = k")])
 def test_the_conditional_formula_keeps_the_letters(kind, params, op, first):
     assert letters(kind, params, op)["literal"]["lines"][0].startswith(first)
@@ -167,8 +167,8 @@ def test_the_conditional_mean_keeps_the_letters(nodes, wires, op, piece):
 
 
 def test_a_mean_without_a_known_formula_stays_a_number():
-    r = letters("student", {"df": 3}, ">")
-    assert r["expected"] == {"tex": None} and text(r).endswith(r"dx \approx 16{,}58")
+    r = letters("student", {"df": 1}, "in")
+    assert r["expected"] == {"tex": None} and r"P(k \le X \le q) = F_{1}" in r["literal"]["lines"][1]
 
 
 # --- lois à valeurs entières ----------------------------------------------------
@@ -221,3 +221,35 @@ def test_a_far_count_keeps_its_letters(kind, k, more):
 def test_a_count_shows_its_letters(kind, line, mean):
     r = Graph({"nodes": [{"id": "x", "type": kind, "name": "X", "params": COUNTS[kind]}], "edges": [], "variables": [{"name": n, "value": v} for n, v in (("m", 10), ("n", 20), ("p", .3))]}).summaries()["x"]
     assert r["literal"]["lines"][0] == line and r["expected"]["tex"] == mean
+
+
+# --- dé, Student, bêta -------------------------------------------------------------
+OTHERS = {"die": {"sides": "n"}, "student": {"df": "v", "loc": "m", "scale": "p"}, "beta": {"a": "m", "b": "v"}}
+
+
+@pytest.mark.parametrize("op", [">", ">=", "<", "<=", "in", "out"])
+@pytest.mark.parametrize("kind, v, k, high", [("die", 3, 3, 5), ("die", 3, 2.5, 5), ("student", 3, 9, 11), ("student", 2, 9, 11), ("student", 4.5, 10.5, 40), ("beta", 3, .3, .6), ("beta", 1, .3, .6)])
+def test_the_mean_of_a_die_a_student_and_a_beta(kind, v, k, high, op):
+    r = count(kind, OTHERS[kind], op, k, high, v=v)
+    assert r["expected"]["tex"] and r["expected"]["value"] == pytest.approx(r["mean"], rel=1e-6)
+    assert r["expected"]["tex"].count("(") == r["expected"]["tex"].count(")") and "k" in r["literal"]["lines"][1]
+
+
+@pytest.mark.parametrize("kind, op, k, high, mean, line", [
+    ("die", ">", 3, 5, r"\frac{k + n + 1}{2}", r"P(X=x \mid X > k) = \frac{1}{n-k},\; x > k"),
+    ("die", "in", 3, 5, r"\frac{k + q}{2}", r"P(k \le X \le q) = \frac{q+1-k}{n}"),
+    ("die", "out", 3, 5, r"\frac{n \left(n + 1\right)-\left(k + q\right) \, \left(q+1-k\right)}{2 \, \left(n+k-q-1\right)}", r"\frac{n+k-q-1}{n}"),
+    ("student", ">", 9, 11, r"m + p \, \frac{\left(v+\left(\frac{k-m}{p}\right)^{2}\right) \, f_{v}\left(\frac{k-m}{p}\right)}{\left(v - 1\right) \, \left(1-F_{v}\left(\frac{k-m}{p}\right)\right)}", r"f(x \mid X > k) = \frac{f_{v}\left(\frac{x-m}{p}\right)}{p \, P(X > k)},\; x > k"),
+    ("beta", ">", .3, .6, r"\frac{m}{m + v} \, \frac{1-I_{k}\left(m + 1,\, v\right)}{1-I_{k}\left(m,\, v\right)}", r"f(x \mid X > k) = \frac{x^{m - 1} \left(1-x\right)^{v - 1}}{\text{B}\left(m,\, v\right) \, P(X > k)},\; x > k")])
+def test_these_laws_are_written_with_the_letters(kind, op, k, high, mean, line):
+    r = count(kind, OTHERS[kind], op, k, high, v=3)
+    assert r["expected"]["tex"] == mean and line in " ".join(r["literal"]["lines"]) and line in text(r)
+    if kind == "beta":
+        assert r"\text{B}\left(m,\, v\right) = \frac{" in text(r) and r"\text{B}\left(m,\, v\right) = \frac{" in " ".join(r["literal"]["lines"])
+    if kind != "die":
+        assert "répartition de" in text(r) and "répartition de" in r["expected"]["note"]
+
+
+def test_the_density_of_a_student_with_letters():
+    data = {"nodes": [{"id": "x", "type": "student", "name": "X", "params": {"df": "v"}}], "edges": [], "variables": [{"name": "v", "value": 5}]}
+    assert Graph(data).summaries()["x"]["literal"]["lines"] == [r"X \sim t_{v}", r"f(x) = \frac{\Gamma\left(\frac{v + 1}{2}\right)}{\sqrt{\pi v} \, \Gamma\left(\frac{v}{2}\right)} \left(1+\frac{x^{2}}{v}\right)^{-\frac{v + 1}{2}}"]
