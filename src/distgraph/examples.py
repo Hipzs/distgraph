@@ -28,7 +28,7 @@ CHAPTERS = {
     "Analyse de sensibilité": "zone-qui-marche",
     "Opérations sur les variables": "meme-tirage duree-des-travaux duree-du-trajet eolienne",
     "Échantillons et ordre": "trois-etapes meilleurs-des vers-la-cloche service-le-plus-lent enchere",
-    "Événements et conditionnement": "deux-des-reussis sachant-un-seuil test-medical loterie deux-fournisseurs heure-des-clients",
+    "Événements et conditionnement": "deux-des-reussis sachant-un-seuil attente-deja-longue test-medical loterie deux-fournisseurs heure-des-clients",
     "Dépendance et corrélation": "liees-sans-correlation",
     "Comparaison de lois": "deux-lignes",
     "Tests et décision": "signal-ou-bruit combien-de-mesures detection-snr quand-alerter de-truque",
@@ -75,6 +75,12 @@ EXAMPLES = [
                       ("t", "conditional", "Total, s'il dépasse 8", 640, 0, {"op": ">", "value": 8}), ("r", "conditional", "Total, si le rouge fait 5 ou 6", 640, 480, {"op": ">=", "value": 5}),
                       ("z", "constant", "Rien", 640, 960, {"value": 0}), ("w", "where", "Gain", 980, 480, {}), ("p", "scope", "Avant et après", 980, 0, {"view": "y"})],
                      "a>s b>s s>t:0 s>r:0 a>r:1 t.1>w:0 s>w:1 z>w:2 s>p t>p r>p")},
+
+    {"id": "attente-deja-longue", "title": "Tu attends déjà depuis 11 minutes", "select": "g",
+     "text": "La densité d'une loi normale, quand on sait qu'elle dépasse un seuil.",
+     "look": "L'attente dure 10 minutes en moyenne. Si 11 minutes sont déjà passées, elle durera 12,3 minutes en tout. La courbe garde sa forme après 11, mais elle monte : son aire doit rester égale à 1.",
+     "graph": _graph([("x", "normal", "Attente (min)", 0, 310, {"mu": 10, "sigma": 2}), ("g", "conditional", "Attente, passé 11 min", 310, 0, {"op": ">", "value": 11}),
+                      ("p", "scope", "Avant et après", 620, 290, {})], "x>g:0 x>p g>p")},
 
     {"id": "liees-sans-correlation", "title": "Corrélation nulle, et pourtant liées", "select": "j",
      "text": "Ce que la corrélation ne voit pas.",

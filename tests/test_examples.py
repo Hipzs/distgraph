@@ -68,6 +68,8 @@ def test_what_the_block_examples_claim():
                                        ("duree-du-trajet", "t", 1.386, .005), ("puissance-en-db", "d", -2.507, .001), ("cable", "s", .0009, .0001), ("peser-juste", "p", .747, .001)]:
         assert run(by[project])[block]["mean"] == pytest.approx(value, abs=tol), project
     assert run(by["marche-au-hasard"])["e"]["std"] == pytest.approx(30 ** .5)       # un élément d'une trajectoire
+    late = run(by["attente-deja-longue"])["g"]
+    assert late["exact"] and late["mean"] == pytest.approx(12.282, abs=.001) and late["formula"][0].startswith(r"f(x \mid C) = \frac{1}{0{,}3085")
     either = json.loads(json.dumps(by["deux-des-reussis"]))
     next(n for n in either["graph"]["nodes"] if n["id"] == "l")["params"]["op"] = "or"
     assert run(either)["l"]["mean"] == pytest.approx(5 / 9)
@@ -78,7 +80,7 @@ def test_examples_follow_the_chapters_of_the_blocks():
     order = [CHAPTERS[0], "Représentation des lois", "Analyse de sensibilité", *CHAPTERS[1:]]
     groups = list(dict.fromkeys(e["group"] for e in EXAMPLES))
     assert groups == [c for c in order if c in groups]
-    assert len({e["id"] for e in EXAMPLES}) == len(EXAMPLES) == 39
+    assert len({e["id"] for e in EXAMPLES}) == len(EXAMPLES) == 40
 
 
 def test_a_file_with_tabs_opens_on_the_visible_one(tmp_path):

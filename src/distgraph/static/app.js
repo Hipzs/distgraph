@@ -1730,7 +1730,8 @@ function around() {
   const [before, after, look, quick] = zone.children, k = view.k, x = view.x + box.offsetLeft * k, y = view.y + box.offsetTop * k, w = box.offsetWidth * k, h = box.offsetHeight * k, W = canvas.clientWidth, H = canvas.clientHeight, top = $("#over").offsetHeight;
   const put = (e, on, left, at) => { e.hidden = !on; e.style.left = left + "px"; e.style.top = at + "px"; };
   const port = c => { const p = box.querySelector(c)?.getBoundingClientRect(); return p ? p.top + p.height / 2 - canvas.getBoundingClientRect().top : 0; }, open = [...box.querySelectorAll(".port.in")].some(p => !graph.edges.some(g => g.to === n.id && g.port === +p.dataset.port)), seen = v => v > top - 10 && v < H + 10;
-  const yo = port(".port.out"), yi = port(".port.in");
+  const near = !small.matches || !canvas.classList.contains("far");          // vus de loin, ces boutons cacheraient les blocs voisins
+  const yo = near && port(".port.out"), yi = near && port(".port.in");
   put(before, open && yi && seen(yi) && x > 0, Math.max(2, x - 58), yi - 18); put(after, yo && seen(yo) && x + w < W, Math.min(W - 38, x + w + 22), yo - 18);
   put(look, !after.hidden && seen(yo + 42), Math.min(W - 38, x + w + 22), yo + 24);
   const over = y - 46 > top ? y - 46 : y + h + 10;
