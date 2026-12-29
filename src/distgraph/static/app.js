@@ -2305,6 +2305,8 @@ function solutionChart(q, label) {
   s.addEventListener("pointerleave", () => { $("#tip").hidden = true; cross.setAttribute("visibility", "hidden"); });
   return s;
 }
+const stepList = list => el("div", { className: "steps" }, ...list.flatMap(s => [el("h3", {}, s.title), ...(s.text ? [el("p", {}, s.text)] : []),
+  ...(s.lines.length ? [el("div", { className: "formulas" }, ...s.lines.map(f => math(f)))] : [])]));
 // Le calcul développé par SymPy, étape par étape.
 function developing(n, r) {
   const at = JSON.stringify([keyOf(n.id), graph.nodes.map(m => [m.id, m.type, m.params]), graph.edges, graph.variables, root.custom]);      // déplacer un bloc n'efface rien
@@ -2317,8 +2319,7 @@ function developing(n, r) {
   }
   out.push(el("h2", {}, "Développement"));
   if (q.result) {
-    out.push(el("div", { className: "steps" }, ...q.result.steps.flatMap(s => [el("h3", {}, s.title), ...(s.text ? [el("p", {}, s.text)] : []),
-      ...(s.lines.length ? [el("div", { className: "formulas" }, ...s.lines.map(f => math(f)))] : [])]), el("p", {}, q.result.check)));
+    out.push(stepList(q.result.steps), el("p", {}, q.result.check));
     return out;
   }
   if (added) out.unshift(el("p", {}, `${added > 1 ? added + " nouvelles règles ajoutées" : "Nouvelle règle ajoutée"} dans src/distgraph/regles.json. Fais un commit et un push sur main pour ${added > 1 ? "les" : "la"} retrouver sur le site.`));
@@ -2392,7 +2393,17 @@ function inspect() {
   explain($("#inspector"));
   for (const chart of $("#inspector").querySelectorAll("svg.chart"))
     (chart.nextElementSibling?.matches(".keys") ? chart.nextElementSibling : chart).after(button("Enregistrer l'image", () => shootChart(chart), { className: "shoot" }));
+  fitFormulas();
 }
+/** Une formule un peu trop longue pour le panneau est réduite ; au-delà, elle défile. */
+function fitFormulas() {
+  for (const m of $("#inspector").querySelectorAll(".formulas math")) {
+    m.style.fontSize = "";
+    const k = m.clientWidth / m.scrollWidth;
+    if (k < 1) m.style.fontSize = `${Math.max(10.5, Math.floor(150 * k) / 10)}px`;
+  }
+}
+new ResizeObserver(fitFormulas).observe($("#inspector"));
 // --- Apprendre : fiches des lois, guide et lexique, dans une même fenêtre --------------------
 let trail = [];
 /** Ouvre une page ; « Retour » rend la précédente. */
@@ -2510,6 +2521,7 @@ function detail() {
     : r?.formula?.length ? [el("h2", {}, "Formule exacte"), el("div", { className: "formulas" }, ...r.formula.map(f => math(f)))]
     : r && !r.error && !r.raw ? [el("p", {}, "Pas de formule exacte ici : résultat simulé.")] : [];
   if (r?.expectation && !r.detection) formulas.push(el("h2", {}, r.marginal?.length || r.iid ? "𝔼 de chaque élément" : "𝔼"), el("div", { className: "formulas" }, math(r.expectation)));
+  if (r?.method) formulas.push(el("h2", {}, "Comment c'est calculé"), stepList(r.method));
   if (r?.unrelated) parts.push(el("p", { className: "error" }, UNRELATED + " Un copier-coller de X, ou une « Copie indépendante », est un autre tirage : branche la condition sur X lui-même."));
   if (r?.given > 0) formulas.push(el("p", {}, `La condition est vraie dans ${pct(r.given)} des cas. La sortie est un nouveau tirage, indépendant de X.`));
   if (r?.literal) {

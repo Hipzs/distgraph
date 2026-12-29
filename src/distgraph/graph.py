@@ -15,6 +15,7 @@ from scipy import stats
 from . import adc, engine, expression, learning, planning, processes, radar, rare, reports, trials, units, versus
 from .blocks import BLOCKS
 from .composite import Flat, is_custom, unfold, without_panels
+from .methods import method
 from .formulas import between, describe, describe_component, expectation, given_probability, named
 from .matrices import as_matrix
 from .laws import Continuous, Samples, VectorLaw
@@ -254,6 +255,7 @@ class Graph:
             shown |= {s for i in shown if self.nodes[i]["type"] in ("given", "detect", "compare", "convert") or BLOCKS[self.nodes[i]["type"]].report for ss in self.wires[i].values() for s in ss}
         ok = {i: v for i, v in self._built.items() if i in shown and not isinstance(v, ValueError)}
         self.solver = engine.ExactSolver()
+        self.solver.names = {v: self.nodes[i].get("name", "") for i, v in self._built.items() if isinstance(v, engine.RV)}
         laws = dict(zip(ok, engine.evaluate(ok.values(), solver=self.solver, **options)))
         out = {i: laws.get(i, self._built[i]) for i in self.nodes if i in shown}
         self._check_events(out)
@@ -304,6 +306,8 @@ class Graph:
                 own = lambda lines, node=self._built[i], flipped=flipped: named(node, lines, flipped)
                 out[i]["formula"] = own(describe(self._built[i], self.solver)) if law.exact else []
                 out[i]["expectation"] = own([expectation(self._built[i], self.solver)])[0] if law.exact else ""
+                if law.exact and (steps := method(self._built[i], self.solver)):
+                    out[i]["method"] = [{**s, "lines": own(s["lines"])} for s in steps]
                 if law.exact and self.nodes[i]["type"] == "compare" and self.nodes[i].get("params", {}).get("op") in ("in", "out"):
                     out[i]["formula"] = [between(self.nodes[i]["params"]["op"], law.mean)]
                     out[i]["expectation"] = ""

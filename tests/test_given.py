@@ -121,5 +121,5 @@ def test_block():
     r = g.summaries()["g"]
     p = stats.norm.sf(1)
     assert r["exact"] and r["given"] == pytest.approx(p) and r["mean"] == pytest.approx(stats.norm.pdf(1) / p)
-    assert r"\mid C" in r["formula"][0] and "E[X" in r["expectation"]
+    assert r"\mid X > 1)" in r["formula"][0] and "E[X" in r["expectation"]
     exec(g.to_python(), {})

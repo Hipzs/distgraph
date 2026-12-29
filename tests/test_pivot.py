@@ -41,11 +41,11 @@ def test_same_answer_as_the_closed_form():
 
 
 @pytest.mark.parametrize("law, limit, start", [
-    (dg.uniform(0, 15), 10, r"X \mid C \sim \mathcal{U}\left(10,\, 15\right)"),
-    (dg.exponential(6), 10, r"X \mid C \sim 10+\text{Exp}(\text{moyenne } 6)"),
-    (dg.normal(10, 2), 11, r"f(x \mid C) = \frac{1}{0{,}3085 \cdot \sqrt{8\pi}} e^{-\frac{\left(x-10\right)^2}{8}},\; x > 11"),
-    (dg.from_scipy(stats.poisson(4)), 5, r"P(X=x \mid C) = \frac{1}{0{,}2149} \cdot \frac{4^x}{x!} e^{-4},\; x \ge 6"),
-    (dg.die(), 3, r"P(X=x \mid C) = \frac{1}{3}")])
+    (dg.uniform(0, 15), 10, r"X \mid X > 10 \sim \mathcal{U}\left(10,\, 15\right)"),
+    (dg.exponential(6), 10, r"X \mid X > 10 \sim 10+\text{Exp}(\text{moyenne } 6)"),
+    (dg.normal(10, 2), 11, r"f(x \mid X > 11) = \frac{1}{0{,}3085 \cdot \sqrt{8\pi}} e^{-\frac{\left(x-10\right)^2}{8}},\; x > 11"),
+    (dg.from_scipy(stats.poisson(4)), 5, r"P(X=x \mid X > 5) = \frac{1}{0{,}2149} \cdot \frac{4^x}{x!} e^{-4},\; x \ge 6"),
+    (dg.die(), 3, r"P(X=x \mid X > 3) = \frac{1}{3}")])
 def test_the_law_itself_is_written(law, limit, start):
     assert given(law, law > limit).formula()[0].startswith(start)
 

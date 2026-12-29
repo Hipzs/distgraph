@@ -348,6 +348,18 @@ def scaled(node, read):
     return x, a, b, body + tail
 
 
+def undo(a, b):
+    """(« (y − b)/a », « 1/|a| ») pour remonter de Y = a X + b à X ; avec a = 1/100, « 100 y » et « 100 »."""
+    back, inverse = "y" + _signed(b) if b else "y", num(1 / a)
+    if a == 1:
+        return back, ""
+    if a == -1:
+        return (rf"-\left({back}\right)" if b else "-y"), ""
+    if abs(a) < 1 and len(inverse) < len(num(a)):
+        return rf"{inverse} " + (rf"\left({back}\right)" if b else "y"), num(abs(1 / a)) + r" \, "
+    return rf"\frac{{{back}}}{{{num(a)}}}", rf"\frac{{1}}{{{num(abs(a))}}} "
+
+
 def _scaled_law(line, law, solver):
     """Y = a X + b : la relation, puis la densité de Y."""
     x, a, b, text = line
@@ -358,9 +370,7 @@ def _scaled_law(line, law, solver):
     named = [f"{rel} {known[0][2:]}"] if known and known[0].startswith(r"X \sim") else [rel]
     if own:
         return named + [f"f_Y(y) = {own[0]}" + (rf",\; {own[1]}" if own[1] else "")]
-    back = "y" + _signed(b) if b else "y"
-    inside = back if a == 1 else _over(back if a > 0 or not b else rf"\left({back}\right)", a) if a > 0 else rf"\frac{{{back}}}{{{num(a)}}}"
-    front = "" if abs(a) == 1 else rf"\frac{{1}}{{{num(abs(a))}}} "
+    inside, front = undo(a, b)
     return named + [rf"f_Y(y) = {front}f_X\left({inside}\right)"] + (_densities([base], "X", "x") or _where(base))
 
 
@@ -419,7 +429,11 @@ def describe(node, solver):
         return [r"Y = g(X) \text{, lue sur la table de points}"] + _where(solver.law(node.inputs[0]))
     pivot = solver._shared(node, {})
     if pivot is not None and isinstance(solver.law(pivot), Continuous):
-        return [r"P(C) = P(X \in I),\; I \text{ : les valeurs de } X \text{ qui rendent la condition vraie}"] + _where(solver.law(pivot))
+        source, region = solver.law(pivot), solver._region(node, pivot)
+        if region is None:
+            return [r"P(C) = P(X \in I),\; I \text{ : les valeurs de } X \text{ qui rendent la condition vraie}"] + _where(source)
+        name = [rf"X \text{{ : {_plain(solver.names[pivot])}}}"] if pivot in solver.names else []
+        return [rf"P\left({_capital(_interval(region, source))}\right)" + _equals(law.mean)] + name + _where(source)
     if pivot is not None and not isinstance(law, Discrete):
         return [r"P(Y \le y) = \sum_s P(S=s) \, P(Y \le y \mid S=s)", r"S = \text{tirage partagé entre les entrées}"]
     if pivot is not None:
@@ -540,33 +554,39 @@ def _threshold(node, law, solver):
 
 
 def _given(node, law, solver):
+    """Loi conditionnelle ; § tient la place de la condition, écrite en clair à la fin (« X > 11 »)."""
+    text, long = condition(node, solver)
+    return [t.replace("§", text) for t in _given_lines(node, law, solver)] + ([long] if long else [])
+
+
+def _given_lines(node, law, solver):
     x, cond = node.inputs
     known = _family(law)
     if cond.op == "eq" and solver._given_equal(x, cond) is not None:
-        return [known[0].replace("X ", r"X \mid C \, ", 1), *known[1:], r"\text{loi de } X \text{ sachant l'égalité } C"]
+        return [known[0].replace("X ", r"X \mid § \, ", 1), *known[1:], r"\text{loi de } X \text{ sachant l'égalité } §"]
     how, region, p = solver.how.get((x, cond), (None, None, None))
     if how == "free":           # la condition ne change rien
-        return describe(x, solver) + [r"C \text{ sans lien avec } X"]
+        return describe(x, solver) + [r"§ \text{ sans lien avec } X"]
     p = p or given_probability(node, solver)
-    chance = [f"P(C) = {num(p)}"] if p is not None else []
+    chance = [f"P(§) = {num(p)}"] if p is not None else []
     if isinstance(law, Discrete):
         return _given_discrete(x, law, solver, known, p) + chance
     if known:           # la loi obtenue porte un nom : c'est elle, la réponse
-        return [known[0].replace("X", r"X \mid C", 1), *(re.sub(r"^([fF])\(x\)", r"\1(x \\mid C)", t) for t in known[1:])] + chance
-    below = num(p) if p is not None else "P(C)"
+        return [known[0].replace("X", r"X \mid §", 1), *(re.sub(r"^([fF])\(x\)", r"\1(x \\mid §)", t) for t in known[1:])] + chance
+    below = num(p) if p is not None else "P(§)"
     if how == "swap":
-        return [rf"f(x \mid C) = \frac{{1}}{{{below}}} \cdot \frac{{d}}{{dx}} P(X \le x,\; C)"] + chance
+        return [rf"f(x \mid §) = \frac{{1}}{{{below}}} \cdot \frac{{d}}{{dx}} P(X \le x,\; §)"] + chance
     if how == "through":
-        return [r"f(x \mid C) = \int f(x \mid S=s) \, f_{S \mid C}(s) \, ds", r"S : \text{variable commune à } X \text{ et à } C"] + chance
+        return [r"f(x \mid §) = \int f(x \mid S=s) \, f_{S \mid §}(s) \, ds", r"S : \text{variable commune à } X \text{ et à } §"] + chance
     base = solver.law(x)
     top, support = density(base) or ("f_X(x)", "")
     if how == "region":         # la densité de X, gardée seulement où la condition est vraie, puis remontée pour faire 1
         where = _interval([(max(a, base.lo), min(b, base.hi)) for a, b in region if max(a, base.lo) < min(b, base.hi)], base)
         own = _family(base) or [""]
-        name = [rf"{own[0].replace('X', 'X ' + chr(92) + 'mid C', 1)} \text{{ restreinte à }} {where}"] if r"X \sim" in own[0] else []
-        return [rf"f(x \mid C) = {_divided(top, below)},\; {where}"] + chance + name
-    seen = _chance_at(x, cond, solver) or r"P(C \mid X=x)"
-    return [rf"f(x \mid C) = {_divided(top, below)} \, {seen}" + (rf",\; {support}" if support else "")] + chance + ([] if density(base) else _where(base))
+        name = [rf"{own[0].replace('X', 'X ' + chr(92) + 'mid §', 1)} \text{{ restreinte à }} {where}"] if r"X \sim" in own[0] else []
+        return [rf"f(x \mid §) = {_divided(top, below)},\; {where}"] + chance + name
+    seen = _chance_at(x, cond, solver) or r"P(§ \mid X=x)"
+    return [rf"f(x \mid §) = {_divided(top, below)} \, {seen}" + (rf",\; {support}" if support else "")] + chance + ([] if density(base) else _where(base))
 
 
 def _divided(top, below):
@@ -660,8 +680,10 @@ def _interval(region, law):
 
 
 def _given_discrete(x, law, solver, known, p):
-    table = known or [t.replace("=x)", r"=x \mid C)") if "=x)" in t else re.sub(r"P\(X=([^)]*)\)", r"P(X=\1 \\mid C)", t) for t in _table(law)]
-    rule = r"P(X=x \mid C) = \frac{P(X=x,\; C)}{P(C)}"
+    table = known or [t.replace("=x)", r"=x \mid §)") if "=x)" in t else re.sub(r"P\(X=([^)]*)\)", r"P(X=\1 \\mid §)", t) for t in _table(law)]
+    if set(law.values) == {0, 1} and not known:           # un oui ou non : une seule probabilité suffit
+        table = [rf"P(X=1 \mid §) = {num(law.probs[law.values == 1][0])}"]
+    rule = r"P(X=x \mid §) = \frac{P(X=x,\; §)}{P(§)}"
     try:
         base = solver.law(x)
     except Exception as e:
@@ -678,8 +700,70 @@ def _given_discrete(x, law, solver, known, p):
             a, b = num(law.values[0]), num(law.values[-1])
             where = rf"{a} \le x \le {b}" if low and high else rf"x \ge {a}" if low else rf"x \le {b}"
             formula = re.sub(r",\\; .*$", "", own[1].split(" = ", 1)[1])
-            return [rf"P(X=x \mid C) = \frac{{1}}{{{num(p)}}} \cdot {formula},\; {where}", rf"{own[0].replace('X', 'X ' + chr(92) + 'mid C', 1)} \text{{ restreinte à }} {where}"]
+            return [rf"P(X=x \mid §) = \frac{{1}}{{{num(p)}}} \cdot {formula},\; {where}", rf"{own[0].replace('X', 'X ' + chr(92) + 'mid §', 1)} \text{{ restreinte à }} {where}"]
     return table + [rule]
+
+
+def condition(node, solver):
+    """(écriture de la condition, ligne qui l'explique ou ""). Trop longue pour une formule, elle s'y appelle C."""
+    x, cond = node.inputs
+    text = spell(cond, x, solver)
+    how, region, _ = solver.how.get((x, cond), (None, None, None))
+    if text is None and how == "region":
+        text = _capital(_interval(region, solver.law(x)))
+    if text is None:
+        return "C", ""
+    seen = re.sub(r"\\text|\\(ge|le)(?![a-z])|\\[a-z]+|[{}]", lambda m: "≥" if m[1] else "", text)
+    return (text, "") if len(seen) <= 26 else ("C", rf"C \text{{ : }} {text}")
+
+
+def spell(cond, x, solver):
+    """Une condition en clair : « X > 11 », « 2 ≤ X ≤ 5 », « Total > 8 et X < 3 ». None si on ne sait pas l'écrire."""
+    read = fixed_in(solver)
+
+    def who(n):
+        if n is x:
+            return "X", False
+        fixed = read(n)
+        return (fixed[0], True) if fixed else (rf"\text{{{_plain(solver.names[n])}}}", False) if n in solver.names else (None, False)
+
+    def relation(n, no=False):          # (gauche, signe, droite), le nombre à droite ; `no` : le contraire
+        (a, fixed), (b, _) = map(who, n.inputs)
+        if a is None or b is None:
+            return None
+        sign = {"gt": ">", "ge": r"\ge", "eq": "="}[n.op]
+        a, sign, b = (b, {">": "<", r"\ge": r"\le", "=": "="}[sign], a) if fixed else (a, sign, b)
+        return a, {">": r"\le", r"\ge": "<", "<": r"\ge", r"\le": ">", "=": r"\ne"}[sign] if no else sign, b
+
+    def write(n, no=False):
+        if n.op in ("gt", "ge", "eq"):
+            r = relation(n, no)
+            return r and " ".join(r)
+        if n.op == "sub" and (read(n.inputs[0]) or ("", 0))[1] == 1:
+            return write(n.inputs[1], not no)
+        if n.op in ("kth", "mul") and len(n.inputs) > 1:
+            size = len(n.inputs)
+            k = n.params["k"] if n.op == "kth" else size
+            if k in (1, size):
+                every = (k == size) != no
+                two = [relation(i, no) for i in n.inputs] if every and size == 2 and all(i.op in ("gt", "ge") for i in n.inputs) else []
+                if len(two) == 2 and all(two) and two[0][0] == two[1][0]:            # 2 ≤ X ≤ 5
+                    low, high = ([r for r in two if r[1] in signs] for signs in ((">", r"\ge"), ("<", r"\le")))
+                    if low and high:
+                        return f"{low[0][2]} {'<' if low[0][1] == '>' else chr(92) + 'le'} {low[0][0]} {high[0][1]} {high[0][2]}"
+                parts = [write(i, no) for i in n.inputs]
+                return None if None in parts else (r" \text{ et } " if every else r" \text{ ou } ").join(parts)
+        name = solver.names.get(n)
+        return rf"\text{{{'non ' * no}« {_plain(name)} »}}" if name else None
+    return write(cond)
+
+
+def _capital(text):
+    return re.sub(r"(?<![A-Za-z])x(?![A-Za-z])", "X", text)
+
+
+def _plain(name):
+    return re.sub(r"[\\{}$%#&_^~§]", " ", str(name)).strip()
 
 
 def given_probability(node, solver):
@@ -925,7 +1009,7 @@ def expectation(node, solver):
     if isinstance(law, MixedVector):
         return r"E[X] = \left(E[X_1], \ldots, E[X_{%d}]\right)" % law.dim
     if node.op == "given" and not np.isnan(law.mean):
-        return r"E[X \mid C]" + _equals(law.mean)
+        return rf"E[X \mid {condition(node, solver)[0]}]" + _equals(law.mean)
     if node.op == "apply" and node.params["f"] in ("db", "db20") and isinstance(law, Continuous) and not law.normal:
         from .engine import _apply
         source = solver.law(node.inputs[0])

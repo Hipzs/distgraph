@@ -1067,6 +1067,8 @@ class ExactSolver:
 
     def __init__(self):
         self.memo, self.failed, self.cases = {}, {}, 0
+        self.names = {}         # nœud -> nom du bloc, pour l'écrire dans les formules
+        self.pivots = {}        # (x, condition) -> variable commune par laquelle on est passé
         self.how = {}           # (x, condition) -> façon dont la loi conditionnelle a été trouvée, pour l'écrire
         self.forms = {}
 
@@ -1278,7 +1280,7 @@ class ExactSolver:
                 self.how[x, cond] = "region" if region is not None else "weight", region, known[1]
                 if s is x:
                     return known[0]
-                self.how[x, cond] = "swap", None, known[1]
+                self.how[x, cond], self.pivots[x, cond] = ("swap", None, known[1]), s
                 try:
                     return self.law(_swap(x, s, RV("source", law=known[0])))
                 except NotExact:
