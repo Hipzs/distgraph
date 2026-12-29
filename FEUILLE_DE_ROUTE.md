@@ -11,18 +11,16 @@ Une action terminée passe dans « Déjà fait » et perd son numéro ; les autr
 | N° | Action | En une phrase | Origine |
 |---|---|---|---|
 | 1 | Dire pourquoi un bloc est simulé | Et, si possible, quel montage serait exact (« A > 10·B » plutôt que « A ÷ B > 10 »). | essais |
-| 2 | Le résultat en français | À côté des chiffres, une phrase : « environ 2 fois sur 3, tu obtiens entre 5 et 9 ». |  |
-| 3 | Test unilatéral | La puissance d'un test est bilatérale. Ajouter le choix « dans un seul sens ». | essais |
-| 4 | Marge d'erreur des essais accélérés | Un intervalle de confiance sur la durée de vie prolongée. | essais |
-| 5 | Lire une barre d'un toucher | Toucher une barre du dessin donne sa probabilité, sur le bloc aussi. | essais |
-| 6 | Leçons d'une minute | Le site montre quoi toucher, attend que ce soit fait, puis explique ; du dé aux cas avancés. Un premier exercice guidé existe déjà. | note 5/10 |
-| 7 | Défis | Un but à atteindre, par exemple « dépasser 10 une fois sur quatre », vérifié automatiquement. Les exercices vérifient déjà une réponse, pas encore un but. |  |
-| 8 | Deviner avant de voir | L'outil demande ton avis, puis montre la réponse à côté. |  |
-| 9 | Page d'accueil | Une première page dit en une phrase à quoi sert l'outil et propose par où commencer. | note 2/10 |
-| 10 | Mode simple | Un bouton cache les blocs et les réglages avancés. | note 2/10 |
-| 11 | Corrélation exacte des petits cas | Deux dés, un dé et le total : une énumération suffit, au lieu d'une simulation. | essais |
-| 12 | Vrai taux de bits faux | Avec le code de Gray, juste aussi quand le signal est très faible. | essais |
-| 13 | Planning en colonnes | Une vraie saisie en tableau, surtout au téléphone. | essais |
+| 2 | Test unilatéral | La puissance d'un test est bilatérale. Ajouter le choix « dans un seul sens ». | essais |
+| 3 | Marge d'erreur des essais accélérés | Un intervalle de confiance sur la durée de vie prolongée. | essais |
+| 4 | Leçons d'une minute | Le site montre quoi toucher, attend que ce soit fait, puis explique ; du dé aux cas avancés. Un premier exercice guidé existe déjà. | note 5/10 |
+| 5 | Défis | Un but à atteindre, par exemple « dépasser 10 une fois sur quatre », vérifié automatiquement. Les exercices vérifient déjà une réponse, pas encore un but. |  |
+| 6 | Deviner avant de voir | L'outil demande ton avis, puis montre la réponse à côté. |  |
+| 7 | Page d'accueil | Une première page dit en une phrase à quoi sert l'outil et propose par où commencer. | note 2/10 |
+| 8 | Mode simple | Un bouton cache les blocs et les réglages avancés. | note 2/10 |
+| 9 | Corrélation exacte des petits cas | Deux dés, un dé et le total : une énumération suffit, au lieu d'une simulation. | essais |
+| 10 | Vrai taux de bits faux | Avec le code de Gray, juste aussi quand le signal est très faible. | essais |
+| 11 | Planning en colonnes | Une vraie saisie en tableau, surtout au téléphone. | essais |
 
 « note » : donnée par le propriétaire du projet. « essais » : demandée pendant les essais (`METHODE_TEST.md`). « autres sites » : idée venue de sites comparables.
 
@@ -66,6 +64,8 @@ Une action terminée passe dans « Déjà fait » et perd son numéro ; les autr
 
 ### Comprendre un résultat
 
+- **Le résultat en français** : une phrase sous les chiffres, « environ 2 fois sur 3, tu obtiens entre 126 et 174 ».
+- **Lire une barre d'un toucher** : toucher un dessin, sur le bloc ou dans le panneau, donne la probabilité de la valeur touchée.
 - **Calcul à l'envers** : tu donnes le résultat voulu (une probabilité, un quantile, une moyenne) et l'outil trouve les réglages qui y mènent.
 - **Meilleur réglage sous contrainte** : chercher le réglage le moins cher qui garde le risque sous une limite.
 - **D'où vient l'incertitude** : un classement montre quelle entrée fait le plus varier le résultat, donc quoi améliorer d'abord.

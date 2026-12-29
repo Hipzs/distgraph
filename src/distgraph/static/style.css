@@ -318,7 +318,7 @@ header .ico { width: 18px; height: 18px; } header #undo .short, header #redo .sh
 @media (max-width: 760px) { #legend { right: auto; max-width: calc(100% - 24px); } #legend button { display: block; } #legend:not(.open) span { display: none; } #legend:not(.open) { padding: 0; background: none; }
   body[data-sheet="detail"] #look .actions, body[data-sheet="palette"] #look .actions { display: none; } }
 .node .tell { display: block; }
-.compact .node .tell, .compact .node .result .formula, .compact .node .std { display: none; }
+.compact .node .tell, .compact .node .std { display: none; }
 .stats small { display: block; color: var(--ink-2); }
 .twice { margin-top: 6px; font-size: 12px; line-height: 1.3; color: var(--ink-2); }
 .wire.cut { stroke: var(--bad, #c62828); stroke-dasharray: 6 5; }
@@ -358,3 +358,4 @@ header .ico { width: 18px; height: 18px; } header #undo .short, header #redo .sh
 .concise .node:not(.open) .twice { display: none; } .concise .node:not(.open) .twice.warn { display: block; font-size: 0; } .concise .node:not(.open) .twice.warn::before { content: "⚠ Attention"; font-size: 16px; }
 .concise .node:not(.open, .scope-node) .result { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; } .concise .node:not(.open, .scope-node) .result::after { content: attr(data-type); margin-left: auto; font-size: 15px; font-weight: 600; color: var(--series); }
 .concise .node:not(.open, .scope-node) .result[data-type=""]::after { content: none; }
+#inspector .said { font-size: 16px; line-height: 1.4; margin: 10px 0 14px; color: var(--ink); }

@@ -9,6 +9,7 @@ import reports, { pad } from "./report.js";
 import studies from "./study.js";
 import * as units from "./units.js";
 import ribbon from "./ribbon.js";
+import { phrase } from "./phrase.js";
 import picker from "./picker.js";
 import columnFields, { columnsOf } from "./table.js";
 import { icon } from "./icons.js";
@@ -1071,7 +1072,7 @@ function renderVariables() {
 const defaults = b => Object.fromEntries(b.params.map(p => [p.name, structuredClone(p.default)]));
 // Ajoute un bloc sous le point (x, y) de l'écran, ou au centre.
 /** Descend sous les blocs déjà là. Un bloc qui n'a pas fini son calcul va encore grandir : on lui garde sa place. */
-const MANY = 3, tight = () => canvas.classList.contains("compact");         // dès trois blocs, le texte et la formule laissent la place
+const MANY = 3, tight = () => canvas.classList.contains("compact");         // dès trois blocs, le texte laisse la place
 /** Un bloc de plus : passe en blocs compacts s'il le faut, et remonte ceux du dessous pour combler le vide. */
 function tighten() {
   if (tight() || graph.nodes.length + 1 < MANY) return false;
@@ -1085,7 +1086,7 @@ function tighten() {
 }
 function below(x, y, w, h) {
   for (const o of [...layer.querySelectorAll(".node")].sort((p, q) => p.offsetTop - q.offsetTop)) {
-    const tall = Math.max(o.offsetHeight, tight() ? 232 : 380);
+    const tall = Math.max(o.offsetHeight, tight() ? 268 : 380);
     if (o.offsetLeft < x + w && o.offsetLeft + o.offsetWidth > x && o.offsetTop < y + h && o.offsetTop + tall > y) y = o.offsetTop + tall + 24;
   }
   return [x, y];
@@ -1093,7 +1094,7 @@ function below(x, y, w, h) {
 let beside = null;          // le bloc à côté duquel le dernier a été posé
 /** Le graphe se lit de gauche à droite : une loi va sous la précédente, ce qui reçoit un fil à droite du bloc choisi. */
 function freeSpot(b) {
-  const w = b.panel ? 340 : 248, h = b.panel ? 460 : tight() ? 232 : 380, k = view.k, source = n => !blocks[n.type].inputs.length;
+  const w = b.panel ? 340 : 248, h = b.panel ? 460 : tight() ? 268 : 380, k = view.k, source = n => !blocks[n.type].inputs.length;
   const all = graph.nodes, on = node(selected) ?? all.at(-1), from = b.inputs.length || !on || source(on) ? on : all.findLast(source), box = from && layer.querySelector(`[data-id="${from.id}"]`);
   beside = box ? from.id : null;
   const waiting = !box && on && layer.querySelector(`[data-id="${on.id}"]`);          // une loi pour un bloc déjà posé : à sa gauche
@@ -1426,6 +1427,7 @@ function renderNode(n) {
       continue;
     }
     const row = el("label", { className: "param" + (["text", "lines", "formula"].includes(p.kind) || WIDE.has(p.name) && p.kind === "choice" && b.late || p.name === "agg" || n.type === "apply" || n.type === "logic" && p.name === "op" || ["scope", "profile"].includes(n.type) ? " wide" : "") }, el("span", {}, p.label), input);
+    if (port) row.dataset.fill = port;
     if (n.type === "dataset") {
       input.rows = 6; input.onchange = () => update(true);          // les blocs branchés proposent les nouvelles colonnes
       const file = el("input", { type: "file", accept: ".csv,.txt,.tsv,.xlsx,.xlsm,text/csv,text/plain" });
@@ -1629,6 +1631,20 @@ const freeInput = box => {
   const ins = [...box.querySelectorAll(".port.in")];
   return ins.find(p => !graph.edges.some(g => g.to === box.dataset.id && g.port === +p.dataset.port)) ?? ins[0] ?? null;
 };
+/** L'entrée visée. Le champ « Valeur de B » mène à B ; au doigt, entre deux ports trop serrés, l'entrée libre passe avant celle déjà reliée. */
+function aim(spot, box, touch) {
+  const row = spot?.closest(".param[data-fill]"), exact = spot?.closest(".port.in");
+  if (row) return box.querySelector(`[data-port="${row.dataset.fill}"]`);
+  if (!exact) return freeInput(box);
+  const near = [...box.querySelectorAll(".port.in")].some(p => p !== exact && Math.abs(p.getBoundingClientRect().y - exact.getBoundingClientRect().y) < 30);
+  const used = graph.edges.some(g => g.to === box.dataset.id && g.port === +exact.dataset.port);
+  return touch && near && used && !blocks[node(box.dataset.id).type].variadic ? freeInput(box) : exact;
+}
+/** Avale le clic simulé qui suit un toucher : il ouvrirait le clavier. */
+function swallow() {
+  const stop = e => { e.preventDefault(); e.stopPropagation(); };
+  for (const t of ["mousedown", "click"]) { document.addEventListener(t, stop, true); setTimeout(() => document.removeEventListener(t, stop, true), 350); }
+}
 function tapPort(id, port) {
   const out = port.classList.contains("out"), from = armed;
   if (!from || from.id === id || from.out === out) return arm(from?.port === port ? null : { id, port, out });
@@ -1647,20 +1663,22 @@ canvas.addEventListener("pointerdown", e => {
   if (box) {
     const title = e.target.closest(".name[readonly]"), again = title && e.pointerType !== "mouse" && selected === box.dataset.id && !armed, was = selected === box.dataset.id;
     if (selected !== box.dataset.id) select(box.dataset.id);
-    if (!title && e.target.closest("input, select, button, .keys label")) return;
+    const landing = armed?.out && armed.id !== box.dataset.id && e.target.closest(".param[data-fill]");          // un fil attend : toucher « Valeur de B » le branche
+    if (!title && !landing && e.target.closest("input, select, button, .keys label")) return;
     let still = true;
     e.preventDefault(); document.activeElement?.blur();
     const n = node(box.dataset.id), start = [e.clientX, e.clientY, n.x, n.y];
     return drag(e, ev => {
       if (still && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 6) return;
+      if (still) letGo();
       still = false;
       n.x = Math.round(start[2] + (ev.clientX - start[0]) / view.k); n.y = Math.round(start[3] + (ev.clientY - start[1]) / view.k);
       box.style.left = n.x + "px"; box.style.top = n.y + "px"; drawWires();
     }, ev => {
       changed({ redraw: false, compute: false });
       if (!still || ev.type !== "pointerup") return;
-      const input = armed?.out && armed.id !== n.id && freeInput(box);
-      if (input) tapPort(n.id, input); else if (armed?.out && armed.id !== n.id) { status(refusal(n), true); arm(null); } else if (concise && openNode !== n.id) setTimeout(() => {          // après le clic simulé, qui tomberait sur un réglage
+      const input = armed?.out && armed.id !== n.id && aim(e.target, box, e.pointerType !== "mouse");
+      if (input) { if (landing && e.pointerType !== "mouse") swallow(); tapPort(n.id, input); } else if (armed?.out && armed.id !== n.id) { status(refusal(n), true); arm(null); } else if (concise && openNode !== n.id) setTimeout(() => {          // après le clic simulé, qui tomberait sur un réglage
         if (!node(n.id)) return;
         unfold(n.id); if (canvas.classList.contains("far")) zoomTo(n.id); else reveal(n.id);
       }, 80); else if (again) setTimeout(rename, 0, title); else if (was && canvas.classList.contains("far")) setTimeout(zoomTo, 80, n.id);     // après le clic simulé, qui ouvrirait le clavier
@@ -1713,7 +1731,7 @@ function bestInput(type, from, out) {
 /** Un port est choisi : le nouveau bloc se pose à côté, déjà relié. À droite d'une sortie, à gauche d'une entrée. */
 function addBeside(type, { id, port, out }) {
   tighten();
-  const b = blocks[type], box = layer.querySelector(`[data-id="${id}"]`), w = b.panel ? 340 : 248, h = b.panel ? 460 : tight() ? 232 : 380, gap = 62;
+  const b = blocks[type], box = layer.querySelector(`[data-id="${id}"]`), w = b.panel ? 340 : 248, h = b.panel ? 460 : tight() ? 268 : 380, gap = 62;
   const x = out ? box.offsetLeft + box.offsetWidth + gap : box.offsetLeft - w - gap;
   const [, y] = below(x, box.offsetTop, w, h);
   const fits = out ? b.inputs.length > 0 : !b.panel, k = out ? +port.dataset.out : +port.dataset.port;
@@ -1779,8 +1797,7 @@ function wire(e, id, port) {
     const t = document.elementFromPoint(ev.clientX, ev.clientY), box = t?.closest(".node");
     if (!box || box.dataset.id === id) return null;
     if (!out) return t.closest(".port.out") ?? box.querySelector(".out");
-    const exact = t.closest(".port.in"); if (exact) return exact;
-    return freeInput(box);
+    return aim(t, box, ev.pointerType !== "mouse");
   };
   let target = null;
   drag(e, ev => {
@@ -1789,7 +1806,7 @@ function wire(e, id, port) {
     target?.classList.remove("target"); target = find(ev); target?.classList.add("target");
   }, ev => {
     ghost.remove(); target?.classList.remove("target");
-    if (ev.type === "pointerup" && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 6) return tapPort(id, port);
+    if (ev.type === "pointerup" && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 6) return tapPort(id, armed?.out && armed.id !== id && !out ? aim(port, port.closest(".node"), e.pointerType !== "mouse") : port);
     if (ev.type === "pointercancel") return;
     if (!(target = find(ev))) {
       const box = out && document.elementFromPoint(ev.clientX, ev.clientY)?.closest(".node"), n = box && box.dataset.id !== id && node(box.dataset.id);
@@ -1955,12 +1972,55 @@ function sparkline(p) {
     s.append(...p.x.slice(0, 250).map((x, i) => svg("circle", { cx: X(x), cy: Y(p.y[i]), r: 1, class: "dot" })));
     return s;
   }
+  s.setAttribute("class", "peek");
   const [a, b] = range(p), X = x => 13 + (x - a) / (b - a) * (W - 26);
   const top = Math.max(...p.y) || 1, Y = y => H - 1 - y / top * (H - 4);
-  marks(s, p, p.y, X, Y, H - 1, barWidth(p.x, (W - 26) / (b - a)));
+  const bars = marks(s, p, p.y, X, Y, H - 1, barWidth(p.x, (W - 26) / (b - a)));
   s.append(svg("line", { x1: 0, x2: W, y1: H - .5, y2: H - .5, class: "axis" }));
+  readable(s, p, p.y, { X, Y, W, H, top: 0, base: H, bars });
   return s;
 }
+/** Survoler ou toucher un dessin : la barre la plus proche s'allume et une bulle donne sa probabilité. */
+function readable(s, p, ys, { X, Y, W, H, top, base, bars, cdf }) {
+  const cross = svg("line", { y1: top, y2: base, class: "cross", visibility: "hidden" }), tip = $("#tip"); s.append(cross);
+  let at = -1;
+  const place = () => { const r = s.getBoundingClientRect(), k = Math.min(r.width / W, r.height / H); return { k, x: r.x + (r.width - W * k) / 2, y: r.y + (r.height - H * k) / 2 }; };
+  const show = i => {
+    bars?.[at]?.classList.remove("hot"); at = i; bars?.[i].classList.add("hot");
+    if (!bars) { cross.setAttribute("x1", X(p.x[i])); cross.setAttribute("x2", X(p.x[i])); cross.setAttribute("visibility", "visible"); }
+    const x = fmt(p.x[i]), upTo = `P(X ≤ ${fmt(p.x[i] + (p.kind === "histogram" ? p.width / 2 : 0))})`;
+    tip.replaceChildren(...(p.kind === "bars" && !cdf ? [el("b", {}, pct(p.y[i])), `P(X = ${x})`, el("br"), `${upTo} : ${pct(p.cdf[i])}`]
+      : [el("b", {}, pct(p.cdf[i])), upTo, ...(cdf ? [] : [el("br"), `densité : ${fmt(p.y[i], 3)}`])]));
+    tip.hidden = false;
+    const { k, x: left, y } = place(), tall = tip.offsetHeight, spot = y + Y(ys[i]) * k;
+    tip.style.left = Math.max(8, Math.min(left + X(p.x[i]) * k + 12, innerWidth - tip.offsetWidth - 8)) + "px";
+    tip.style.top = Math.max(8, Math.min(spot - tall - 6, innerHeight - tall - 8)) + "px";
+  };
+  const hide = () => { tip.hidden = true; cross.setAttribute("visibility", "hidden"); bars?.[at]?.classList.remove("hot"); at = -1; };
+  s.addEventListener("pointermove", e => {
+    if (e.buttons && s.classList.contains("peek")) return;          // on déplace le bloc
+    const { k, x: left } = place(), x = (e.clientX - left) / k;
+    let best = 0; p.x.forEach((v, i) => { if (Math.abs(X(v) - x) < Math.abs(X(p.x[best]) - x)) best = i; });
+    show(best);
+  });
+  s.addEventListener("pointerleave", hide); s.addEventListener("blur", hide);
+  s.addEventListener("keydown", e => {
+    const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (d) { e.preventDefault(); show(Math.max(0, Math.min(p.x.length - 1, at < 0 ? 0 : at + d))); }
+  });
+}
+// Au doigt, il n'y a pas de survol : toucher un dessin ouvre sa bulle, qui reste jusqu'au geste suivant.
+let held = null;
+function letGo() { const s = held; held = null; s?.dispatchEvent(new PointerEvent("pointerleave")); }
+document.addEventListener("pointerdown", e => {
+  letGo();
+  const s = e.pointerType !== "mouse" && e.target.closest?.("svg.chart, svg.peek, canvas");
+  if (!s) return;
+  s.dispatchEvent(new PointerEvent("pointermove", { clientX: e.clientX, clientY: e.clientY }));
+  held = s;
+}, true);
+document.addEventListener("pointerleave", e => { if (e.isTrusted && e.pointerType !== "mouse") e.stopPropagation(); }, true);
+document.addEventListener("pointercancel", letGo, true);
 function marks(s, p, ys, X, Y, base, bw) {
   if (p.kind === "bars" && ys === p.y)
     return p.x.map((x, i) => {
@@ -1991,29 +2051,8 @@ function chart(p) {
   const few = p.kind === "bars" && p.x.length <= 8 && p.x.every((x, i) => !i || (x - p.x[i - 1]) * scale > 32);
   for (const t of few ? p.x : ticks(a, b, 5)) s.append(svg("text", { x: X(t), y: H - 7, "text-anchor": "middle" }, fmt(t)));
   const bars = marks(s, p, ys, X, Y, H - B, barWidth(p.x, scale));
-  const cross = svg("line", { y1: T, y2: H - B, class: "cross", visibility: "hidden" });
-  s.append(svg("line", { x1: L, x2: W - R, y1: H - B, y2: H - B, class: "axis" }), cross);
-  const tip = $("#tip"); let at = -1;
-  const show = i => {
-    bars?.[at]?.classList.remove("hot"); at = i; bars?.[i].classList.add("hot");
-    if (!bars) { cross.setAttribute("x1", X(p.x[i])); cross.setAttribute("x2", X(p.x[i])); cross.setAttribute("visibility", "visible"); }
-    tip.replaceChildren(el("b", {}, isP ? pct(ys[i]) : fmt(ys[i], 3)), (mode === "cdf" ? "P(X ≤ " + fmt(p.x[i]) + ")" : isP ? "P(X = " + fmt(p.x[i]) + ")" : "densité en " + fmt(p.x[i])));
-    tip.hidden = false;
-    const r = s.getBoundingClientRect(), x = r.x + X(p.x[i]) * r.width / W;
-    tip.style.left = Math.min(x + 12, innerWidth - tip.offsetWidth - 8) + "px";
-    tip.style.top = r.y + Y(ys[i]) * r.height / H - 20 + "px";
-  };
-  const hide = () => { tip.hidden = true; cross.setAttribute("visibility", "hidden"); bars?.[at]?.classList.remove("hot"); at = -1; };
-  s.addEventListener("pointermove", e => {
-    const r = s.getBoundingClientRect(), x = (e.clientX - r.x) * W / r.width;
-    let best = 0; p.x.forEach((v, i) => { if (Math.abs(X(v) - x) < Math.abs(X(p.x[best]) - x)) best = i; });
-    show(best);
-  });
-  s.addEventListener("pointerleave", hide); s.addEventListener("blur", hide);
-  s.addEventListener("keydown", e => {
-    const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
-    if (d) { e.preventDefault(); show(Math.max(0, Math.min(p.x.length - 1, at < 0 ? 0 : at + d))); }
-  });
+  s.append(svg("line", { x1: L, x2: W - R, y1: H - B, y2: H - B, class: "axis" }));
+  readable(s, p, ys, { X, Y, W, H, top: T, base: H - B, bars, cdf: mode === "cdf" });
   return s;
 }
 
@@ -2465,6 +2504,7 @@ function detail() {
     ? el("div", { className: "formulas" }, math("E[X] = " + r.expected.tex), el("p", {}, "Avec les valeurs actuelles : ", el("b", {}, mean({ ...r, mean: r.expected.value })), r.exact ? "" : ". Cette formule est exacte, même si le reste du bloc est simulé."))
     : el("p", {}, "Pas de formule simple avec tes variables ici : seule la valeur est connue."));
   if (r && !r.error && !r.vector && !r.complex && !r.versus && r.metric === undefined) formulas.push(...developing(n, r));
+  const said = phrase(r, isEvent(n), v => withUnit(v, r.unit)), words = said && el("p", { className: "said" }, said);
   if (r?.report && r.metric === undefined) parts.push(...R.full(r.report));
   if (r?.error) parts.push(el("div", { className: "error" }, r.error));
   else if (r?.metric !== undefined) {
@@ -2482,6 +2522,7 @@ function detail() {
   } else if (r?.detection) {
     const d = r.detection, stat = (l, v) => el("div", {}, el("span", {}, l), el("b", {}, v));
     parts.push(el("div", { className: "stats" }, stat("Détection Pd", prob(d.pd)), stat("Fausse alarme", prob(d.pfa)), stat("Seuil", fmt(d.threshold))), ...S.solving(n, r));
+    if (words) parts.push(words);
     if (offTarget(d)) parts.push(el("p", {}, `Fausse alarme demandée : ${prob(d.target)}. Le seuil ne peut pas l'atteindre exactement avec ces valeurs.`));
     if (d.pd < d.pfa * .9) parts.push(el("p", {}, "Attention : H1 donne ici des valeurs plus petites que H0, et le test ne réagit qu'aux grandes. Échange les deux entrées, ou change le signe avec « a·X + b »."));
     parts.push(...formulas, el("h2", {}, "Courbe COR : détection selon la fausse alarme"), rocChart(d),
@@ -2500,6 +2541,7 @@ function detail() {
     const spread = [stat("Écart-type", r.std, r.std_error), stat("Médiane", r.quantiles[2][1], r.quantile_errors?.[2])], event = isEvent(n);
     if (event) formulas.push(el("p", {}, "Le bloc vaut 1 si l'événement arrive, et 0 sinon. Sa moyenne 𝔼[Y] est donc exactement la probabilité de l'événement."), el("div", { className: "stats" }, stat("𝔼", r.mean, r.stderr), ...spread));
     parts.push(event ? el("div", { className: "stats two" }, el("div", {}, el("span", {}, "Probabilité"), el("b", {}, eventChance(r))), r.exact ? el("div", {}, el("span", {}, "Valeur précise"), el("b", {}, fmt(r.mean, 6))) : el("div", {}, el("span", {}, "Erreur type"), el("b", {}, bound(r) ? "—" : "± " + chance(r.stderr)))) : el("div", { className: "stats" }, ...(r.nature === "point" ? [stat("Valeur", r.mean, r.stderr)] : [stat("Moyenne 𝔼", r.mean, r.stderr), ...spread])), ...(r.unit ? [el("p", {}, `Résultat en ${r.unit}. Les courbes et les autres chiffres sont dans cette unité, sans préfixe.`)] : []), ...(r.adc ? converted(r.adc) : []), ...formulas);
+    if (words) parts.splice(formulas.length ? parts.indexOf(formulas[0]) : parts.length, 0, words);
     // La question la plus fréquente, donc tout en haut. Un « oui ou non » n'a pas de seuil.
     if (!event) {
       const ask = el("input", { id: "ask", type: "number", step: "any", value: asked[n.id] ?? "" });
