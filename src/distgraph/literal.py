@@ -735,10 +735,15 @@ def _above(l, s):
     return "1-" + _below(l, s) if l[0] in ("normal", "lognormal") else tail(l, s)
 
 
-def _mass(l, low, high):
-    """P(low < X < high) ; None : pas de borne de ce côté, ou pas de forme connue pour le résultat."""
+def _mass(l, low, high, outside=False):
+    """P(low < X < high), ou le contraire ; None : pas de borne de ce côté, ou pas de forme connue pour le résultat."""
     if cdf(l) is None or low is None and high is None:
         return None
+    if low is not None and high is not None and (l[0] in ("rayleigh", "weibull") or l[0] == "gamma" and l[1] == 1):       # 1 − F est plus court que F
+        a, b = tail(l, low), tail(l, high)
+        return f"1-{a}+{b}" if outside else f"{a}-{b}"
+    if outside:
+        return f"1-{_wrapped(_below(l, high))}+{_wrapped(_below(l, low))}"
     return _above(l, low) if high is None else _below(l, high) if low is None else f"{_below(l, high)}-{_wrapped(_below(l, low))}"
 
 
@@ -782,7 +787,7 @@ def _conditional(node, solver):
     around = _equals(p) if p is not None else ""
     if isinstance(out, Discrete):
         return {"lines": [rf"P(X=x \mid {c}) = \frac{{P({c} \mid X=x) \, P(X=x)}}{{P({c})}}", *([f"P({c})" + around] if around else [])] + more, "expectation": ""}
-    if how == "weight" and base and _density(base) and (seen := Letters(solver).seen(x, cond)):
+    if how == "weight" and base and _density(base) and (seen := Letters(solver, None).seen(x, cond)):
         return {"lines": [rf"f(x \mid {c}) = {_divided(_density(base), f'P({c})')} \, {seen}", f"P({c})" + around] + more, "expectation": ""}
     if how == "weight":
         return {"lines": [rf"f(x \mid {c}) = \frac{{P({c} \mid X=x) \, f_X(x)}}{{P({c})}}", *([f"P({c})" + around] if around else [])] + more, "expectation": ""}
@@ -807,8 +812,7 @@ def _conditional(node, solver):
             return {"lines": [rf"f(x \mid {c}) = {_divided(top, _wrapped(mass))},\; {where}", rf"P({c}) = {mass}" + around] + more, "expectation": ""}
     top = _density(base) if base else None
     hole = _bounds(cond, x, solver, no=True) if len(region) == 2 else None          # hors de deux valeurs : le contraire d'« entre »
-    if base and top and hole and None not in hole and (mass := _mass(base, *hole)):
-        mass = f"1-{_wrapped(mass)}"
+    if base and top and hole and None not in hole and (mass := _mass(base, *hole, True)):
         return {"lines": [rf"f(x \mid {c}) = {_divided(top, _wrapped(mass))},\; {where}", rf"P({c}) = {mass}" + around] + more, "expectation": ""}
     if top is None and not values_of(x):
         top = (density(support) or ("",))[0]
@@ -818,8 +822,12 @@ def _conditional(node, solver):
 class Letters:
     """Ce que « Comment c'est calculé » écrit avec les lettres des variables. Chaque méthode rend None quand aucune lettre n'intervient."""
 
-    def __init__(self, solver):
-        self.solver, self.exact = solver, solver.solver
+    def __init__(self, solver, expected):
+        self.solver, self.exact, self.expected = solver, solver.solver, expected
+
+    def mean(self, node, law, c):
+        """(moyenne de X sachant c, lignes qui l'expliquent)."""
+        return self.expected.step(node, law, c)
 
     def read(self, n):
         """(texte, valeur) d'une entrée constante."""
@@ -894,8 +902,8 @@ class Letters:
         l, law = self.solver.law(x), self.exact.law(x)
         if len(region) == 2 and (hole := _bounds(event, x, self.solver, no=True)) and None not in hole and region[0][0] <= law.lo and region[1][1] >= law.hi:
             parts = [self._piece(l, law, f, *ends) for ends in ((None, hole[0]), (hole[1], None))]
-            mass = l and _mass(l, *hole)
-            return None if None in parts else " + ".join(parts) + (f" = 1-{_wrapped(mass)}" if mass else "")
+            mass = l and _mass(l, *hole, True)
+            return None if None in parts else " + ".join(parts) + (f" = {mass}" if mass else "")
         bounds = _bounds(event, x, self.solver) if len(region) == 1 else None
         if not bounds:
             return None

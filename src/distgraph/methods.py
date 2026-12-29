@@ -28,7 +28,7 @@ class Digits:
 
     def _none(self, *_):
         return None
-    param = size = result = threshold = alarm = undo = area = seen = _none
+    param = size = result = threshold = alarm = undo = area = seen = mean = _none
 
     def moments(self, *_):
         return None, None
@@ -98,10 +98,12 @@ def _given(node, law, solver, ink):
     if cond.op == "eq" and solver._given_equal(x, cond) is not None:
         if isinstance(law, Discrete):
             return [step("Égalité", "La condition fixe la valeur : il n'y a plus de hasard.")]
+        mu, var = ink.moments(node)
+        end = (_letter(mu, law.mean), _letter(var, law.normal[1] ** 2)) if law.normal else ("", "")
         return [step("Densité conditionnelle", "X et l'écart D entre les deux côtés de l'égalité sont gaussiens ensemble. On divise la densité du couple par celle de D, en D = 0.",
                      rf"f(x \mid {c}) = \frac{{f_{{X,D}}(x,\, 0)}}{{f_D(0)}}", *legend),
                 step("Moyenne et variance", "Le quotient est encore une loi normale.",
-                     r"\mu = E[X] - \frac{\text{Cov}(X,D)}{\text{Var}(D)} \, E[D]", r"\sigma^2 = \text{Var}(X) - \frac{\text{Cov}(X,D)^2}{\text{Var}(D)}")]
+                     r"\mu = E[X] - \frac{\text{Cov}(X,D)}{\text{Var}(D)} \, E[D]" + end[0], r"\sigma^2 = \text{Var}(X) - \frac{\text{Cov}(X,D)^2}{\text{Var}(D)}" + end[1])]
     if how == "free":
         return [step("Indépendance", "La condition n'a aucun tirage en commun avec X : la formule de Bayes redonne la loi de départ.",
                      rf"P({c} \mid X=x) = P({c})", *legend)]
@@ -115,7 +117,10 @@ def _given(node, law, solver, ink):
                 step("Formule de Bayes", "On garde les valeurs possibles avec la condition, puis on divise pour que la somme fasse 1.",
                      rf"P(X=x \mid {c}) = \frac{{P({c} \mid X=x) \, P(X=x)}}{{P({c})}}"),
                 step("Moyenne", "", rf"E[X \mid {c}] = \sum_x x \, P(X=x \mid {c})" + _equals(law.mean))]
-    mean = [] if np.isnan(law.mean) else [step("Moyenne", "", rf"E[X \mid {c}] = \int x \, f(x \mid {c}) \, dx" + _equals(law.mean))]
+    mean = []
+    if not np.isnan(law.mean):
+        general, (body, notes) = rf"E[X \mid {c}] = \int x \, f(x \mid {c}) \, dx", ink.mean(node, law, c) or ("", [])
+        mean = [step("Moyenne", "", general, rf"E[X \mid {c}] = {body}" + _equals(law.mean), *notes) if body else step("Moyenne", "", general + _equals(law.mean))]
     if how in ("swap", "through"):
         s = solver.pivots.get((x, cond))
         name = solver.names.get(s)

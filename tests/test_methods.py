@@ -117,7 +117,7 @@ Z, W = ("normal", "Attente", {"mu": "m", "sigma": "d"}), ("exponential", "x", {"
 
 @pytest.mark.parametrize("nodes, wires, piece", [
     ({"x": Z, "g": ("conditional", "g", {"op": ">", "value": "k"})}, "x>g:0", r"P(X > k) = \int_{k}^{+\infty} f_X(x) \, dx = 1-\Phi\left(\frac{k-m}{d}\right) \approx 0{,}3085"),
-    ({"x": Z, "g": ("conditional", "g", {"op": "out", "value": "k", "high": "q"})}, "x>g:0", r"\int_{-\infty}^{k} f_X(x) \, dx + \int_{q}^{+\infty} f_X(x) \, dx = 1-\left(\Phi\left(\frac{q-m}{d}\right)-\Phi\left(\frac{k-m}{d}\right)\right) \approx 0{,}7583"),
+    ({"x": Z, "g": ("conditional", "g", {"op": "out", "value": "k", "high": "q"})}, "x>g:0", r"\int_{-\infty}^{k} f_X(x) \, dx + \int_{q}^{+\infty} f_X(x) \, dx = 1-\Phi\left(\frac{q-m}{d}\right)+\Phi\left(\frac{k-m}{d}\right) \approx 0{,}7583"),
     ({"x": ("uniform", "x", {"a": "d", "b": "q"}), "g": ("conditional", "g", {"op": ">", "value": "k"})}, "x>g:0", r"\int_{k}^{q} f_X(x) \, dx = \frac{q-k}{q-d}"),
     ({"x": Z, "y": Y, "s": ("add", "Total", {}), "g": ("conditional", "g", {"op": ">", "value": "k"})}, "x>s:0 y>s:0 x>g:0 s>g:1", r"P(\text{Total} > k \mid X=x) = \Phi\left(x-k\right)"),
     ({"x": W, "g": ("affine", "g", {"a": "k", "b": "m"})}, "x>g:0", r"f_Y(y) = \frac{1}{k} f_X\left(\frac{y-m}{k}\right)"),
@@ -135,3 +135,37 @@ def test_swapping_a_and_b_leaves_other_names_alone():
     assert "f_A(x)" in text(r)
     from distgraph.formulas import named
     assert named(Y and type("N", (), {"dim": 0, "inputs": (1,), "op": "gt"})(), [r"\mu_A + \text{Bruit} + A_{1}"], flipped=True) == [r"\mu_B + \text{Bruit} + A_{1}"]
+
+
+# --- la moyenne avec les lettres ----------------------------------------------
+B = ("normal", "Bruit", {"mu": 0, "sigma": "n"})
+SUM = "x>s:0 y>s:0 x>g:0 s>g:1"
+
+
+@pytest.mark.parametrize("nodes, wires, op, piece", [
+    ({"x": Z}, "x>g:0", ">", r"E[X \mid X > k] = m + d \, \frac{\varphi\left(\frac{k-m}{d}\right)}{P(X > k)} \approx 12{,}28"),
+    ({"x": Z}, "x>g:0", "<=", r"= m - d \, \frac{\varphi\left(\frac{k-m}{d}\right)}{P(X \le k)}"),
+    ({"x": Z}, "x>g:0", "in", r"= m + d \, \frac{\varphi\left(\frac{k-m}{d}\right)-\varphi\left(\frac{q-m}{d}\right)}{P(k \le X \le q)}"),
+    ({"x": Z}, "x>g:0", "out", r"= m + d \, \frac{\varphi\left(\frac{q-m}{d}\right)-\varphi\left(\frac{k-m}{d}\right)}{P("),
+    ({"x": W}, "x>g:0", ">", r"= k + m = 21"),
+    ({"x": W}, "x>g:0", "in", r"= m + \frac{k e^{- \frac{k}{m}}-q e^{- \frac{q}{m}}}{P("),
+    ({"x": ("uniform", "x", {"a": "d", "b": "q"})}, "x>g:0", ">", r"= \frac{k + q}{2} = 12"),
+    ({"x": ("gamma", "x", {"shape": "d", "scale": "n"})}, "x>g:0", "in", r"\frac{n}{\Gamma\left(d\right)} \, \frac{\Gamma\left(d + 1,\, \frac{k}{n}\right)-"),
+    ({"x": ("weibull", "x", {"shape": "d", "scale": "m"})}, "x>g:0", "out", r"= m \, \frac{\gamma\left("),
+    ({"x": ("rayleigh", "x", {"power": "m"})}, "x>g:0", "<=", r"= \sqrt{m} \, \frac{\gamma\left(\frac{3}{2},\, \frac{k^{2}}{m}\right)}{P("),
+    ({"x": ("lognormal", "x", {"mu": "d", "sigma": 1})}, "x>g:0", ">", r"= e^{d + \frac{1}{2}} \, \frac{1-\Phi"),
+    ({"x": Z, "y": B, "s": ("add", "Total", {})}, SUM, ">", r"= m + \frac{d^{2}}{\sqrt{d^{2} + n^{2}}} \, \frac{\varphi\left(\frac{k-m}{\sqrt{d^{2} + n^{2}}}\right)}{P(\text{Total} > k)}"),
+    ({"x": Z, "y": B, "s": ("add", "Total", {})}, SUM, "in", r"{P(k \le \text{Total} \le q)}"),
+    ({"x": Z, "y": B, "s": ("sub", "Total", {})}, "y>s:0 x>s:1 x>g:0 s>g:1", "<=", r"= m + \frac{d^{2}}{"),
+    ({"x": Z, "y": B, "s": ("add", "Total", {})}, SUM, "==", r"E[D] = \frac{d^{2} k + m n^{2}}{d^{2} + n^{2}}")])
+def test_the_conditional_mean_keeps_the_letters(nodes, wires, op, piece):
+    nodes = {**nodes, "g": ("conditional", "g", {"op": op, "value": "k", "high": "q"})}
+    data = {"nodes": [{"id": i, "type": t, "name": n, "params": p} for i, (t, n, p) in nodes.items()], "edges": [dict(zip(("from", "to"), w.split(":")[0].split(">")), port=int(w.split(":")[1])) for w in wires.split()],
+            "variables": [{"name": n, "value": v} for n, v in (("m", 10), ("d", 2), ("k", 11), ("q", 13), ("n", 5))]}
+    r = Graph(data).summaries()["g"]
+    assert piece in text(r) and r["expected"]["tex"] and r["expected"]["value"] == pytest.approx(r["mean"], rel=1e-6)
+
+
+def test_a_mean_without_a_known_formula_stays_a_number():
+    r = letters("student", {"df": 3}, ">")
+    assert r["expected"] == {"tex": None} and text(r).endswith(r"dx \approx 16{,}58")

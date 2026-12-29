@@ -16,7 +16,7 @@ from .derivation import Phi
 from .engine import NUMBERS, OPAQUE, RV, NotExact, _is_event
 from .formulas import num
 from .laws import Discrete
-from .literal import DB, HALF, moments, size_of, tex, values_of
+from .literal import DB, HALF, _below, _bounds, _mass, _wrapped, moments, size_of, tex, values_of
 from .literal import expectation as known_line
 from .variables import to_sympy
 
@@ -27,6 +27,10 @@ ONE = sp.Integer(1)
 
 class Unknown(Exception):
     """Pas de formule simple."""
+
+
+FAILS = (Unknown, NotExact, ValueError, TypeError, ArithmeticError, AttributeError, IndexError, RecursionError)
+BELL = r"\varphi(t) = \frac{1}{\sqrt{2\pi}} e^{-\frac{t^2}{2}}"
 
 
 def _need(ok):
@@ -76,10 +80,14 @@ class Expected:
             known = self.literal.law(node)
             if known and known[0] in ("order", "dbgamma", "rice"):       # écritures habituelles, déjà soignées
                 body = known_line(known, value.real).split(" = ", 1)[-1].rsplit(r" \approx ", 1)[0]
+            elif node.op == "given" and not known and (kept := self.kept(node)):
+                body = kept[1](kept[2])
             else:
                 body = _short(e)
-        except (Unknown, NotExact, ValueError, TypeError, ArithmeticError, AttributeError, IndexError, RecursionError):
+        except FAILS:
             return {"tex": None}
+        if body and r"\varphi" in body:
+            return {"tex": body, "value": value.real, "note": BELL}
         return {"tex": body, "value": [value.real, value.imag] if node.is_complex else value.real} if body else {"tex": None}
 
     @staticmethod
@@ -582,19 +590,157 @@ class Expected:
         return (p[1] * sp.log(p[1]) - p[0] * sp.log(p[0])) / (p[1] - p[0]) - 1
 
     def _given(self, node, r):
-        """X sachant X > c, ou X < c."""
+        """X sachant une condition qui garde un intervalle, ou ce qui est en dehors."""
+        _need(r == 1)
+        return self.kept(node)[0]
+
+    def kept(self, node):
+        """(espérance, écriture à partir de P(condition), P(condition) écrite avec les variables)."""
         x, cond = node.inputs
-        _need(r == 1 and cond.op in ("gt", "ge") and x in cond.inputs)
-        above = cond.inputs[0] is x
-        law, cut = self.literal.law(x), self.literal.law(cond.inputs[1 if above else 0])
-        _need(law and cut and cut[0] == "const")
-        c, inside = cut[1], self.solver.law(x)
-        _need(inside.lo < float(sp.N(c.subs(values_of(node)))) < inside.hi)
-        if law[0] == "normal":
-            s = sp.sqrt(law[2])
-            z = (c - law[1]) / s
-            return law[1] + s * bell(z) / Phi(-z) if above else law[1] - s * bell(z) / Phi(z)
-        if law[0] == "uniform":
-            return (c + law[2 if above else 1]) / 2
-        _need(law[0] == "gamma" and law[1] == 1)
-        return c + law[2] if above else law[2] - c / (sp.exp(c / law[2]) - 1)
+        s = _about(cond, self.literal)
+        if s is x:
+            law, link = self.literal.law(x), None
+        else:                       # la condition porte sur une autre loi normale, liée à X
+            own, other = self.literal._form(x), self._gap_form(cond) if s is None else self.literal._form(s)
+            _need(own and other and own[0] and other[0])
+            laws = {n: self.literal.law(n) for n in {*own[0], *other[0]}}
+            _need(all(l[0] == "normal" for l in laws.values()))
+            mean = lambda f: sp.simplify(f[1] + sp.Add(*(k * laws[n][1] for n, k in f[0].items())))
+            law = ("normal", mean(other), sp.simplify(sp.Add(*(k ** 2 * laws[n][2] for n, k in other[0].items()))))
+            _need(law[2] != 0)
+            link = mean(own), sp.simplify(sp.Add(*(k * other[0].get(n, 0) * laws[n][2] for n, k in own[0].items())) / sp.sqrt(law[2]))
+            _need(link[1] != 0)
+        _need(law)
+        if s is None:
+            ends, outside = (sp.Integer(0), None), False
+        else:
+            ends, outside = _bounds(cond, s, self.literal), False
+            if not ends:
+                ends, outside = _bounds(cond, s, self.literal, no=True), True
+            _need(ends and not (outside and None in ends))
+            inside, env = self.solver.law(s), values_of(node)
+            low, high = ends
+            low = low if low is not None and float(sp.N(low.subs(env))) > inside.lo else None
+            high = high if high is not None and float(sp.N(high.subs(env))) < inside.hi else None
+            if outside and None in (low, high):         # un des deux côtés est vide
+                low, high, outside = high, low, False
+            ends = low, high
+        _need(ends != (None, None))
+        e, line = _truncated(law, *ends, outside, link)
+        return e, line, _mass(law, *ends, outside)
+
+    def _gap_form(self, cond):
+        """A − B, pour la condition A > B."""
+        _need(cond.op in ("gt", "ge"))
+        a, b = map(self.literal._form, cond.inputs)
+        _need(a and b)
+        gap = dict(a[0])
+        for n, k in b[0].items():
+            gap[n] = gap.get(n, 0) - k
+        return {n: k for n, k in gap.items() if k != 0}, a[1] - b[1]
+
+    def step(self, node, law, c):
+        """Lignes de l'étape « Moyenne » d'une loi conditionnelle, avec P(c) ; None sans formule."""
+        try:
+            e, line, _ = self.kept(node)
+            if not values_of(node):
+                return None
+            self._check(complex(sp.N(e.subs(values_of(node)))), law)
+        except FAILS:
+            return None
+        body = line(f"P({c})")
+        return body, [BELL] if r"\varphi" in body else []
+
+
+def _about(cond, solver):
+    """Le bloc comparé à des seuils fixes ; None pour A > B."""
+    found, todo = [], [cond]
+    while todo:
+        n = todo.pop()
+        if n.op in ("gt", "ge"):
+            sides = [i for i in n.inputs if (solver.law(i) or ("",))[0] != "const"]
+            if len(sides) == 2 and n is cond:
+                return None
+            _need(len(sides) == 1)
+            found += sides
+        elif n.op in ("kth", "mul") or n.op == "sub" and (solver.law(n.inputs[0]) or ("", 0))[1] == 1:
+            todo += n.inputs if n.op != "sub" else n.inputs[1:]
+        else:
+            raise Unknown
+    _need(all(n is found[0] for n in found))
+    return found[0]
+
+
+def _truncated(l, low, high, outside, link=None):
+    """Espérance d'une loi gardée entre deux bornes (None : pas de borne), ou en dehors.
+
+    Rend l'expression, et son écriture à partir de P, la probabilité de la condition.
+    `link` = (moyenne de X, covariance / écart-type) quand la condition porte sur une autre loi normale que X."""
+    kind, *p = l
+
+    def between(above, below=None):
+        """Mesure de la zone gardée : `above(c)` mesure ce qui dépasse c, `below(c)` le reste."""
+        below = below or (lambda c: 1 - above(c))
+        return below(low) + above(high) if outside else above(low) if high is None else below(high) if low is None else above(low) - above(high)
+    if kind == "normal":
+        s = sp.sqrt(p[1])
+        mean, slope = link or (p[0], s)
+        z = lambda c: (c - p[0]) / s
+        P = between(lambda c: Phi(-z(c)), lambda c: Phi(z(c)))
+        up, down = (high, low) if outside else (low, high)
+        curve = lambda c: _below(l, c).replace(r"\Phi", r"\varphi")
+        e = mean + slope * ((bell(z(up)) if up is not None else 0) - (bell(z(down)) if down is not None else 0)) / P
+        minus = slope.could_extract_minus_sign()
+        if up is None or down is None:
+            top, minus = curve(down if up is None else up), minus != (up is None)
+        else:
+            top = f"{curve(up)}-{curve(down)}"
+        size = tex(-slope if slope.could_extract_minus_sign() else slope)
+        size = "" if size == "1" else (_wrapped(size) if "+" in size or "-" in size else size) + r" \, "
+        return e, lambda P: ("" if mean == 0 else tex(mean) + " ") + ("- " if minus else "" if mean == 0 else "+ ") + rf"{size}\frac{{{top}}}{{{P}}}"
+    if kind == "uniform":
+        a, b = p
+        if not outside:
+            e = ((a if low is None else low) + (b if high is None else high)) / 2
+            return e, lambda P: rf"\frac{{{tex(2 * e)}}}{{2}}"
+        top = low ** 2 - a ** 2 + b ** 2 - high ** 2
+        return top / (2 * (low - a + b - high)), lambda P: rf"\frac{{{tex(top)}}}{{{tex(2 * (b - a))} \, {P}}}" if b - a != HALF else rf"\frac{{{tex(top)}}}{{{P}}}"
+    if kind == "gamma" and p[0] == 1:
+        m = p[1]
+        if high is None:
+            return low + m, lambda P: tex(low + m)
+        if low is None:
+            return m - high / (sp.exp(high / m) - 1), lambda P: rf"{tex(m)} - \frac{{{tex(high * sp.exp(-high / m))}}}{{{P}}}"
+        up, down = (high, low) if outside else (low, high)
+        weigh = lambda c: c * sp.exp(-c / m)
+        return m + (weigh(up) - weigh(down)) / between(lambda c: sp.exp(-c / m)), lambda P: rf"{tex(m)} + \frac{{{tex(weigh(up))}-{_wrapped(tex(weigh(down)))}}}{{{P}}}"
+    if kind == "lognormal":
+        s = sp.sqrt(p[1])
+        over = lambda m: lambda c: Phi((m - sp.log(c)) / s)
+        under = lambda m: lambda c: Phi((sp.log(c) - m) / s)
+        mean, moved = sp.exp(p[0] + p[1] / 2), ("lognormal", p[0] + p[1], p[1])
+        part = _mass(moved, low, high, outside)
+        return mean * between(over(moved[1]), under(moved[1])) / between(over(p[0]), under(p[0])), lambda P: rf"{tex(mean)} \, \frac{{{part}}}{{{P}}}"
+    # gamma, Weibull, Rayleigh, Nakagami : une fonction gamma incomplète
+    if kind == "gamma":
+        front, shape, at, above = p[1] / sp.gamma(p[0]), p[0] + 1, lambda c: c / p[1], lambda c: sp.uppergamma(p[0], c / p[1]) / sp.gamma(p[0])
+    elif kind == "nakagami":
+        front, shape, at = sp.sqrt(p[1] / p[0]) / sp.gamma(p[0]), p[0] + HALF, lambda c: p[0] * c ** 2 / p[1]
+        above = lambda c: sp.uppergamma(p[0], at(c)) / sp.gamma(p[0])
+    else:
+        _need(kind in ("weibull", "rayleigh"))
+        k, size = (sp.Integer(2), sp.sqrt(p[0])) if kind == "rayleigh" else p
+        front, shape, at = size, 1 + 1 / k, lambda c: (c / size) ** k
+        above = lambda c: sp.exp(-at(c))
+    big, small = lambda c: sp.uppergamma(shape, at(c)), lambda c: sp.gamma(shape) - sp.uppergamma(shape, at(c))
+
+    def write(order):
+        G, g = (lambda c, name=name: rf"{name}\left({tex(order)},\, {tex(at(c))}\right)" for name in (r"\Gamma", r"\gamma"))
+        return f"{g(low)}+{G(high)}" if outside else G(low) if high is None else g(high) if low is None else f"{G(low)}-{G(high)}"
+
+    def line(P):
+        scale, under = front, P
+        if kind in ("gamma", "nakagami") and not P.startswith("P("):          # Γ(k) est aussi dans P : on simplifie
+            scale, under = front * sp.gamma(p[0]), write(p[0])
+        return ("" if scale == 1 else tex(scale) + r" \, ") + rf"\frac{{{write(shape)}}}{{{under}}}"
+    return front * between(big, small) / between(above), line

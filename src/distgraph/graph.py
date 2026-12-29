@@ -289,7 +289,7 @@ class Graph:
         if written:
             literal = LiteralSolver(self.solver)
             expected = Expected(literal)
-            ink = Letters(literal)
+            ink = Letters(literal, expected)
         scoped = {self.real(i) for i in self.scoped}
         for i in [i for i in self.laws if i in self.nodes]:
             law = self.laws[i]

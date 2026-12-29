@@ -2530,7 +2530,7 @@ function detail() {
       el("div", { className: "formulas" }, ...r.literal.lines.map(f => math(f)), ...(!r.expected?.tex && r.literal.expectation ? [math(r.literal.expectation)] : [])));
   }
   if (r?.expected && !r.detection) formulas.unshift(el("h2", {}, (r.vector ? "𝔼 de chaque élément" : "𝔼") + " en fonction de tes variables"), r.expected.tex
-    ? el("div", { className: "formulas" }, math("E[X] = " + r.expected.tex), el("p", {}, "Avec les valeurs actuelles : ", el("b", {}, mean({ ...r, mean: r.expected.value })), r.exact ? "" : ". Cette formule est exacte, même si le reste du bloc est simulé."))
+    ? el("div", { className: "formulas" }, math("E[X] = " + r.expected.tex), ...(r.expected.note ? [math(r.expected.note)] : []), el("p", {}, "Avec les valeurs actuelles : ", el("b", {}, mean({ ...r, mean: r.expected.value })), r.exact ? "" : ". Cette formule est exacte, même si le reste du bloc est simulé."))
     : el("p", {}, "Pas de formule simple avec tes variables ici : seule la valeur est connue."));
   if (r && !r.error && !r.vector && !r.complex && !r.versus && r.metric === undefined) formulas.push(...developing(n, r));
   const said = phrase(r, isEvent(n), v => withUnit(v, r.unit)), words = said && el("p", { className: "said" }, said);
