@@ -1714,24 +1714,27 @@ let tapped = { at: 0, x: 0, y: 0 };
 /** Autour du bloc choisi, sur téléphone : une flèche « + » de chaque côté pour ajouter un bloc déjà relié, et les gestes courants au-dessus. */
 function around() {
   const zone = $("#around"), n = node(selected), box = n && layer.querySelector(`[data-id="${n.id}"]`);
-  zone.hidden = !box || !small.matches || !!picked || !!document.body.dataset.sheet;
+  zone.hidden = !box || !!picked || !!document.body.dataset.sheet;
   if (zone.hidden) return;
   if (zone.dataset.id !== n.id) {
     zone.dataset.id = n.id;
     const plus = (out, label) => {
-      const b = button("+", e => { const port = out ? box().querySelector(".port.out") : freeInput(box()); if (port) picking.open({ x: e.clientX, y: e.clientY, id: selected, port, out }); }, { className: out ? "after" : "before", "aria-label": label });
+      const b = button("+", e => { const port = out ? box().querySelector(".port.out") : freeInput(box()); if (port) picking.open({ x: e.clientX, y: e.clientY, id: selected, port, out }); }, { className: out ? "after" : "before", title: label, "aria-label": label });
       return b;
     }, box = () => layer.querySelector(`[data-id="${selected}"]`);
-    zone.replaceChildren(plus(false, "Ajouter un bloc avant"), plus(true, "Ajouter un bloc après"), el("div", { className: "quick" },
+    const look = button("", () => { const port = box()?.querySelector(".port.out"); if (port) addBeside("scope", { id: selected, port, out: true }); }, { className: "look", title: "Voir la courbe dans un Scope", "aria-label": "Ajouter un Scope relié" });
+    look.innerHTML = icon("scope");
+    zone.replaceChildren(plus(false, "Ajouter un bloc avant"), plus(true, "Ajouter un bloc après"), look, el("div", { className: "quick" },
       button("Résultat", () => sheet("detail")), button("Copier", () => { copy([selected]); paste(); }, { title: "Pose une copie du bloc" }), button("Supprimer", () => remove(selected))));
   }
-  const [before, after, quick] = zone.children, k = view.k, x = view.x + box.offsetLeft * k, y = view.y + box.offsetTop * k, w = box.offsetWidth * k, h = box.offsetHeight * k, W = canvas.clientWidth, H = canvas.clientHeight, top = $("#over").offsetHeight;
+  const [before, after, look, quick] = zone.children, k = view.k, x = view.x + box.offsetLeft * k, y = view.y + box.offsetTop * k, w = box.offsetWidth * k, h = box.offsetHeight * k, W = canvas.clientWidth, H = canvas.clientHeight, top = $("#over").offsetHeight;
   const put = (e, on, left, at) => { e.hidden = !on; e.style.left = left + "px"; e.style.top = at + "px"; };
   const port = c => { const p = box.querySelector(c)?.getBoundingClientRect(); return p ? p.top + p.height / 2 - canvas.getBoundingClientRect().top : 0; }, open = [...box.querySelectorAll(".port.in")].some(p => !graph.edges.some(g => g.to === n.id && g.port === +p.dataset.port)), seen = v => v > top - 10 && v < H + 10;
   const yo = port(".port.out"), yi = port(".port.in");
   put(before, open && yi && seen(yi) && x > 0, Math.max(2, x - 58), yi - 18); put(after, yo && seen(yo) && x + w < W, Math.min(W - 38, x + w + 22), yo - 18);
+  put(look, !after.hidden && seen(yo + 42), Math.min(W - 38, x + w + 22), yo + 24);
   const over = y - 46 > top ? y - 46 : y + h + 10;
-  put(quick, x + w > 0 && x < W && over > top && over < H - 40, Math.max(6, Math.min(x + w / 2 - quick.offsetWidth / 2, W - quick.offsetWidth - 6)), over);
+  put(quick, small.matches && x + w > 0 && x < W && over > top && over < H - 40, Math.max(6, Math.min(x + w / 2 - quick.offsetWidth / 2, W - quick.offsetWidth - 6)), over);
 }
 /** L'entrée d'un nouveau bloc qui convient le mieux à ce fil : une condition va sur « condition », un entier sur « entier ». */
 function bestInput(type, from, out) {

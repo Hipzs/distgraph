@@ -52,6 +52,7 @@ Une action terminée passe dans « Déjà fait » et perd son numéro ; les autr
 
 ### Calculs et blocs
 
+- **Loi conditionnelle calculée** : la loi de X sachant la condition s'écrit elle-même, et X > Y ou X + Y > 2 se calculent sans simulation. Diviser par une loi continue aussi.
 - **Loi conditionnelle à un seuil** : la condition se règle dans le bloc, et sa deuxième sortie la donne à d'autres blocs. Un avertissement signale une condition sans lien avec X.
 - **Formule libre** : un bloc où tu écris ta propre formule, par exemple `P*V/(R*T)`, au lieu d'enchaîner dix blocs.
 - **Brancher son propre calcul** : coller les résultats de son calcul, point par point, dans « Fonction donnée par points ». Un programme extérieur ne se branche pas.
@@ -117,6 +118,7 @@ Une action terminée passe dans « Déjà fait » et perd son numéro ; les autr
 - **Ranger « dim »** : le réglage ne s'affiche que si on demande un vecteur.
 - **Fils colorés dès le départ** : les fils ont leur couleur sans attendre le premier calcul.
 - **Légende repliable sur téléphone** : la légende ne prend plus trois lignes en bas de l'écran.
+- **Boutons autour du bloc** : « + » ajoute un bloc relié, et le bouton Scope trace la courbe, sur téléphone et ordinateur.
 - **Affichage concis** : un bouton ne laisse sur chaque bloc que son nom et sa formule, ou son chiffre pour une probabilité ou un seuil ; le bloc touché s'ouvre en entier.
 - **Téléphone à la manière de draw.io** : double toucher pour ajouter un bloc, « + » autour du bloc choisi, menu ☰.
 - **Blocs affichés un par un** : chaque bloc apparaît dès que son calcul est prêt.

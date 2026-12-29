@@ -84,7 +84,7 @@ def test_gaussian_equality():
 
 def test_simulated_and_independent():
     x, y = exponential(1), exponential(2)
-    check(x, x > y, exact=False)
+    check(x, x > y)          # une intégrale sur x, sans tirage
     assert given(x, y > 1).mean() == 1 and given(x, y > 1).exact
     z = given(x, x > 1)
     assert (z - x).std() == pytest.approx(2 ** .5, rel=0.02)       # nouveau tirage

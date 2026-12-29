@@ -330,7 +330,10 @@ header .ico { width: 18px; height: 18px; } header #undo .short, header #redo .sh
 @media (pointer: coarse) { .chip { min-height: 36px; padding: 4px 12px; font-size: 14px; } }
 
 /* Téléphone, à la manière de draw.io : une ligne en haut, le graphe partout, des outils posés dessus */
-#more, #drawer, #around { display: none; } #drawer[hidden], #around[hidden], #picker[hidden], #around [hidden] { display: none !important; }
+#more, #drawer { display: none; } #drawer[hidden], #around[hidden], #picker[hidden], #around [hidden] { display: none !important; }
+#around { display: block; position: absolute; inset: 0; z-index: 3; pointer-events: none; overflow: hidden; } #around > * { position: absolute; pointer-events: auto; }
+#around > button { width: 36px; height: 36px; padding: 0; border-radius: 50%; border: 0; background: var(--accent); color: var(--surface); font-size: 22px; line-height: 1; opacity: .88; box-shadow: 0 1px 5px rgb(0 0 0 / .3); }
+#around .look { display: grid; place-items: center; background: var(--surface); color: var(--ink); border: 1px solid var(--axis); opacity: 1; } #around .look svg { width: 24px; height: 24px; }
 #picker { position: fixed; z-index: 40; width: min(336px, calc(100vw - 16px)); padding: 8px; background: var(--surface); border: 1px solid var(--axis); border-radius: 14px; box-shadow: 0 8px 30px rgb(0 0 0 / .28); }
 #picker .top { display: flex; gap: 6px; } #picker .top input { flex: 1; min-width: 0; padding: 6px 10px; } #picker .top button { min-width: 38px; }
 #picker .shelves { display: flex; gap: 4px; overflow-x: auto; margin: 8px 0 6px; scrollbar-width: none; } #picker .shelves button { flex: none; padding: 5px 11px; border-radius: 14px; font-size: 13px; } #picker .shelves [aria-pressed="true"] { background: var(--ink); color: var(--surface); }
@@ -344,8 +347,6 @@ header .ico { width: 18px; height: 18px; } header #undo .short, header #redo .sh
   #drawer button, #drawer .file { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 8px 12px; border-color: transparent; text-align: left; font-size: 15px; } #drawer #web:not([hidden]) { display: grid; border-top: 1px solid var(--grid); margin-top: 4px; padding-top: 4px; } #drawer .short { display: inline !important; }
   #status { top: 56px; } #status.quiet { display: none; } #legend button { display: none; } #legend:not(.open) { display: none; } #legend { bottom: 74px; }
   #look.short p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } #look.short .actions { display: none; }
-  #around { display: block; position: absolute; inset: 0; z-index: 3; pointer-events: none; overflow: hidden; } #around > * { position: absolute; pointer-events: auto; }
-  #around > button { width: 36px; height: 36px; padding: 0; border-radius: 50%; border: 0; background: var(--accent); color: var(--surface); font-size: 22px; line-height: 1; opacity: .88; box-shadow: 0 1px 5px rgb(0 0 0 / .3); }
   #around .quick { display: flex; background: var(--surface); border: 1px solid var(--axis); border-radius: 19px; box-shadow: 0 2px 10px rgb(0 0 0 / .2); overflow: hidden; } #around .quick button { min-height: 38px; padding: 0 12px; border: 0; border-radius: 0; font-size: 13px; white-space: nowrap; }
   #chat { bottom: 72px !important; }
 }

@@ -15,9 +15,9 @@ from functools import lru_cache, reduce
 
 import numpy as np
 from scipy import stats
-from scipy.special import bdtr, expit, logit, ndtr, ndtri
+from scipy.special import bdtr, betainc, expit, logit, ndtr, ndtri
 
-from . import adc, rules, joint, metrics, versus
+from . import adc, rules, joint, metrics, pivot, versus
 from .formulas import describe, expectation
 from .laws import (Circle, ComplexLaw, ComplexNormal, ComplexSamples, Continuous, Discrete, IidVector, Law, MixedVector, NoisyCircle, Samples, VectorNormal,
                    VectorSamples)
@@ -1043,6 +1043,7 @@ class ExactSolver:
 
     def __init__(self):
         self.memo, self.failed, self.cases = {}, {}, 0
+        self.how = {}           # (x, condition) -> façon dont la loi conditionnelle a été trouvée, pour l'écrire
         self.forms = {}
 
     def law(self, node, env=None):
@@ -1194,31 +1195,75 @@ class ExactSolver:
             p = None
         if p is not None and p <= 0:
             raise ValueError(NEVER)
-        law = self.law(x)
         if not _reaches(x, ())[0] & _reaches(cond, ())[0]:
-            return law          # condition sans rapport avec x
+            self.how[x, cond] = "free", None, p
+            return self.law(x)          # condition sans rapport avec x
+        try:
+            law = self.law(x)
+        except NotExact:
+            law = None
         if isinstance(law, Discrete):
             out = float(law.values.max()) + 1       # valeur repère : « condition fausse »
-            both = self.law(where(cond, x, out))
+            try:
+                both = self.law(where(cond, x, out))
+            except NotExact:
+                return self._given_pivot(x, cond)
             keep = both.values < out - 0.5
             return Discrete(both.values[keep], both.probs[keep] / both.probs[keep].sum())
-        if not isinstance(law, Continuous):
+        if law is not None and not isinstance(law, Continuous):
             raise NotExact
-        region = self._region(cond, x)
-        if region is not None:
-            parts = [(float(law.cdf(a)), float(law.cdf(b)), a, b) for a, b in region]
-            total = sum(fb - fa for fa, fb, _, _ in parts)
-            if total < 1e-9:
-                raise ValueError(NEVER)
-            return Continuous(lambda t: sum(np.clip(law.F(np.asarray(t, float)), fa, fb) - fa for fa, fb, _, _ in parts) / total,
-                              max(law.lo, parts[0][2]), min(law.hi, parts[-1][3]), cost=_cost(law.cost * len(parts)))
-        if p is None or p < 1e-6:
+        if law is not None and p is not None and p >= 1e-6 and self._region(cond, x) is None:
+            # x si la condition est vraie, sinon une copie indépendante de x : on retire ensuite la copie.
+            try:
+                both = self.law(where(cond, x, x.fresh()))
+                if isinstance(both, Continuous):
+                    self.how[x, cond] = "weight", None, p
+                    return Continuous(lambda t: (both.F(t) - (1 - p) * law.F(t)) / p, law.lo, law.hi, cost=_cost(both.cost + law.cost))
+            except NotExact:
+                pass
+        return self._given_pivot(x, cond)
+
+    def _given_pivot(self, x, cond):
+        """x et la condition ne se touchent que par S : la condition change la loi de S, puis S donne celle de x."""
+        if x.dim or x.is_complex:
             raise NotExact
-        # x si la condition est vraie, sinon une copie indépendante de x : on retire ensuite la copie.
-        both = self.law(where(cond, x, x.fresh()))
-        if not isinstance(both, Continuous):
-            raise NotExact
-        return Continuous(lambda t: (both.F(t) - (1 - p) * law.F(t)) / p, law.lo, law.hi, cost=_cost(both.cost + law.cost))
+        seen = _reaches(x, ())[1] & _reaches(cond, ())[1]
+        for s in sorted((n for n in seen if not n.dim and not n.is_complex), key=lambda n: (n is not x, -len(_reaches(n, ())[0]))):
+            inner, by_x, by_cond = _reaches(s, ())[0], _reaches(x, {s})[0], _reaches(cond, {s})[0]
+            if not inner or inner & by_x or inner & by_cond or by_x & by_cond:
+                continue
+            try:
+                law = self.law(s)
+                if not isinstance(law, Continuous):
+                    continue
+                region = self._region(cond, s)
+                if region is not None:
+                    known = pivot.restrict(law, region)
+                    if known[0] is None:
+                        raise ValueError(NEVER)
+                else:
+                    def chance(v):
+                        r = self.law(_swap(cond, s, RV("source", law=Discrete.point(v))))
+                        if not isinstance(r, Discrete):
+                            raise NotExact
+                        return float(r.probs[r.values != 0].sum())
+                    known = pivot.weigh(law, chance)
+                if known is None:
+                    continue
+                self.how[x, cond] = "region" if region is not None else "weight", region, known[1]
+                if s is x:
+                    return known[0]
+                self.how[x, cond] = "swap", None, known[1]
+                try:
+                    return self.law(_swap(x, s, RV("source", law=known[0])))
+                except NotExact:
+                    out = pivot.blend(known[0], lambda v: self.law(_swap(x, s, RV("source", law=Discrete.point(v)))))
+                    if out is not None:
+                        self.how[x, cond] = "through", None, known[1]
+                        return out
+            except NotExact:
+                continue
+        raise NotExact
 
     def _joint(self, node, method, options):
         x, y = node.inputs
@@ -1909,6 +1954,8 @@ def _combine(node, laws):
         return _add(a, neg)
     if op == "div":
         a, b = laws
+        if isinstance(b, Continuous):
+            return _over_continuous(a, b)
         if not isinstance(b, Discrete):
             raise NotExact
         if (b.values == 0).any():
@@ -1939,6 +1986,70 @@ def _combine(node, laws):
         kept = [(l, w) for l, w in ((a, p), (b, 1 - p)) if w > 0]
         return _mix([l for l, _ in kept], [w for _, w in kept])
     raise NotExact
+
+
+def _inverse(l):
+    """Loi de 1/X. Si X change de signe, 1/X aussi : ses petites valeurs, de chaque côté de 0, partent à l'infini."""
+    zero = float(l.cdf(0))
+
+    def F(y):
+        y = np.asarray(y, float)
+        with np.errstate(divide="ignore"):
+            back = 1 / np.where(y == 0, np.inf, y)
+        return np.where(y < 0, zero - l.cdf(back), np.where(y == 0, zero, zero + l.sf(back)))
+
+    def S(y):
+        y = np.asarray(y, float)
+        with np.errstate(divide="ignore"):
+            back = 1 / np.where(y == 0, np.inf, y)
+        return np.where(y > 0, l.cdf(back) - zero, np.where(y == 0, 1 - zero, 1 - zero + l.cdf(back)))
+    if l.lo < 0 < l.hi and 0 < zero < 1:
+        return Continuous(F, -np.inf, np.inf, S=S, cost=l.cost)
+    lo, hi = (0.0 if np.isinf(v) else np.inf if v == 0 and l.lo >= 0 else -np.inf if v == 0 else 1 / v for v in (l.hi, l.lo))
+    return Continuous(F, lo, hi, S=S, cost=l.cost)
+
+
+def _over_continuous(a, b):
+    """A / B, B continue : exact pour un nombre, un dé… ; sinon une intégrale sur les valeurs de B."""
+    if isinstance(a, Discrete):
+        if a.is_point and a.values[0] == 0:
+            return a
+        if len(a.values) > MAX_CDF_COST:
+            raise NotExact
+        turned = _inverse(b)
+        return _mix([_affine(turned, v, 0) for v in a.values], a.probs)
+    if not isinstance(a, Continuous):
+        raise NotExact
+    if a.gamma and b.gamma:
+        (k, s), (m, t) = a.gamma, b.gamma
+        r = s / t
+
+        def share(x):
+            x = np.maximum(np.asarray(x, float), 0)
+            return np.where(np.isinf(x), 1.0, x / (np.where(np.isinf(x), 1, x) + r))
+        return Continuous(lambda x: betainc(k, m, share(x)), 0, np.inf, S=lambda x: betainc(m, k, 1 - share(x)), family=("ratio", (k, m, r)),
+                          mean=r * k / (m - 1) if m > 1 else np.nan, std=r * np.sqrt(k * (k + m - 1) / (m - 2)) / (m - 1) if m > 2 else np.nan)
+    if a.normal and b.normal and a.normal[0] == b.normal[0] == 0:
+        from scipy.stats import cauchy
+        s = a.normal[1] / b.normal[1]
+        d = cauchy(0, s)
+        return Continuous(d.cdf, -np.inf, np.inf, mean=np.nan, std=np.nan, family=("cauchy", (s,)), S=d.sf)
+    out = pivot.blend(b, lambda v: _affine(a, 1 / v, 0) if v else Discrete.point(0), cuts=[0.0] if b.lo < 0 < b.hi else [])
+    if out is None:
+        raise NotExact
+    return out
+
+
+def _swap(node, old, new):
+    """Le même calcul, où `new` prend la place de `old`."""
+    done = {old: new}
+
+    def go(n):
+        if n not in done:
+            inputs = [go(i) for i in n.inputs]
+            done[n] = n if all(a is b for a, b in zip(inputs, n.inputs)) else RV(n.op, inputs, **n.params)
+        return done[n]
+    return go(node)
 
 
 def _map(l, f, inverse=None):

@@ -310,12 +310,12 @@ class Graph:
                 if not law.exact and self._built[i].op == "threshold" and isinstance(source := self.laws.get(self.wires[i][0][0]), Samples):
                     p = self._built[i].params
                     out[i]["stderr"] = source._quantile_error(p["p"] if p["side"] == "below" else 1 - p["p"])
-                elif not law.exact and "stderr" in out[i]:
+                elif not law.exact and "stderr" in out[i] or isinstance(law, Continuous):
                     no_mean, no_std = tails.missing(self._built[i])
                     if no_std:
-                        out[i] |= {"std": None, "std_error": None, "no_std": True}
+                        out[i] |= {"std": None, "no_std": True} | ({} if law.exact else {"std_error": None})
                     if no_mean:
-                        out[i] |= {"mean": None, "stderr": None, "no_mean": True}
+                        out[i] |= {"mean": None, "no_mean": True} | ({"expectation": ""} if law.exact else {"stderr": None})
                 form = None if law.exact else self.solver.learnable(self._built[i])
                 if form:
                     out[i]["learn"] = {"key": form[0], "values": form[1]}

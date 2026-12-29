@@ -130,7 +130,7 @@ def _named(law):
         mu, s = p
         return [rf"\ln X \sim \mathcal{{N}}\left({num(mu)},\, {num(s * s)}\right)",
                 rf"f(x) = \frac{{1}}{{x \sqrt{{{num(2 * s * s)}\pi}}}} "
-                rf"e^{{-\frac{{{_shift(chr(92) + 'ln x', mu)}^2}}{{{num(2 * s * s)}}}}},\; x > 0"]
+                rf"e^{{-\frac{{{_shift(chr(92) + 'ln x', mu) if mu else '(' + chr(92) + 'ln x)'}^2}}{{{num(2 * s * s)}}}}},\; x > 0"]
     if name == "nakagami":
         m, w = p
         return [rf"X \sim \text{{Nakagami}}\left({num(m)},\, {num(w)}\right)",
@@ -152,6 +152,17 @@ def _named(law):
         if abs(k) < 1e-9:
             return [rf"X \sim \text{{Gumbel}}\left({num(m)},\, {num(s)}\right)", rf"F(x) = e^{{-e^{{-{u}}}}}"]
         return [rf"X \sim \text{{GEV}}\left({num(m)},\, {num(s)},\, {num(k)}\right)", rf"F(x) = e^{{-\left(1+{num(k)} {u}\right)^{{{num(-1 / k)}}}}}"]
+    if name == "later":
+        a, m = p
+        return [rf"X \sim {num(a)}+\text{{Exp}}(\text{{moyenne }} {num(m)})", rf"f(x) = {'' if m == 1 else rf'{chr(92)}frac{{1}}{{{num(m)}}} '}e^{{-{_over(_shift('x', a), m)}}},\; x \ge {num(a)}"]
+    if name == "ratio":
+        k, m, r = p
+        u = _over("x", r)
+        return [rf"F(x) = \frac{{x}}{{x+{num(r)}}},\; x \ge 0"] if k == m == 1 else \
+            [rf"X \sim {'' if r == 1 else num(r) + ' '}\beta'\left({num(k)},\, {num(m)}\right)", rf"f(x) \propto {'' if k == 1 else rf'{chr(92)}left({u}{chr(92)}right)^{{{num(k - 1)}}} '}\left(1+{u}\right)^{{-{num(k + m)}}},\; x \ge 0"]
+    if name == "cauchy":
+        s, = p
+        return [rf"X \sim \text{{Cauchy}}\left(0,\, {num(s)}\right)", rf"f(x) = \frac{{{num(s)}}}{{\pi \left(x^2+{num(s * s)}\right)}}"]
     if name == "triangle":
         a, m, b = p
         return [rf"X \sim \text{{Triangle}}\left({num(a)},\, {num(m)},\, {num(b)}\right)", rf"E[X] = \frac{{a+m+b}}{{3}}"]
@@ -452,17 +463,65 @@ def _threshold(node, law, solver):
 
 
 def _given(node, law, solver):
-    cond = node.inputs[1]
+    x, cond = node.inputs
     known = _family(law)
-    if cond.op == "eq" and solver._given_equal(*node.inputs) is not None:
-        return known + [r"\text{loi de } X \text{ sachant l'égalité } C"]
+    if cond.op == "eq" and solver._given_equal(x, cond) is not None:
+        return [known[0].replace("X ", r"X \mid C \, ", 1), *known[1:], r"\text{loi de } X \text{ sachant l'égalité } C"]
+    how, region, p = solver.how.get((x, cond), (None, None, None))
+    if how == "free":           # la condition ne change rien
+        return describe(x, solver) + [r"C \text{ sans lien avec } X"]
+    p = p or given_probability(node, solver)
+    chance = [f"P(C) = {num(p)}"] if p is not None else []
     if isinstance(law, Discrete):
-        first = r"P(X=x \mid C) = \frac{P(X=x,\; C)}{P(C)}"
-        known = known or [re.sub(r"P\(X=([^)]*)\)", r"P(X=\1 \\mid C)", t) for t in _table(law)]
-    else:
-        first = r"P(X \le x \mid C) = \frac{P(X \le x,\; C)}{P(C)}"
-    p = given_probability(node, solver)
-    return [first] + ([f"P(C) = {num(p)}"] if p is not None else []) + (known or [])
+        return _given_discrete(x, law, solver, known, p) + chance
+    if known:           # la loi obtenue porte un nom : c'est elle, la réponse
+        return [known[0].replace("X", r"X \mid C", 1), *(re.sub(r"^([fF])\(x\)", r"\1(x \\mid C)", t) for t in known[1:])] + chance
+    below = num(p) if p is not None else "P(C)"
+    if how == "region":
+        base = solver.law(x)
+        where = _interval([(max(a, base.lo), min(b, base.hi)) for a, b in region if max(a, base.lo) < min(b, base.hi)], base)
+        own = _family(base) or []
+        density = next((t for t in own if t.startswith("f(x) = ") and "f(x) =" not in t[7:]), None)
+        top = re.sub(r",\\; .*$", "", density[7:]) if density else "f_X(x)"
+        name = [rf"{own[0].replace('X', 'X ' + chr(92) + 'mid C', 1)} \text{{ restreinte à }} {where}"] if own and r"X \sim" in own[0] else []
+        return name + [rf"f(x \mid C) = \frac{{1}}{{{below}}} \cdot {top},\; {where}"] + chance
+    if how == "swap":
+        return [r"P(X \le x \mid C) = \frac{P(X \le x,\; C)}{P(C)}"] + chance
+    if how == "through":
+        return [r"P(X \le x \mid C) = \int P(X \le x \mid S=s) \, f_{S \mid C}(s) \, ds", r"S : \text{variable commune à } X \text{ et à } C"] + chance
+    return [rf"f(x \mid C) = \frac{{f_X(x) \, P(C \mid X=x)}}{{{below}}}"] + chance + _where(solver.law(x))
+
+
+def _interval(region, law):
+    """« x > 11 », « 0 < x < 1 », ou plusieurs morceaux. Un bord naturel de la loi (x ≥ 0) se tait."""
+    out = []
+    for a, b in region:
+        low, high = a > law.lo, b < law.hi
+        out.append(rf"{num(a)} < x < {num(b)}" if high and (low or np.isfinite(a)) else rf"x < {num(b)}" if high else rf"x > {num(a)}")
+    return r" \text{ ou } ".join(out)
+
+
+def _given_discrete(x, law, solver, known, p):
+    table = known or [t.replace("=x)", r"=x \mid C)") if "=x)" in t else re.sub(r"P\(X=([^)]*)\)", r"P(X=\1 \\mid C)", t) for t in _table(law)]
+    rule = r"P(X=x \mid C) = \frac{P(X=x,\; C)}{P(C)}"
+    try:
+        base = solver.law(x)
+    except Exception as e:
+        if type(e).__name__ != "NotExact":
+            raise
+        return table + [rule]
+    own = isinstance(base, Discrete) and _discrete_family(base)
+    if own and not table and p:
+        kept = np.isin(base.values, law.values)
+        at = np.flatnonzero(kept)
+        same = np.allclose(law.probs, base.probs[kept] / base.probs[kept].sum(), rtol=1e-6) if kept.sum() == len(law.values) else False
+        if same and at[-1] - at[0] + 1 == len(at):
+            low, high = at[0] > 0, at[-1] < len(base.values) - 1
+            a, b = num(law.values[0]), num(law.values[-1])
+            where = rf"{a} \le x \le {b}" if low and high else rf"x \ge {a}" if low else rf"x \le {b}"
+            formula = re.sub(r",\\; .*$", "", own[1].split(" = ", 1)[1])
+            return [rf"{own[0].replace('X', 'X ' + chr(92) + 'mid C', 1)} \text{{ restreinte à }} {where}", rf"P(X=x \mid C) = \frac{{1}}{{{num(p)}}} \cdot {formula},\; {where}"]
+    return table + [rule]
 
 
 def given_probability(node, solver):
@@ -548,7 +607,13 @@ def _operation(node, laws, law):
             else:
                 left, right = (num(c), "X") if at == 0 or op == "mul" else ("X", num(c))
                 line = rf"Y = X + {num(c)}" if op == "add" else rf"Y = \frac{{{left}}}{{{right}}}" if op == "div" else rf"Y = {left}{sign}{right}"
+            if op == "div" and at == 0:
+                return [line, rf"f_Y(y) = \frac{{{num(abs(c))}}}{{y^2}} \, f_X\left(\frac{{{num(c)}}}{{y}}\right)"] + _where(laws[1], "X")
             return [line] + _where(laws[1 - at], "X")
+        if op == "div" and not any(discrete):
+            return [r"P(Z \le z) = \int P(X \le z y) \, f_Y(y) \, dy"] + inputs()
+        if op == "div" and discrete[0]:
+            return [r"P(Z \le z) = \sum_x P(X=x) \, P(x/Y \le z)"] + inputs()
         inner = {"add": r"F_C(z-d)", "sub": r"F_C(z+d)", "mul": r"P(d \cdot C \le z)", "div": r"P(C/d \le z)"}[op]
         cont = [l for l, d in zip(laws, discrete) if not d]
         disc = [l for l, d in zip(laws, discrete) if d]
