@@ -61,7 +61,7 @@ const chance = p => {
   return `${(+m).toLocaleString("fr-FR")} × 10⁻${[...String(-e)].map(d => "⁰¹²³⁴⁵⁶⁷⁸⁹"[d]).join("")}`;
 };
 /** Ces blocs valent 1 si un événement arrive, 0 sinon : leur moyenne est une probabilité, et s'affiche ainsi. */
-const isEvent = n => ["compare", "logic", "tolerance", "strength", "bernoulli", "logistic", "naive_bayes"].includes(n.type);
+const isEvent = n => ["compare", "logic", "tolerance", "strength", "bernoulli", "logistic", "naive_bayes"].includes(n.type) || n.type === "conditional" && shown[n.id] === 1;
 // Le graphe et les seules matrices importées qu'il utilise encore.
 function payload(g = graph, defs = root.custom) {
   const custom = C.closure([...g.nodes, ...(g === graph ? [] : inside.map(type => ({ type })))], defs);
@@ -422,6 +422,7 @@ function sliderRows(n) {
 const MOST = 8;
 /** Le module que représente un seuil dans le plan complexe, ou null. Une constante est un module ; le seuil d'un test
  *  sur |z| aussi ; celui d'un test sur |z|² est le carré du module. */
+const UNRELATED = "La condition n'a aucun lien avec X : elle ne change rien.";
 function modulus(from, cut) {
   if (cut < 0) return null;
   if (!["threshold", "compare", "detect"].includes(from.type)) return cut;
@@ -707,7 +708,7 @@ function countOf(text) {
 }
 const wiredTo = n => graph.edges.filter(e => e.to === n.id).slice(0, MOST);
 /** Le résultat d'un bloc est-il une probabilité ? */
-const isChance = e => blocks[node(e.from).type].percent || ["logic", "tolerance", "strength", "detect", "compare", "roc", "likelihood", "power", "bernoulli", "logistic", "naive_bayes"].includes(node(e.from).type) || node(e.from).type === "joint" && node(e.from).params.measure === "explained";
+const isChance = e => node(e.from).type === "conditional" && e.out === 1 || blocks[node(e.from).type].percent || ["logic", "tolerance", "strength", "detect", "compare", "roc", "likelihood", "power", "bernoulli", "logistic", "naive_bayes"].includes(node(e.from).type) || node(e.from).type === "joint" && node(e.from).params.measure === "explained";
 /** Un nombre unique : rien à choisir entre moyenne, écart-type et médiane. */
 const isNumber = e => isChance(e) || source(e)?.metric !== undefined || ["threshold", "distance", "qq", "joint"].includes(node(e.from).type);
 const statOf = n => wiredTo(n).every(isNumber) ? "mean" : n.params.stat ?? "mean";
@@ -1309,7 +1310,7 @@ function render() {
   if (active) document.querySelector(`[data-key="${CSS.escape(active)}"]`)?.focus();
 }
 // Réglages qui ne servent que pour certains choix.
-const WHEN = { bootstrap: { other: p => p.what === "corr" }, compare: { high: p => p.op === "in" || p.op === "out" }, logic: { k: p => p.op === "atleast" }, system: { k: p => p.kind === "k" }, path: { keep: p => p.kind === "memory" }, learned: { sigma: p => p.about === "mean" } };
+const WHEN = { bootstrap: { other: p => p.what === "corr" }, compare: { high: p => p.op === "in" || p.op === "out" }, conditional: { high: p => p.op === "in" || p.op === "out" }, logic: { k: p => p.op === "atleast" }, system: { k: p => p.kind === "k" }, path: { keep: p => p.kind === "memory" }, learned: { sigma: p => p.about === "mean" } };
 const WIDE = new Set(["kind", "about", "give", "rule", "model", "way", "target", "scheme", "what", "side"]);
 /** Les colonnes du tableau branché sur ce bloc, ou null. */
 function columnsWired(n) {
@@ -1357,6 +1358,7 @@ function renderNode(n) {
   const how = helpFor(n.type).length ? [button("?", () => showExample(n.type), { className: "howto", title: "Voir un exemple qui utilise ce bloc", "aria-label": `Voir un exemple avec « ${b.label} »` })] : [];
   const box = el("div", { className: "node" + (n.id === selected ? " selected" : "") + (n.id === openNode ? " open" : "") + (["scope", "curve", "profile", "map"].includes(n.type) ? " scope-node" : "") },
     el("div", { className: "head" }, name, ...how, ...(isMade(b) ? [button(PUZZLE, () => showMade(n), { className: "made", title: "Pas une brique de base : voir comment il est fait", "aria-label": `Voir comment « ${b.label} » est fait` })] : []), close), el("div", { className: "kind" }, ...(b.law ? [lawPicker(n)] : [el("b", {}, b.label)]), el("span", { className: "tell" }, b.help)));
+  if (b.law) { box.classList.add("law-node"); if (n.name !== b.label) box.querySelector(".head").after(el("div", { className: "law-name" }, b.label)); }          // mode concis
   box.dataset.id = n.id; box.querySelector(".kind").title = b.help;
   box.onmousedown = e => { if (e.button === 1) e.preventDefault(); };        // sinon le navigateur se met à défiler
   box.onauxclick = e => { if (e.button === 1) { e.preventDefault(); remove(n.id); } };
@@ -1478,6 +1480,7 @@ function showResult(n) {
   // Un avertissement du panneau se voit aussi sur le bloc : au téléphone, le panneau est souvent fermé.
   if (r.versus?.mixed || r.detection && r.detection.pd < r.detection.pfa * .9 || r.report?.some?.(p => p.text?.startsWith("Attention")))
     setTimeout(() => box.isConnected && box.append(el("div", { className: "twice warn" }, "⚠ Attention : lis l'explication dans Résultat.")));
+  if (r.unrelated) setTimeout(() => box.isConnected && box.append(el("div", { className: "twice warn" }, `⚠ ${UNRELATED}`)));
   if (r.versus) return box.replaceChildren(versusChart(n, r.versus, true) ?? "", el("div", { className: "mean" }, el("span", {}, VERSUS[r.versus.kind].label(r.versus) + " ", el("b", {}, versusValue(r))), way(r)));
   const head = r.report && R.headline(r.report);
   if (r.metric !== undefined && head) return box.replaceChildren(R.mini(r.report) ?? "", el("div", { className: "mean" }, el("span", {}, head[0] + " ", el("b", {}, head[1])), way(r)));
@@ -1490,6 +1493,7 @@ function showResult(n) {
     const k = line.clientWidth / f.offsetWidth;
     if (k < 1) f.style.transform = `scale(${Math.max(k, .6)})`;
   }
+  if (r.given > 0) box.append(el("div", { className: "true-in" }, "Condition vraie : ", el("b", {}, pct(r.given)), " des cas"));
   const main = r.literal?.lines[0] ?? r.formula[0] ?? r.marginal?.[0];
   if (main) {
     const f = el("span", {}, math(main, false), r.formula.length && !r.iid ? "" : " (chaque élément)"), line = el("div", { className: "formula", title: "Formule exacte ; détail dans le panneau de droite" }, f);
@@ -1510,7 +1514,7 @@ function showPorts(n) {
   b.inputs.forEach((inp, i) => {
     const src = graph.edges.filter(e => e.to === n.id && e.port === i).map(source).filter(typeOf);
     const kinds = [...new Set(src.map(typeName))];
-    paint(box.querySelector(`[data-port="${i}"]`), src.find(s => s.complex) ?? src[0], true, kinds.length ? kinds.join(" + ") : b.fallback[i] ? "ou une valeur" : b.optional ? "facultatif" : inp.accepts + (b.variadic ? ", plusieurs fils" : ""), src);
+    paint(box.querySelector(`[data-port="${i}"]`), src.find(s => s.complex) ?? src[0], true, kinds.length ? kinds.join(" + ") : b.fallback[i] ? "ou une valeur" : (b.optional === true || b.optional?.includes?.(i)) ? "facultatif" : inp.accepts + (b.variadic ? ", plusieurs fils" : ""), src);
   });
   box.querySelectorAll(".port.out").forEach((p, k) => { const r = results[outKey(n.id, k)]; paint(p, r, true, typeOf(r) ? typeName(r) : ""); });
   const r = results[keyOf(n.id)];
@@ -1536,7 +1540,8 @@ function guess(id, out = 0, seen = new Set()) {
   seen = new Set(seen).add(id);
   const b = blocks[n.type];
   if (b.inputs[0]?.accepts === "données") return { complex: false, vector: false };
-  const from = graph.edges.filter(e => e.to === id && !(n.type === "where" && e.port === 0) && !(n.type === "given" && e.port === 1)).map(e => guess(e.from, e.out, seen)).filter(Boolean);
+  if (n.type === "conditional" && out) return { complex: false, vector: false };
+  const from = graph.edges.filter(e => e.to === id && !(n.type === "conditional" && e.port) && !(n.type === "where" && e.port === 0) && !(n.type === "given" && e.port === 1)).map(e => guess(e.from, e.out, seen)).filter(Boolean);
   if (b.panel || C.isCustom(n.type)) return null;
   if (!b.inputs.length) return { complex: ["complex_normal", "modulus"].includes(n.type) || n.type === "vector" && n.params.kind === "complex", vector: ["vector", "path", "chain", "dataset"].includes(n.type) || numeric(n.params.dim ?? 1) !== 1 };
   const complex = from.some(t => t.complex) && !(b.late || b.percent || ["threshold", "compare", "detect", "db", "joint", "distance", "roc", "qq", "likelihood", "power"].includes(n.type) || n.type === "apply" && ["abs", "abs2", "real", "imag", "phase"].includes(n.params.f));
@@ -1723,7 +1728,7 @@ function around() {
 }
 /** L'entrée d'un nouveau bloc qui convient le mieux à ce fil : une condition va sur « condition », un entier sur « entier ». */
 function bestInput(type, from, out) {
-  const r = results[outKey(from, out)], source = blocks[node(from).type], yes = !out && (source.output ?? "").includes("0 ou 1");
+  const r = results[outKey(from, out)], source = blocks[node(from).type], yes = ((out ? source.outputs?.[out] : source.output) ?? "").includes("0 ou 1");
   const suits = ({ accepts }) => accepts === "0 ou 1" ? (yes ? 2 : 0) : accepts === "données" ? (node(from).type === "dataset" ? 2 : 0) : accepts === "entier" ? (r?.nature === "discrete" ? 2 : 0) : 1;
   const scores = blocks[type].inputs.map(suits);
   return scores.indexOf(Math.max(...scores));
@@ -2494,6 +2499,7 @@ function detail() {
     : r?.formula?.length ? [el("h2", {}, "Formule exacte"), el("div", { className: "formulas" }, ...r.formula.map(f => math(f)))]
     : r && !r.error && !r.raw ? [el("p", {}, "Pas de formule exacte ici : résultat simulé.")] : [];
   if (r?.expectation && !r.detection) formulas.push(el("h2", {}, r.marginal?.length || r.iid ? "𝔼 de chaque élément" : "𝔼"), el("div", { className: "formulas" }, math(r.expectation)));
+  if (r?.unrelated) parts.push(el("p", { className: "error" }, UNRELATED + " Un copier-coller de X, ou une « Copie indépendante », est un autre tirage : branche la condition sur X lui-même."));
   if (r?.given > 0) formulas.push(el("p", {}, `La condition est vraie dans ${pct(r.given)} des cas. La sortie est un nouveau tirage, indépendant de X.`));
   if (r?.literal) {
     formulas[0].textContent = "Formule avec les valeurs actuelles";
@@ -2562,7 +2568,7 @@ function detail() {
       el("div", { className: "scroll" }, table(["x", r.plot.kind === "bars" ? "P(X = x)" : "Densité", "P(X ≤ x)"],
         r.plot.x.map((x, i) => [fmt(x), r.plot.kind === "bars" ? pct(r.plot.y[i]) : fmt(r.plot.y[i], 3), pct(r.plot.cdf[i])])))));
   }
-  if (r && !r.error && r.shared && n.type !== "linked") parts.push(el("p", { className: "linked" }, r.shared.length ? `Entrées liées : elles partagent le même tirage de « ${r.shared.join(" », « ")} ». Pour un tirage de plus, pose un autre bloc.` : "Entrées indépendantes : elles n'ont aucun tirage en commun."));
+  if (r && !r.error && r.shared && n.type !== "linked" && !r.unrelated && !(n.type === "conditional" && !graph.edges.some(e => e.to === n.id && e.port === 1))) parts.push(el("p", { className: "linked" }, r.shared.length ? `Entrées liées : elles partagent le même tirage de « ${r.shared.join(" », « ")} ». Pour un tirage de plus, pose un autre bloc.` : "Entrées indépendantes : elles n'ont aucun tirage en commun."));
   if (r && !r.error && !r.vector && !r.complex) parts.push(...S.panel(n, r));
   box.replaceChildren(...parts);
   box.scrollTop = scroll;
@@ -3051,7 +3057,7 @@ $("#quick").append(el("div", { className: "actions" }, button("Exercices", () =>
 // Les mots de tous les jours, quand le nom du bloc est celui du cours.
 const EVERYDAY = { mul: "multiplier fois", add: "additionner ajouter total plus", sub: "soustraire enlever écart moins", div: "diviser rapport partager", affine: "multiplier ajouter convertir", compare: "dépasser dépasse au moins au plus supérieur inférieur plus grand plus petit égal seuil chance probabilité question", logic: "au moins un tous plusieurs conditions",
   geometric: "premier succès essais avant de réussir jusqu'à", hypergeometric: "cartes sans remise urne boules tirer lot loterie", chi2: "chi carré khi2 variance", dataset: "csv excel fichier importer données colonnes", regression: "droite prédire prévoir prix tendance machine learning", logistic: "prédire oui non classer probabilité machine learning", naive_bayes: "spam classer catégorie machine learning", groups: "clusters segments mélange gaussiennes", bootstrap: "rééchantillonner intervalle confiance précision", quality: "erreur score validation croisée précision matrice confusion",
-  poisson: "appels par heure pannes clients arrivées", binomial: "pièce pile face succès réussites fois", exponential: "attente bus durée panne", normal: "cloche taille gauss", uniform: "au hasard entre", given: "sachant si on sait", fresh: "relancer nouveau tirage", kth: "troisième deuxième second ranger classer trier rang meilleur", reduce: "troisième ranger classer trier meilleurs somme moyenne maximum étendue", threshold: "dépasse dépassé limite valeur centile", max: "meilleur le plus grand", min: "pire le plus petit premier", repeat: "plusieurs fois moyenne lancers échantillon", linked: "liées liés corrélation ensemble", joint: "corrélation lien liées pearson", mixture: "deux origines fournisseurs", response: "barème tarif", formula: "calcul équation", accelerated: "arrhenius température chaleur chaud vieillir vieillissement four weibull fiabilité", rare: "événement rare une chance sur million milliard", likelihood: "bayes provenance origine a posteriori vient de quelle machine lequel sachant", learned: "bayes a posteriori a priori croyance proportion inconnue", precision: "marge précision sondage", best_order: "stock commande coût manquer gâcher", power: "taille échantillon combien de patients mesures bilatéral" };
+  poisson: "appels par heure pannes clients arrivées", binomial: "pièce pile face succès réussites fois", exponential: "attente bus durée panne", normal: "cloche taille gauss", uniform: "au hasard entre", given: "sachant si on sait", conditional: "sachant si on sait quand dépasse seuil supérieur inférieur égal tronquer filtrer garder seulement", fresh: "relancer nouveau tirage", kth: "troisième deuxième second ranger classer trier rang meilleur", reduce: "troisième ranger classer trier meilleurs somme moyenne maximum étendue", threshold: "dépasse dépassé limite valeur centile", max: "meilleur le plus grand", min: "pire le plus petit premier", repeat: "plusieurs fois moyenne lancers échantillon", linked: "liées liés corrélation ensemble", joint: "corrélation lien liées pearson", mixture: "deux origines fournisseurs", response: "barème tarif", formula: "calcul équation", accelerated: "arrhenius température chaleur chaud vieillir vieillissement four weibull fiabilité", rare: "événement rare une chance sur million milliard", likelihood: "bayes provenance origine a posteriori vient de quelle machine lequel sachant", learned: "bayes a posteriori a priori croyance proportion inconnue", precision: "marge précision sondage", best_order: "stock commande coût manquer gâcher", power: "taille échantillon combien de patients mesures bilatéral" };
 /** D'abord le nom exact, puis un mot du nom, puis un mot de l'explication. */
 function search(text) {
   // Un accent tapé compte : « dé » ne doit pas trouver tous les « de ».

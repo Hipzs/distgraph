@@ -207,6 +207,15 @@ def _shortfall(p):
     return p.put("given", "X dans les pires cas", x, bad), "Un quantile donne la limite des pires cas, un événement dit si X la passe, et la loi conditionnelle ne garde que ces cas." + MEAN, "mean"
 
 
+def _conditional(p):
+    wired = {e.get("port", 0) for e in p.data.get("edges", []) if e["to"] == p.node["id"]}
+    x, op = p.input(0), p.val("op")
+    on = p.input(1) if 1 in wired else x
+    high = {"high": p.text("high")} if op in ("in", "out") else {}
+    test = p.put("compare", "Condition", on, *([p.input(2)] if 2 in wired else []), op=op, value=p.text("value"), **high)
+    return p.put("given", "X sachant la condition", x, test), "Un événement pose la condition, et la loi conditionnelle ne garde que les cas où il est vrai. Les deux fils partent du même X : c'est le même tirage."
+
+
 def _rare(p):
     a, linked = p.input(0), any(e["to"] == p.node["id"] and e.get("port") == 1 for e in p.data.get("edges", []))
     end = p.put("compare", "A dépasse B ?", a, p.input(1), op=">") if linked else p.put("compare", "A dépasse B ?", a, op=">", value=p.text("limit"))
@@ -325,7 +334,7 @@ def _rice(p):
     return p.put("apply", "Module", z, f="abs"), "Un signal d'amplitude fixe, plus un bruit gaussien complexe, puis le module de la somme."
 
 
-RECIPES = {"repeat": _repeat, "logic": _logic, "where": _where, "mixture": _mixture, "db": _db, "convert": _convert, "detect": _detect, "best_order": _best_order, "shortfall": _shortfall, "rare": _rare,
+RECIPES = {"repeat": _repeat, "logic": _logic, "where": _where, "mixture": _mixture, "db": _db, "convert": _convert, "detect": _detect, "best_order": _best_order, "shortfall": _shortfall, "rare": _rare, "conditional": _conditional,
            "return_level": _return_level, "roc": _roc, "path": _path, "tolerance": _tolerance, "strength": _strength, "system": _system, "echo": _echo, "cfar": _cfar, "project": _project,
            "binomial": _binomial, "lognormal": _lognormal, "rayleigh": _rayleigh, "rice": _rice}
 

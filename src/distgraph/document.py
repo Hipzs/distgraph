@@ -148,7 +148,7 @@ def document(graph, seed=0, draws=engine.DEFAULT_SAMPLES, title="projet", budget
     end = time.monotonic() + budget
     order = {i: k for k, i in enumerate(graph.order())}
     tops = sorted((i for i in graph.top if i in res), key=lambda i: order.get(graph.real(i), 0))
-    used = {e["from"] for e in graph.data.get("edges", []) if e["to"] in graph.top}
+    used = {e["from"] for e in graph.edges if e["to"] in graph.top}
     ends = [i for i in tops if i not in used]
     label = lambda n: graph.data["custom"][n["type"]].get("label", "Bloc") if is_custom(n) else BLOCKS[n["type"]].label
     unit = lambda i: unit_name(graph.dims.get(graph.real(i)))
@@ -181,7 +181,7 @@ def document(graph, seed=0, draws=engine.DEFAULT_SAMPLES, title="projet", budget
         block = None if is_custom(n) else BLOCKS[n["type"]]
         out.append(f"\\subsection{{{text(n['name'])}}}\n\\textbf{{{text(label(n))}.}} {text(graph.data['custom'][n['type']].get('help', '') if block is None else block.help)}\n\n")
         feeds = {}
-        for e in graph.data.get("edges", []):
+        for e in graph.edges:
             if e["to"] == i and e["from"] in graph.top:
                 feeds.setdefault(int(e.get("port", 0)), []).append(graph.top[e["from"]]["name"])
         if feeds:

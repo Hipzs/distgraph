@@ -33,6 +33,46 @@ def without_panels(nodes, edges):
     return [n for n in nodes if n["id"] not in shown], [e for e in edges if e["from"] not in shown and e["to"] not in shown]
 
 
+def unfold(data):
+    """Remplace chaque « Loi conditionnelle à un seuil » par les deux blocs qui font son calcul : X | condition garde
+    son identifiant, et la condition elle-même devient sa deuxième sortie, « n5:1 »."""
+    parts = [data, *(data.get("custom") or {}).values()]
+    if not any(n.get("type") == "conditional" for d in parts for n in d.get("nodes", [])):
+        return data
+
+    def level(d):
+        ours = {n["id"] for n in d.get("nodes", []) if n.get("type") == "conditional"}
+        if not ours:
+            return d
+        wired = {(e["to"], int(e.get("port", 0))) for e in d.get("edges", [])}
+        nodes, edges = [], []
+        for n in d["nodes"]:
+            if n["id"] not in ours:
+                nodes.append(n)
+                continue
+            nodes += [{**n, "id": n["id"] + ":1", "type": "compare", "name": f"{n.get('name', '')} (condition)"}, {**n, "type": "given", "params": {}}]
+            if (n["id"], 0) in wired:           # sans X, le bloc demande X et rien d'autre
+                edges.append({"from": n["id"] + ":1", "to": n["id"], "port": 1})
+        for e in d.get("edges", []):
+            if e["from"] in ours and e.get("out"):
+                e = {**{k: v for k, v in e.items() if k != "out"}, "from": e["from"] + ":1"}
+            if e["to"] not in ours:
+                edges.append(e)
+                continue
+            port, test = int(e.get("port", 0)), e["to"] + ":1"
+            if port == 0:
+                edges.append(e)
+                if (e["to"], 1) not in wired:           # Y libre : la condition porte sur X lui-même
+                    edges.append({**e, "to": test})
+            else:
+                edges.append({**e, "to": test, "port": port - 1})
+        return {**d, "nodes": nodes, "edges": edges}
+    out = level(data)
+    if data.get("custom"):
+        out = {**out, "custom": {k: level(d) for k, d in data["custom"].items()}}
+    return out
+
+
 class Flat:
     """`nodes` et `edges` sans bloc composé ; `ports` : "n5" ou "n5:1" -> bloc simple qui donne cette sortie."""
 

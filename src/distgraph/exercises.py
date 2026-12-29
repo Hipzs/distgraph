@@ -65,6 +65,9 @@ PILOT = [
     _exo("sachant", "licence", EVENTS, "Un bon total", "On lance deux dés. On apprend seulement que leur total dépasse 8. Combien vaut ce total en moyenne ?", 10,
          "Garde seulement les lancers où l'information est vraie.", "Il reste 10 lancers sur 36 : quatre 9, trois 10, deux 11 et un 12. Leur moyenne est 10.",
          [("a", "die", "Dé 1", 0, 0, {}), ("b", "die", "Dé 2", 0, 400, {}), ("s", "add", "Total", 320, 100, {}), ("c", "compare", "Dépasse 8", 640, 350, {"value": 8}), ("g", "given", "Total, si on le sait", 960, 100, {})], "a>s b>s s>c s>g:0 c>g:1", "g", kind="number"),
+    _exo("bus-en-retard", "licence", EVENTS, "Le bus n'est toujours pas là", "Un bus arrive au hasard dans les 15 minutes : toutes les durées d'attente se valent. Tu attends déjà depuis plus de 10 minutes. Combien de minutes durera ton attente en tout, en moyenne ?", 12.5,
+         "Ne garde que les attentes de plus de 10 minutes, puis lis la moyenne.", "Sachant que l'attente dépasse 10 minutes, elle est encore uniforme, mais entre 10 et 15 : sa moyenne est 12,5.",
+         [("x", "uniform", "Attente (min)", 0, 0, {"a": 0, "b": 15}), ("g", "conditional", "Attente, passé 10 min", 320, 0, {"op": ">", "value": 10})], "x>g", "g", kind="number", traps=[(7.5, "C'est la moyenne avant de savoir que 10 minutes sont déjà passées.")]),
 
     _exo("energie", "master", OPERATIONS, "L'énergie du bruit", "Une tension de bruit suit une loi normale de moyenne 0 V et d'écart-type 2 V. L'énergie reçue est le carré de cette tension. Quelle est la chance que l'énergie dépasse 10 ?", 0.1138463,
          "Applique une fonction à la tension, puis compare.", "Il faut une tension au-delà de ±3,16 V, soit 1,58 écart-type de chaque côté.",

@@ -83,7 +83,8 @@ class Block:
     variadic: bool = False          # un seul port, qui accepte plusieurs fils
     help: str = ""
     fallback: dict = field(default_factory=dict)    # port non branché -> paramètre qui le remplace
-    optional: bool = False          # des ports peuvent rester libres : `code` reçoit None
+    optional: object = False        # des ports peuvent rester libres (tous, ou ceux de cette liste) : `code` reçoit None
+    outputs: tuple = ()             # noms des sorties quand il y en a plusieurs
     report: object = None           # explications sous le résultat : une fonction de reports.py, ou "own" si le calcul les donne déjà
     percent: bool = False           # le nombre qui sort est une probabilité
     old: bool = False               # remplacé par un autre bloc : lu dans les anciens projets, plus proposé
@@ -433,6 +434,12 @@ BLOCKS = {b.type: b for b in [
     Block("where", "Valeur selon un événement", EVENTS, _call("where"),
           inputs=[("condition", "0 ou 1"), ("si vraie", ANY), ("si fausse", ANY)],
           help="Sort une valeur quand la condition est vraie, et une autre quand elle est fausse."),
+    Block("conditional", "Loi conditionnelle à un seuil", EVENTS,
+          lambda i, p: f"given({i[0]}, {_compare_code([i[1] or i[0], i[2]], p)})",
+          [Param("op", "Condition", ">", "choice", choices=[(">", "> supérieur à"), (">=", "≥ au moins"), ("<", "< inférieur à"), ("<=", "≤ au plus"), ("==", "= égal à"), ("in", "entre deux seuils"), ("out", "hors de deux seuils")]),
+           Param("value", "Seuil", 0), Param("high", "Seuil haut", 1)],
+          inputs=[("X", ANY), ("Y", REAL), ("Seuil", REAL)], output="X sachant", outputs=("X sachant", "condition 0 ou 1"), fallback={2: "value"}, optional=(1,),
+          help="Loi de X quand X dépasse un seuil, ou l'atteint. Branche Y pour poser la condition sur Y. « condition » va sur « Valeur selon un événement »."),
     Block("given", "Loi conditionnelle X | C", EVENTS, _call("given"),
           inputs=[("X", ANY), ("condition", "0 ou 1")], output="X | C",
           help="Ne garde que les cas où la condition est vraie, et montre X dans ces cas-là. Exemple : le total de deux dés, si tu sais qu'il dépasse 8. La sortie est un nouveau tirage."),
@@ -631,7 +638,7 @@ def catalog():
     law = {t: family for family, types in LAWS.items() for t in types}
     return [{
         "type": b.type, "label": b.label, "group": b.group, "help": b.help, "law": law.get(b.type),
-        "inputs": [{"name": n, "accepts": a} for n, a in b.inputs], "output": b.output, "fallback": b.fallback, "variadic": b.variadic, "optional": b.optional, "percent": b.percent, "old": b.old, "late": b.type in LATE, "made": made(b.type),
+        "inputs": [{"name": n, "accepts": a} for n, a in b.inputs], "output": b.output, "fallback": b.fallback, "variadic": b.variadic, "optional": b.optional, **({"outputs": b.outputs} if b.outputs else {}), "percent": b.percent, "old": b.old, "late": b.type in LATE, "made": made(b.type),
         "params": [{"name": p.name, "label": p.label, "default": p.default, "kind": p.kind,
                     "min": p.min, "max": p.max, "choices": p.choices} for p in b.params],
     } for b in sorted(BLOCKS.values(), key=lambda b: [*CHAPTERS, EDGE].index(b.group))]

@@ -14,7 +14,7 @@ from scipy import stats
 
 from . import adc, engine, expression, learning, planning, processes, radar, rare, reports, trials, units, versus
 from .blocks import BLOCKS
-from .composite import Flat, is_custom, without_panels
+from .composite import Flat, is_custom, unfold, without_panels
 from .formulas import between, describe, describe_component, expectation, given_probability, named
 from .matrices import as_matrix
 from .laws import Continuous, Samples, VectorLaw
@@ -45,7 +45,9 @@ class Graph:
     """Un projet. `Graph.load("projet.json")["dégâts"]` rend la variable du bloc nommé."""
 
     def __init__(self, data):
-        self.data = data
+        self.data, self.drawn = data, {n["id"]: n for n in data.get("nodes", [])}
+        data = unfold(data)
+        self.edges = data.get("edges", [])
         scopes = {n["id"] for n in data.get("nodes", []) if n.get("type") == "scope"}
         self.scoped = {f"{e['from']}:{e['out']}" if e.get("out") else e["from"] for e in data.get("edges", []) if e["to"] in scopes}
         wired = {e["to"]: f"{e['from']}:{e['out']}" if e.get("out") else e["from"] for e in data.get("edges", [])}
@@ -324,7 +326,9 @@ class Graph:
                 if self._built[i].op == "convert" and not self._built[i].dim:
                     out[i]["adc"] = adc.report(self.laws[self.wires[i][0][0]], **self._built[i].params)
                 if self.nodes[i]["type"] == "given":
-                    c = self.laws[self.wires[i][1][0]]
+                    c, (x, cond) = self.laws[self.wires[i][1][0]], self._built[i].inputs
+                    if out[i]["nature"] != "point" and not engine._reaches(x, ())[0] & engine._reaches(cond, ())[0]:
+                        out[i]["unrelated"] = True          # la condition ne dit rien sur X
                     out[i]["given"] = given_probability(self._built[i], self.solver) if c.exact else float(np.mean(c.samples != 0))
                 if self.nodes[i]["type"] == "detect":
                     out[i]["detection"] = self._detection(i, law)

@@ -19,7 +19,7 @@ OUTSIDE = {
     "premiers-pas": 4 / 6, "cinq-ou-six": 2 / 6, "trois-des": share(three, lambda d: sum(d) > 14), "produit": np.mean([a * b for a, b in two]), "au-moins-un-six": share(two, lambda d: 6 in d),
     "pieces": stats.binom.sf(8, 12, .5), "tailles": stats.norm.sf(185, 175, 7), "ecart-des": share(two, lambda d: d[0] - d[1] >= 3), "appels": stats.poisson.pmf(0, 4),
     "trajet": integrate.quad(lambda m: exp(-(20 - m) / 6) / 5, 5, 10)[0], "fahrenheit": 1.8 * 3, "taxi": integrate.quad(lambda k: np.interp(k, [0, 10, 30], [3, 23, 43]) / 30, 0, 30, points=[10])[0],
-    "sachant": np.mean([a + b for a, b in two if a + b > 8]),
+    "sachant": np.mean([a + b for a, b in two if a + b > 8]),  "bus-en-retard": stats.uniform(0, 15).expect(lb=10, ub=15, conditional=True),
     "fournisseurs": .7 * N(-3) + .3 * N(-5 / 8), "franchise": integrate.quad(lambda x: (x - 500) * exp(-x / 1000) / 1000, 500, 40_000)[0], "energie": 2 * stats.norm.sf(sqrt(10) / 2),
     "deux-signaux": integrate.quad(lambda y: exp(-11 * y), 0, np.inf)[0], "deuxieme-panne": integrate.quad(lambda x: exp(-3 * x), 0, np.inf)[0],
     "cylindre": (np.pi * cylinder[:, 0] ** 2 * cylinder[:, 1]).std(),

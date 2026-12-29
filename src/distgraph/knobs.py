@@ -34,9 +34,9 @@ def read(graph, knob):
     if knob in graph.variables:
         return graph.variables[knob], False
     node, _, param = str(knob).rpartition("/")
-    if node not in graph.top:
+    if node not in graph.drawn:
         raise ValueError(f"Variable inconnue : « {knob} ».")
-    n = graph.top[node]
+    n = graph.drawn[node]
     if is_custom(n):
         value, whole = n.get("params", {}).get(param), False
     else:

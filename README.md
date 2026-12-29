@@ -30,7 +30,7 @@ modification ; un nouveau projet démarre avec un exemple. Le serveur n'écoute 
 - Onglets : chaque onglet est un cas à part, avec ses blocs, ses variables et son propre « Annuler ». Cliquer sur l'onglet affiché le renomme.
   « Copier » puis « Coller » marche d'un onglet à l'autre ; une variable du même nom garde la valeur de l'onglet où l'on colle.
 - Sur téléphone : touche deux fois le fond, ou « + Bloc », pour ouvrir les blocs. Touche un bloc : « + » de chaque côté en ajoute un déjà relié, « Résultat » ouvre son détail. Le reste est derrière ☰.
-- « Concis » (en bas sur téléphone, dans le ruban sur ordinateur) ne laisse sur chaque bloc que son nom, son résultat et son type, réel ou complexe. Il est allumé d'office sur téléphone. Touche un bloc pour l'ouvrir en entier ; le choix est gardé.
+- « Concis » (en bas sur téléphone, dans le ruban sur ordinateur) ne laisse sur chaque bloc que son nom, son résultat et son type, réel ou complexe ; une loi garde aussi son nom et sa formule. Il est allumé d'office sur téléphone. Touche un bloc pour l'ouvrir en entier ; le choix est gardé.
 - Au doigt : pincer pour zoomer ; toucher une sortie, puis
   une entrée, pour relier.
 - Ctrl+C puis Ctrl+V : dupliquer le bloc sélectionné, avec ses réglages mais sans ses fils.
@@ -199,7 +199,10 @@ given(cible, alarme).mean()      # P(cible | alarme)
 given(x, (x + y).eq(3))          # gaussiennes : x sachant x + y = 3
 ```
 
-Bloc « Loi conditionnelle X | C ». Le résultat est un **nouveau tirage**, indépendant de `x`. Pour « et », multiplie les
+Le bloc « Loi conditionnelle à un seuil » pose la condition lui-même : X (ou Y, si tu le branches) supérieur, inférieur ou égal à un
+seuil. Sa deuxième sortie est la condition, à brancher sur « Valeur selon un événement » : c'est le même tirage.
+
+Bloc « Loi conditionnelle X | C » : la condition vient d'un autre bloc. Si elle n'a aucun lien avec X, le bloc le dit. Le résultat est un **nouveau tirage**, indépendant de `x`. Pour « et », multiplie les
 conditions ; pour « ou », prends leur maximum. Exact si `x` est discrète, si la condition ne porte que sur `x`,
 ou pour une égalité entre gaussiennes ; sinon simulé, en ne gardant que les tirages où la condition est vraie.
 « Valeur selon un événement » fait l'inverse : il construit Y à partir de sa loi sachant X.

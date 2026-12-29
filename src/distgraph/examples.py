@@ -8,13 +8,14 @@ from .blocks import HOMES
 
 
 def _graph(nodes, wires, **variables):
-    """nodes : (id, type, nom, x, y, réglages) ; wires : « a>b » ou « a>b:1 » pour la deuxième entrée."""
+    """nodes : (id, type, nom, x, y, réglages) ; wires : « a>b » ou « a>b:1 » pour la deuxième entrée, « a.1>b » pour la deuxième sortie."""
     edges, slots = [], {}
     shown = {n[0] for n in nodes if n[1] in ("scope", "curve", "map")}
     for w in wires.split():
         a, b = w.split(">")
         b, _, port = b.partition(":")
-        edges.append({"from": a, "to": b, "port": int(port or 0)})
+        a, _, out = a.partition(".")
+        edges.append({"from": a, "to": b, "port": int(port or 0), **({"out": int(out)} if out else {})})
         if b in shown:
             edges[-1]["slot"] = slots[b] = slots.get(b, -1) + 1
     return {"variables": [{"name": k, "value": v} for k, v in variables.items()],
@@ -27,7 +28,7 @@ CHAPTERS = {
     "Analyse de sensibilité": "zone-qui-marche",
     "Opérations sur les variables": "meme-tirage duree-des-travaux duree-du-trajet eolienne",
     "Échantillons et ordre": "trois-etapes meilleurs-des vers-la-cloche service-le-plus-lent enchere",
-    "Événements et conditionnement": "deux-des-reussis test-medical loterie deux-fournisseurs heure-des-clients",
+    "Événements et conditionnement": "deux-des-reussis sachant-un-seuil test-medical loterie deux-fournisseurs heure-des-clients",
     "Dépendance et corrélation": "liees-sans-correlation",
     "Comparaison de lois": "deux-lignes",
     "Tests et décision": "signal-ou-bruit combien-de-mesures detection-snr quand-alerter de-truque",
@@ -66,6 +67,14 @@ EXAMPLES = [
      "graph": _graph([("m", "bernoulli", "Malade", 0, 0, {"p": "frequence"}), ("v", "bernoulli", "Test si malade", 0, 330, {"p": 0.95}), ("f", "bernoulli", "Test si sain", 0, 660, {"p": 0.05}),
                       ("t", "where", "Test positif", 320, 250, {}), ("g", "given", "Malade, sachant positif", 640, 120, {}), ("k", "sliders", "Fréquence de la maladie", 640, 520, {"vars": ["frequence"]})],
                      "m>t:0 v>t:1 f>t:2 m>g:0 t>g:1", frequence=0.01)},
+
+    {"id": "sachant-un-seuil", "title": "Deux dés, quand on en sait un peu", "select": "t",
+     "text": "Ce que change une information sur le total.",
+     "look": "Sans rien savoir, le total vaut 7 en moyenne. S'il dépasse 8, il monte à 10. Si le dé rouge fait 5 ou 6, il monte à 9. Le bloc « Gain » donne le total quand il dépasse 8, et 0 sinon.",
+     "graph": _graph([("a", "die", "Dé rouge", 0, 0, {}), ("b", "die", "Dé bleu", 0, 380, {}), ("s", "add", "Total", 310, 160, {}),
+                      ("t", "conditional", "Total, s'il dépasse 8", 640, 0, {"op": ">", "value": 8}), ("r", "conditional", "Total, si le rouge fait 5 ou 6", 640, 480, {"op": ">=", "value": 5}),
+                      ("z", "constant", "Rien", 640, 960, {"value": 0}), ("w", "where", "Gain", 980, 480, {}), ("p", "scope", "Avant et après", 980, 0, {"view": "y"})],
+                     "a>s b>s s>t:0 s>r:0 a>r:1 t.1>w:0 s>w:1 z>w:2 s>p t>p r>p")},
 
     {"id": "liees-sans-correlation", "title": "Corrélation nulle, et pourtant liées", "select": "j",
      "text": "Ce que la corrélation ne voit pas.",
