@@ -70,6 +70,19 @@ def _histogram(values, weights, atom=0.01):
             **({"cut": float(weights[(values < lo) | (values > hi)].sum())} if cut else {})}
 
 
+class Tiny(float):
+    """Probabilité trop petite pour un nombre ordinaire (sous 10^-300) : elle vaut 0, mais garde son logarithme."""
+    def __new__(cls, log10):
+        out = super().__new__(cls, 0.0)
+        out.log10 = float(log10)
+        return out
+
+
+def chance(ln):
+    """e^ln, en nombre ordinaire si possible."""
+    return float(np.exp(ln)) if ln > -690 else Tiny(ln / np.log(10))
+
+
 class Discrete(Law):
     family = None      # (nom, paramètres) si la loi est classique, pour l'affichage
 

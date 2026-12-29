@@ -1220,8 +1220,8 @@ class ExactSolver:
             p = float(p.probs[p.values != 0].sum()) if isinstance(p, Discrete) else 1.0
         except NotExact:
             p = None
-        if p is not None and p <= 0:
-            raise ValueError(NEVER)
+        if p is not None and p <= 1e-4 and (far := self._far(x, cond, p)) is not None:
+            return far
         if not _reaches(x, ())[0] & _reaches(cond, ())[0]:
             self.how[x, cond] = "free", None, p
             return self.law(x)          # condition sans rapport avec x
@@ -1249,6 +1249,38 @@ class ExactSolver:
             except NotExact:
                 pass
         return self._given_pivot(x, cond)
+
+    def _far(self, x, cond, p):
+        """x loin dans sa queue : None si le calcul habituel suffit, une erreur claire si la condition n'arrive jamais."""
+        try:
+            law = self.law(x)
+        except NotExact:
+            law = None
+        if isinstance(law, Discrete) and law.whole is not None and cond.op in ("gt", "ge") and x in cond.inputs:
+            left = cond.inputs[0] is x
+            c = self._point(cond.inputs[1 if left else 0])
+            if c is not None:
+                edge = np.floor(c) + 1 if (cond.op == "gt") == left else np.ceil(c)
+                low, high = (edge if left else -np.inf), (np.inf if left else (np.ceil(c) - 1 if cond.op == "gt" else np.floor(c)))
+                found = pivot.far_values(law, low, high)
+                if found:
+                    self.how[x, cond] = "tail", None, found[1]
+                    return found[0]
+        if p > 1e-300:
+            return None
+        region = self._region(cond, x) if isinstance(law, (Continuous, Discrete)) else None
+        if region is None:
+            raise ValueError(NEVER)
+        lo, hi = (law.lo, law.hi) if isinstance(law, Continuous) else law.whole.support() if law.whole is not None else (law.values[0], law.values[-1])
+        if isinstance(law, Continuous) and any(max(a, lo) < min(b, hi) for a, b in region):
+            known = pivot.restrict(law, region)
+            if known[0] is None:
+                raise ValueError("Condition trop rare pour être calculée : moins d'une chance sur 10^290. Rapproche le seuil des valeurs de X.")
+            self.how[x, cond] = "region", region, known[1]
+            return known[0]
+        show = lambda v: f"{v:.6g}".replace(".", ",")
+        bounds = f"va de {show(lo)} à {show(hi)}" if np.isfinite(lo) and np.isfinite(hi) else f"ne descend jamais sous {show(lo)}" if np.isfinite(lo) else f"ne dépasse jamais {show(hi)}"
+        raise ValueError(f"La condition n'arrive jamais : X {bounds}. Change le seuil." if np.isfinite(lo) or np.isfinite(hi) else NEVER)
 
     def _given_pivot(self, x, cond):
         """x et la condition ne se touchent que par S : la condition change la loi de S, puis S donne celle de x."""

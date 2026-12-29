@@ -95,7 +95,8 @@ def test_simulated_and_independent():
 
 def test_impossible_or_rare():
     x, y = normal(0, 1), exponential(1)
-    for bad in (given(die(), die() > 7), given(x, x > 40), given(y, y.eq(2))):
+    assert given(x, x > 40).mean() == pytest.approx(40.02496884, abs=1e-6)         # rare, mais possible
+    for bad in (given(die(), die() > 7), given(uniform(0, 1), uniform(0, 1) > 2), given(y, y.eq(2))):
         with pytest.raises(ValueError, match="jamais"):
             bad.mean()
     with pytest.raises(ValueError, match="rare"):

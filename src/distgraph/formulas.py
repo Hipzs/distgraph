@@ -9,7 +9,7 @@ import re
 
 import numpy as np
 
-from .laws import Circle, ComplexNormal, Continuous, Discrete, MixedVector, NoisyCircle, VectorNormal
+from .laws import Circle, ComplexNormal, Continuous, Discrete, MixedVector, NoisyCircle, Tiny, VectorNormal
 from .rules import lines as rule_lines
 
 
@@ -21,6 +21,9 @@ def num(x):
         im = num(abs(x.imag)) + "i"
         return ("-" if x.imag < 0 else "") + im if x.real == 0 else \
             f"{num(x.real)}{'-' if x.imag < 0 else '+'}{im}"
+    if isinstance(x, Tiny):
+        e = int(np.floor(x.log10))
+        return num(10 ** (x.log10 - e)) + rf" \cdot 10^{{{e}}}"
     if x == 1e-300:          # « possible, mais trop petit pour un nombre à virgule » (voir engine._compare)
         return r"\text{moins de } 10^{-299}"
     s = f"{float(x) + 0.0:.4g}"
@@ -567,10 +570,10 @@ def _given_lines(node, law, solver):
     how, region, p = solver.how.get((x, cond), (None, None, None))
     if how == "free":           # la condition ne change rien
         return describe(x, solver) + [r"§ \text{ sans lien avec } X"]
-    p = p or given_probability(node, solver)
+    p = given_probability(node, solver) if p is None else p
     chance = [f"P(§) = {num(p)}"] if p is not None else []
     if isinstance(law, Discrete):
-        return _given_discrete(x, law, solver, known, p) + chance
+        return _given_discrete(node, law, solver, known, p) + chance
     if known:           # la loi obtenue porte un nom : c'est elle, la réponse
         return [known[0].replace("X", r"X \mid §", 1), *(re.sub(r"^([fF])\(x\)", r"\1(x \\mid §)", t) for t in known[1:])] + chance
     below = num(p) if p is not None else "P(§)"
@@ -679,7 +682,8 @@ def _interval(region, law):
     return r" \text{ ou } ".join(out)
 
 
-def _given_discrete(x, law, solver, known, p):
+def _given_discrete(node, law, solver, known, p):
+    x = node.inputs[0]
     table = known or [t.replace("=x)", r"=x \mid §)") if "=x)" in t else re.sub(r"P\(X=([^)]*)\)", r"P(X=\1 \\mid §)", t) for t in _table(law)]
     if set(law.values) == {0, 1} and not known:           # un oui ou non : une seule probabilité suffit
         table = [rf"P(X=1 \mid §) = {num(law.probs[law.values == 1][0])}"]
@@ -691,6 +695,11 @@ def _given_discrete(x, law, solver, known, p):
             raise
         return table + [rule]
     own = isinstance(base, Discrete) and _discrete_family(base)
+    if own and not table and p is not None and solver.how.get((x, node.inputs[1]), "")[:1] == ("tail",):          # très loin : la liste des valeurs de X s'arrête avant
+        first, last = law.values[0], law.values[-1]
+        where = rf"x \ge {num(first)}" if first > base.mean else rf"x \le {num(last)}"
+        formula = re.sub(r",\\; .*$", "", own[1].split(" = ", 1)[1])
+        return [rf"P(X=x \mid §) = \frac{{1}}{{{num(p)}}} \cdot {formula},\; {where}"]
     if own and not table and p:
         kept = np.isin(base.values, law.values)
         at = np.flatnonzero(kept)
@@ -704,10 +713,11 @@ def _given_discrete(x, law, solver, known, p):
     return table + [rule]
 
 
-def condition(node, solver):
-    """(écriture de la condition, ligne qui l'explique ou ""). Trop longue pour une formule, elle s'y appelle C."""
+def condition(node, solver, read=None):
+    """(écriture de la condition, ligne qui l'explique ou ""). Trop longue pour une formule, elle s'y appelle C.
+    `read` : lecteur des nombres fixes, pour les écrire avec les lettres des variables."""
     x, cond = node.inputs
-    text = spell(cond, x, solver)
+    text = spell(cond, x, solver, read)
     how, region, _ = solver.how.get((x, cond), (None, None, None))
     if text is None and how == "region":
         text = _capital(_interval(region, solver.law(x)))
@@ -717,9 +727,9 @@ def condition(node, solver):
     return (text, "") if len(seen) <= 26 else ("C", rf"C \text{{ : }} {text}")
 
 
-def spell(cond, x, solver):
+def spell(cond, x, solver, read=None):
     """Une condition en clair : « X > 11 », « 2 ≤ X ≤ 5 », « Total > 8 et X < 3 ». None si on ne sait pas l'écrire."""
-    read = fixed_in(solver)
+    read = read or fixed_in(solver)
 
     def who(n):
         if n is x:
@@ -990,6 +1000,8 @@ def _order_mean(law, n, agg, k):
 def _equals(value, shown=""):
     """« = 0,5 », ou « ≈ 0,8845 » si l'affichage arrondit."""
     text = num(value)
+    if isinstance(value, Tiny):
+        return r" \approx " + text
     if text == shown:
         return ""
     back = complex(float(f"{value.real:.4g}"), float(f"{value.imag:.4g}"))

@@ -66,5 +66,6 @@ export function phrase(r, event, say) {
   const mass = (p.atoms ?? []).reduce((a, b) => b[1] > (a?.[1] ?? .1) ? b : a, null);          // max(X, 0) : zéro revient sans cesse
   if (mass) return `${capital(times(mass[1]))}, tu obtiens exactement ${say(mass[0])}.`;
   const lo = at(p, 1 / 6), hi = at(p, 5 / 6);
+  if (hi > lo && say(round(lo, hi - lo)) === say(round(hi, hi - lo))) return `Tu obtiens presque toujours environ ${say(round(lo, hi - lo))}.`;
   return hi > lo ? `Environ 2 fois sur 3, tu obtiens entre ${say(round(lo, hi - lo))} et ${say(round(hi, hi - lo))}.` : "";
 }

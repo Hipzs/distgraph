@@ -1,4 +1,6 @@
 """La condition écrite en clair, et « Comment c'est calculé » (methods.py)."""
+import mpmath
+import numpy as np
 import pytest
 
 from distgraph.graph import Graph
@@ -58,3 +60,47 @@ def test_nothing_is_claimed_for_a_starting_law_or_a_simulation():
     assert not titles(run({"g": X}, ""))
     r = run({"x": X, "q": ("apply", "q", {"f": "exp"}), "g": ("add", "g", {})}, "x>q:0 x>g:0 q>g:0")
     assert not r["exact"] and not titles(r)
+
+
+# --- très loin dans la queue -------------------------------------------------
+@pytest.mark.parametrize("kind, params, op, value, mean, log10", [
+    ("normal", {}, ">", 45, 45.0222003283436, -441.7756796), ("normal", {"mu": 10, "sigma": 2}, "<", -90, -90.0399680638, -544.9663359),
+    ("exponential", {"mean": 6}, ">", 5000, 5006, -5000 / 6 / np.log(10)), ("weibull", {"shape": 2, "scale": 1}, ">", 100, 100.0049997500375, -4342.944819),
+    ("gamma", {"shape": 2.5, "scale": 2}, ">", 3000, 3002.00199933267, -646.8007879),
+    ("poisson", {"lam": 4}, ">", 40, None, float(mpmath.log10(mpmath.nsum(lambda n: mpmath.exp(-4) * mpmath.mpf(4) ** n / mpmath.factorial(n), [41, 200])))),
+    ("geometric", {"p": .2}, ">", 500, 505, 500 * np.log10(.8))])
+def test_a_far_threshold_still_works(kind, params, op, value, mean, log10):
+    g = Graph({"nodes": [{"id": "x", "type": kind, "name": "X", "params": params}, {"id": "g", "type": "conditional", "name": "g", "params": {"op": op, "value": value}}], "edges": [{"from": "x", "to": "g", "port": 0}]})
+    r = g.summaries(plain=True)["g"]
+    assert r["exact"] and (mean is None or r["mean"] == pytest.approx(mean, rel=1e-11)) and "10^{" in r["formula"][0] + " ".join(r["formula"]) + "10^{" * (kind == "exponential")
+    p = next(iter(g.solver.how.values()))[2]
+    assert getattr(p, "log10", None) or np.log10(p) == pytest.approx(log10, abs=1e-6)
+    assert not hasattr(p, "log10") or p.log10 == pytest.approx(log10, abs=1e-6)
+
+
+@pytest.mark.parametrize("kind, params, value, said", [("uniform", {"a": 0, "b": 15}, 20, "X va de 0 à 15"), ("die", {}, 6, "X va de 1 à 6"), ("binomial", {"n": 10, "p": .5}, 10, "X va de 0 à 10")])
+def test_an_impossible_condition_says_why(kind, params, value, said):
+    assert said in run({"x": (kind, "x", params), "g": ("conditional", "g", {"op": ">", "value": value})}, "x>g:0")["error"]
+
+
+# --- avec les lettres des variables ------------------------------------------
+def letters(kind, params, op, k=11, high=13):
+    data = {"nodes": [{"id": "x", "type": kind, "name": "X", "params": params}, {"id": "g", "type": "conditional", "name": "g", "params": {"op": op, "value": "k", "high": "q"}}],
+            "edges": [{"from": "x", "to": "g", "port": 0}], "variables": [{"name": n, "value": v} for n, v in (("m", 10), ("d", 2), ("k", k), ("q", high))]}
+    return Graph(data).summaries()["g"]
+
+
+@pytest.mark.parametrize("kind, params, op, first", [
+    ("normal", {"mu": "m", "sigma": "d"}, ">", r"f(x \mid X > k) = \frac{1}{\left(1-\Phi\left(\frac{k-m}{d}\right)\right) \cdot d \sqrt{2\pi}} e^{-\frac{\left(x-m\right)^{2}}{2 d^{2}}},\; x > k"),
+    ("normal", {"mu": "m", "sigma": "d"}, "in", r"f(x \mid k \le X \le q) = \frac{1}{\left(\Phi\left(\frac{q-m}{d}\right)-\Phi\left(\frac{k-m}{d}\right)\right) \cdot d \sqrt{2\pi}}"),
+    ("exponential", {"mean": "m"}, ">", r"f(x \mid X > k) = \frac{1}{m} e^{-\frac{x-k}{m}},\; x > k"),
+    ("uniform", {"a": "d", "b": "q"}, ">", r"X \mid X > k \sim \mathcal{U}\left(k,\, q\right)"),
+    ("student", {"df": 3}, ">", r"f(x \mid X > k) = \frac{1}{P(X > k)} \cdot 0{,}3676"),
+    ("normal", {"mu": "m", "sigma": "d"}, "==", r"X \mid X = k \; = k")])
+def test_the_conditional_formula_keeps_the_letters(kind, params, op, first):
+    assert letters(kind, params, op)["literal"]["lines"][0].startswith(first)
+
+
+def test_the_letters_survive_a_far_threshold():
+    r = letters("normal", {"mu": "m", "sigma": "d"}, ">", k=200)
+    assert r"\approx 7{,}401 \cdot 10^{-1963}" in r["literal"]["lines"][1] and r["expected"]["tex"] and r["expected"]["value"] == pytest.approx(r["mean"], rel=1e-9)

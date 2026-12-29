@@ -14,7 +14,8 @@ import sympy as sp
 from scipy import special, stats
 
 from .engine import ExactSolver, NotExact
-from .formulas import _equals, independent, num, scaled
+from .formulas import _divided, _equals, condition, density, independent, num, scaled
+from .laws import Discrete
 from .variables import to_sympy
 
 HALF = sp.Rational(1, 2)
@@ -548,6 +549,8 @@ def cdf(l, x="x"):
         return tex((s - p[0]) / (p[1] - p[0]))
     if kind == "weibull":
         return rf"1-e^{{-\left({tex(s / p[1])}\right)^{{{tex(p[0])}}}}}"
+    if kind == "lognormal":
+        return rf"\Phi\left({tex((sp.log(s) - p[0]) / sp.sqrt(p[1]))}\right)"
     if kind == "nakagami":
         return cdf(("gamma", p[0], p[1] / p[0]), s ** 2)
     if kind == "k":
@@ -691,6 +694,120 @@ def expectation(l, value):
     return rf"E[{var}] = {body} \approx {num(value)}"
 
 
+def _bounds(cond, x, solver, no=False):
+    """[(borne basse, borne haute)] de X, écrites avec les variables (None : pas de borne) ; None si la condition n'est pas un intervalle."""
+    if cond.op in ("gt", "ge") and x in cond.inputs:
+        left = cond.inputs[0] is x
+        c = solver.law(cond.inputs[1 if left else 0])
+        return ((c[1], None) if left != no else (None, c[1])) if c and c[0] == "const" else None
+    if cond.op == "sub" and (solver.law(cond.inputs[0]) or ("", 0))[1] == 1:
+        return _bounds(cond.inputs[1], x, solver, not no)
+    if cond.op in ("kth", "mul") and len(cond.inputs) == 2:
+        every = cond.op == "mul" or cond.params["k"] == 2
+        parts = [_bounds(i, x, solver, no) for i in cond.inputs]
+        if every != no and None not in parts:
+            low, high = ([p[k] for p in parts if p[k] is not None] for k in (0, 1))
+            return (low[0], high[0]) if len(low) == len(high) == 1 else None
+    return None
+
+
+def _gap(a, b):
+    """« a − b » dans cet ordre, même si b est une somme."""
+    return a if b == 0 else f"{a}+{tex(-b)}" if b.is_number and b < 0 else f"{a}-{_wrapped(tex(b))}"
+
+
+def _below(l, s):
+    """P(X < s), les différences écrites dans le bon ordre."""
+    kind, *p = l
+    if kind not in ("normal", "lognormal") or not p[0].free_symbols and not p[1].free_symbols:
+        return cdf(l, s)
+    gap, d = _gap(tex(s) if kind == "normal" else rf"\ln {_wrapped(tex(s))}", p[0]), sp.sqrt(p[1])
+    if d != 1 and (1 / d).is_Integer:
+        return rf"\Phi\left({tex(1 / d)} \left({gap}\right)\right)"
+    return rf"\Phi\left({gap if d == 1 else rf'{chr(92)}frac{{{gap}}}{{{tex(d)}}}'}\right)"
+
+
+def _above(l, s):
+    return "1-" + _below(l, s) if l[0] in ("normal", "lognormal") else tail(l, s)
+
+
+def _density(l):
+    """f(x) en LaTeX, sans son domaine, ou None."""
+    kind, *p = l
+    x = sp.Symbol("x", positive=True)
+    if kind == "weibull":
+        k, s = p
+        power = "" if k == 1 else rf" \left({tex(x / s)}\right)^{{{tex(k - 1)}}}"
+        return rf"{tex(k / s)}{power} e^{{-\left({tex(x / s)}\right)^{{{tex(k)}}}}}"
+    if kind in ("normal", "lognormal"):
+        gap, s = _gap("x" if kind == "normal" else r"\ln x", p[0]), sp.sqrt(p[1])
+        gap = gap if gap == "x" else rf"\left({gap}\right)"
+        power = rf"{tex(1 / p[1] / 2)} {gap}^{{2}}" if (1 / p[1] / 2).is_Integer else rf"\frac{{{gap}^{{2}}}}{{{tex(2 * p[1])}}}"
+        front = (r"x \, " if kind == "lognormal" else "") + ("" if s == 1 else _wrapped(tex(s)) + " ") + r"\sqrt{2\pi}"
+        return rf"\frac{{1}}{{{front}}} e^{{-{power}}}"
+    found = next((t for t in lines(l) if t.startswith("f(x) = ")), None) if kind in ("normal", "gamma", "uniform", "rayleigh", "rice", "nakagami", "ncx2") else None
+    return found and found[7:].split(r",\; ")[0]
+
+
+def _conditional(node, solver):
+    """X sachant une condition, avec les lettres des variables."""
+    exact, (x, cond) = solver.solver, node.inputs
+
+    def read(n):
+        l = solver.law(n)
+        return (tex(l[1]), float(exact.law(n).values[0])) if l and l[0] == "const" else None
+    c, long = condition(node, exact, read)
+    more = [long] if long else []
+    law, base = solver.law(node), solver.law(x)
+    if law and law[0] == "const" or law and law[0] == "normal" and law[2] == 0:
+        return {"lines": [rf"X \mid {c} \; = {tex(law[1])}"] + more, "expectation": ""} if _symbols(law) else None
+    if law:                     # une égalité entre lois normales : la loi obtenue porte un nom
+        return {"lines": [t.replace("X", rf"X \mid {c}", 1) if t.startswith("X") else t.replace("(x)", rf"(x \mid {c})", 1) for t in lines(law)] + more,
+                "expectation": expectation(law, exact.law(node).mean)} if _symbols(law) else None
+    how, region, p = exact.how.get((x, cond), (None, None, None))
+    out = exact.law(node)
+    if c == "C" or how == "free" or p is not None and p >= 1:
+        return None
+    around = _equals(p) if p is not None else ""
+    if isinstance(out, Discrete):
+        return {"lines": [rf"P(X=x \mid {c}) = \frac{{P({c} \mid X=x) \, P(X=x)}}{{P({c})}}", *([f"P({c})" + around] if around else [])] + more, "expectation": ""}
+    if how == "weight":
+        return {"lines": [rf"f(x \mid {c}) = \frac{{P({c} \mid X=x) \, f_X(x)}}{{P({c})}}", *([f"P({c})" + around] if around else [])] + more, "expectation": ""}
+    if how != "region":
+        return None
+    support = exact.law(x)
+    where = c.replace("X", "x") if "X" in c and r"\text" not in c.replace(r"\text{ ou }", "").replace(r"\text{ et }", "") else None
+    if where is None:
+        return None
+    bounds = _bounds(cond, x, solver)
+    if base and bounds and len(region) == 1:
+        low, high = (b if inside else None for b, inside in zip(bounds, (region[0][0] > support.lo, region[0][1] < support.hi)))
+        if base[0] == "uniform":
+            a, b = low if low is not None else base[1], high if high is not None else base[2]
+            return {"lines": [rf"X \mid {c} \sim \mathcal{{U}}\left({tex(a)},\, {tex(b)}\right)", rf"f(x \mid {c}) = \frac{{1}}{{{_gap(tex(b), a) if a.free_symbols else tex(b - a)}}},\; {tex(a)} \le x \le {tex(b)}"] + more, "expectation": ""}
+        if base[0] == "gamma" and base[1] == 1 and high is None:
+            m = base[2]
+            return {"lines": [rf"f(x \mid {c}) = {'' if m == 1 else rf'{chr(92)}frac{{1}}{{{tex(m)}}} '}e^{{-{_gap('x', low) if m == 1 and low == 0 else rf'{chr(92)}left({_gap("x", low)}{chr(92)}right)' if m == 1 else rf'{chr(92)}frac{{{_gap("x", low)}}}{{{tex(m)}}}'}}},\; {where}", rf"P({c}) = {tail(base, low)}" + around] + more, "expectation": ""}
+        mass = None if (f := cdf(base)) is None else _above(base, low) if high is None else _below(base, high) if low is None else f"{_below(base, high)}-{_wrapped(_below(base, low))}"
+        top = _density(base)
+        if mass and top:
+            return {"lines": [rf"f(x \mid {c}) = {_divided(top, _wrapped(mass))},\; {where}", rf"P({c}) = {mass}" + around] + more, "expectation": ""}
+    top = _density(base) if base else None
+    if top is None and not values_of(x):
+        top = (density(support) or ("",))[0]
+    return {"lines": [rf"f(x \mid {c}) = \frac{{1}}{{P({c})}} \cdot {top or 'f_X(x)'},\; {where}", f"P({c})" + around] + more, "expectation": ""}
+
+
+def _wrapped(t):
+    """Une somme ou une différence entre parenthèses."""
+    depth = 0
+    for i, ch in enumerate(t):
+        depth += (ch in "{(") - (ch in "})")
+        if ch in "+-" and not depth and i:
+            return rf"\left({t}\right)"
+    return t
+
+
 def describe_literal(node, solver):
     """{"lines", "expectation"} si une variable intervient et que la loi est connue."""
     if not values_of(node):
@@ -704,6 +821,8 @@ def describe_literal(node, solver):
             law = solver.law(node[0])
             out = {"lines": lines(law), "expectation": expectation(law, solver.solver.law(node[0]).mean)}
         return out and out | {"lines": out["lines"] + [independent(tex(size))]}
+    if node.op == "given":
+        return _conditional(node, solver)
     law, line = solver.law(node), None
     if node.op in ("add", "sub", "mul", "div"):
         def read(n):

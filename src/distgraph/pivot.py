@@ -12,9 +12,9 @@ from __future__ import annotations
 import numpy as np
 from numpy.polynomial import legendre
 from scipy.interpolate import PchipInterpolator
-from scipy.special import expit, logit
+from scipy.special import erfcx, expit, gammaln, log_ndtr, logit
 
-from .laws import Continuous, Discrete
+from .laws import Continuous, Discrete, chance
 
 N = 8
 X, W = legendre.leggauss(N)
@@ -45,7 +45,8 @@ def restrict(law, region):
             parts.append((a, b, mass, G, float(G(a))))
     total = sum(p[2] for p in parts)
     if total <= 1e-290:
-        return None, 0.0
+        inside = [(max(a, law.lo), min(b, law.hi)) for a, b in region if max(a, law.lo) < min(b, law.hi)]
+        return _far(law, *inside[0]) if len(inside) == 1 else (None, 0.0)
     if total > 1 - 1e-13:
         return law, 1.0
     lo, hi = parts[0][0], parts[-1][1]
@@ -72,6 +73,75 @@ def restrict(law, region):
         mean = 0.0 if abs(mean) < 1e-13 * max(abs(l.mean) for l, _ in each) else mean
         std = max(sum((l.std ** 2 + (l.mean - mean) ** 2) * w for l, w in each), 0) ** .5
     return Continuous(F, lo, hi, mean=mean, std=std, S=S, cost=law.cost * len(parts)), total
+
+
+def _far(law, a, b):
+    """La même chose très loin dans la queue, où P(X > a) est trop petite pour un nombre ordinaire.
+    On ne calcule que le rapport P(X > x) / P(X > a), qui reste lisible."""
+    name, p = law.family or (None, None)
+    if law.normal:
+        mu, s = law.normal
+        if b < mu:          # à gauche : le miroir de la droite
+            out, mass = _far(law, 2 * mu - b, 2 * mu - a)
+            return out and Continuous(lambda x: out.sf(2 * mu - np.asarray(x, float)), a, b, S=lambda x: out.cdf(2 * mu - np.asarray(x, float))), mass
+        ln, ratio = _normal_tail(mu, s, a)
+    elif law.gamma:
+        k, m = law.gamma
+        if a < 4 * m * (k + 10):
+            return None, 0.0
+        ln = float(-a / m + k * np.log(a / m) + np.log(_fraction(k, a / m)) - gammaln(k))
+        ratio = lambda x: np.exp(-(x - a) / m + k * np.log(x / a)) * _fraction(k, x / m) / _fraction(k, a / m)
+    elif name in ("weibull", "rayleigh"):
+        k, m = p if name == "weibull" else (2.0, p[0] ** .5)
+        ln = -(a / m) ** k
+        ratio = lambda x: np.exp(ln * np.expm1(k * np.log1p((x - a) / a)))
+    elif name == "lognormal":
+        ln, inner = _normal_tail(*p, np.log(a))
+        ratio = lambda x: inner(np.log(a) + np.log1p((x - a) / a))
+    else:
+        return None, 0.0
+    if not np.isfinite(ln) or ln < -1e10:          # si loin que deux nombres voisins ne se distinguent plus
+        return None, 0.0
+    end = float(ratio(np.float64(b))) if np.isfinite(b) else 0.0
+    if end >= 1:
+        return None, 0.0
+
+    def R(x):
+        x = np.asarray(x, float)
+        return ratio(np.where(x < a, a, np.minimum(x, b) if np.isfinite(b) else np.minimum(x, 1e200)))
+    return Continuous(lambda x: (1 - R(x)) / (1 - end), a, b, S=lambda x: (R(x) - end) / (1 - end)), chance(ln + np.log1p(-end))
+
+
+def _normal_tail(mu, s, a):
+    """(ln P(X > a), x -> P(X > x) / P(X > a)) d'une loi normale, sans jamais écrire P(X > a)."""
+    base = erfcx((a - mu) / s / 2 ** .5)
+    return float(log_ndtr((mu - a) / s)), lambda x: np.exp(-(x - a) / s * ((x - mu) + (a - mu)) / s / 2) * erfcx((x - mu) / s / 2 ** .5) / base
+
+
+def _fraction(k, z):
+    """Γ(k, z) · e^z / z^k, par sa fraction continue ; z bien plus grand que k."""
+    out = np.zeros_like(np.asarray(z, float))
+    for i in range(60, 0, -1):
+        out = i * (i - k) / (z + 2 * i + 1 - k - out)
+    return 1 / (z + 1 - k - out)
+
+
+def far_values(law, low, high):
+    """Loi discrète sachant low ≤ X ≤ high (l'un des deux est infini), relue sur la loi entière : (loi, probabilité)."""
+    first, last = law.whole.support()
+    up = np.isfinite(low)
+    start = max(low, first) if up else min(high, last)
+    if up and start > last or not up and start < first:
+        return None
+    for n in (200, 20_000):
+        v = start + (1 if up else -1) * np.arange(n, dtype=float)
+        v = v[(v >= first) & (v <= last)]
+        ln = law.whole.logpmf(v)
+        top = ln.max()
+        if len(v) < n or ln[-1] < top - 36:
+            w = np.exp(ln - top)
+            return (Discrete(v, w), chance(top + np.log(w.sum()))) if np.isfinite(top) else None
+    return None
 
 
 def weigh(law, chance):

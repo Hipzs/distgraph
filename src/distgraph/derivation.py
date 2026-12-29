@@ -17,6 +17,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from fractions import Fraction
 
+import mpmath
 import numpy as np
 import sympy as sp
 from scipy.integrate import quad
@@ -49,7 +50,10 @@ class Phi(sp.Function):
 
     def _eval_evalf(self, prec):
         a = self.args[0].evalf()
-        return sp.Float(float(ndtr(float(a)))) if a.is_number else None
+        if not a.is_number:
+            return None
+        p = float(ndtr(float(a)))
+        return sp.Float(p) if p > 1e-290 else sp.Float(mpmath.ncdf(float(a)))          # très loin, un nombre ordinaire vaudrait 0
 
     def _latex(self, printer, exp=None):
         out = rf"\Phi\left({printer._print(self.args[0])}\right)"

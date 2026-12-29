@@ -84,7 +84,7 @@ def _given(node, law, solver):
                      rf"P({c} \mid X=x) = P({c})", *legend)]
     if isinstance(law, Discrete):
         try:
-            p = float(sum(q for v, q in zip(solver.law(cond).values, solver.law(cond).probs) if v))
+            p = p if how == "tail" else float(sum(q for v, q in zip(solver.law(cond).values, solver.law(cond).probs) if v))
         except NotExact:
             p = None
         return [step("Probabilité de la condition", "On additionne sur toutes les valeurs de X : c'est la formule des probabilités totales.",
