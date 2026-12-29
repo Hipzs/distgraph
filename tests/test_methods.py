@@ -169,3 +169,55 @@ def test_the_conditional_mean_keeps_the_letters(nodes, wires, op, piece):
 def test_a_mean_without_a_known_formula_stays_a_number():
     r = letters("student", {"df": 3}, ">")
     assert r["expected"] == {"tex": None} and text(r).endswith(r"dx \approx 16{,}58")
+
+
+# --- lois à valeurs entières ----------------------------------------------------
+def count(kind, params, op, k=3, high=5, **more):
+    data = {"nodes": [{"id": "x", "type": kind, "name": "X", "params": params}, {"id": "g", "type": "conditional", "name": "g", "params": {"op": op, "value": "k", "high": "q"}}],
+            "edges": [{"from": "x", "to": "g", "port": 0}], "variables": [{"name": n, "value": v} for n, v in {"m": 10, "n": 20, "p": .3, "k": k, "q": high, **more}.items()]}
+    return Graph(data).summaries()["g"]
+
+
+COUNTS = {"poisson": {"lam": "m"}, "binomial": {"n": "n", "p": "p"}, "geometric": {"p": "p"}}
+
+
+@pytest.mark.parametrize("kind", COUNTS)
+@pytest.mark.parametrize("op", [">", ">=", "<", "<=", "in", "out", "=="])
+@pytest.mark.parametrize("k", [3, 2.5, 0, 1])
+def test_the_mean_of_a_kept_count(kind, op, k):
+    if op == "==" and k in (2.5, 0) or kind == "geometric" and (k, op) in ((1, "<"), (0, "<"), (0, "<=")) or op == "<" and k == 0:
+        return          # condition impossible, ou hors de ces lois
+    r = count(kind, COUNTS[kind], op, k)
+    if r["expected"]["tex"] is None:          # la condition ne retire rien
+        assert k <= 1 and op in (">", ">=", "in", "out")
+    else:
+        assert r["expected"]["value"] == pytest.approx(r["mean"], rel=1e-9) and "- i + n" not in str(r) and r"\left\lfloor" not in str(r["literal"])
+
+
+@pytest.mark.parametrize("kind, op, k, tex, law", [
+    ("poisson", ">", 3, r"m \, \frac{P(X \ge k)}{P(X > k)}", r"P(X=x \mid X > k) = \frac{1}{P(X > k)} \cdot \frac{m^{x}}{x!} e^{- m},\; x > k"),
+    ("poisson", "in", 3, r"m \, \frac{P(k - 1 \le X \le q - 1)}{P(k \le X \le q)}", r"\sum_{i=k}^{q} \frac{m^{i}}{i!} e^{- m}"),
+    ("poisson", ">", 2.5, r"m \, \frac{P(X \ge \lfloor k \rfloor)}{P(X > k)}", r"1-\sum_{i=0}^{\lfloor k \rfloor}"),
+    ("binomial", ">", 3, r"n p \, \frac{P(Y \ge k)}{P(X > k)}", r"\sum_{i=k + 1}^{n} \binom{n}{i} p^{i} \cdot \left(1 - p\right)^{n-i}"),
+    ("geometric", ">", 3, r"k + \frac{1}{p}", r"P(X=x \mid X > k) = p \cdot \left(1 - p\right)^{x-k-1},\; x > k"),
+    ("geometric", "<", 3, r"\frac{1}{p} - \frac{\left(k - 1\right) \left(1 - p\right)^{k - 1}}{1-\left(1 - p\right)^{k - 1}}", r"P(X < k) = 1-\left(1 - p\right)^{k - 1}"),
+    ("geometric", "==", 3, "k", r"X \mid X = k \; = k")])
+def test_a_kept_count_is_written_with_the_letters(kind, op, k, tex, law):
+    r = count(kind, COUNTS[kind], op, k)
+    assert r["expected"]["tex"] == tex and law in " ".join(r["literal"]["lines"])
+    if op != "==":
+        assert r"\sum_x x \, P(X=x" in text(r) and law in text(r)
+    assert (r"\lfloor k \rfloor \text{ : partie entière de } k" in r["expected"].get("note", "")) == (k == 2.5)
+    assert (r["expected"].get("note") == r"Y \sim \mathcal{B}\left(n - 1,\, p\right)") == (kind == "binomial")
+
+
+@pytest.mark.parametrize("kind, k, more", [("poisson", 100, {}), ("poisson", 400, {}), ("binomial", 900, {"n": 1000}), ("geometric", 5000, {})])
+def test_a_far_count_keeps_its_letters(kind, k, more):
+    r = count(kind, COUNTS[kind], ">", k, **more)
+    assert r["expected"]["tex"] and r["expected"]["value"] == pytest.approx(r["mean"], rel=1e-9)
+
+
+@pytest.mark.parametrize("kind, line, mean", [("poisson", r"X \sim \mathcal{P}\left(m\right)", "m"), ("binomial", r"X \sim \mathcal{B}\left(n,\, p\right)", "n p"), ("geometric", r"X \sim \mathcal{G}\left(p\right)", r"\frac{1}{p}")])
+def test_a_count_shows_its_letters(kind, line, mean):
+    r = Graph({"nodes": [{"id": "x", "type": kind, "name": "X", "params": COUNTS[kind]}], "edges": [], "variables": [{"name": n, "value": v} for n, v in (("m", 10), ("n", 20), ("p", .3))]}).summaries()["x"]
+    assert r["literal"]["lines"][0] == line and r["expected"]["tex"] == mean

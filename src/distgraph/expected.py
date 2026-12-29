@@ -14,9 +14,9 @@ import sympy as sp
 
 from .derivation import Phi
 from .engine import NUMBERS, OPAQUE, RV, NotExact, _is_event
-from .formulas import num
+from .formulas import condition, num
 from .laws import Discrete
-from .literal import DB, HALF, _below, _bounds, _mass, _wrapped, moments, size_of, tex, values_of
+from .literal import DB, HALF, Letters, _below, _bounds, _mass, _wrapped, moments, size_of, tex, values_of
 from .literal import expectation as known_line
 from .variables import to_sympy
 
@@ -86,8 +86,8 @@ class Expected:
                 body = _short(e)
         except FAILS:
             return {"tex": None}
-        if body and r"\varphi" in body:
-            return {"tex": body, "value": value.real, "note": BELL}
+        if body and (notes := self.notes(node, body)):
+            return {"tex": body, "value": value.real, "note": notes[0]}
         return {"tex": body, "value": [value.real, value.imag] if node.is_complex else value.real} if body else {"tex": None}
 
     @staticmethod
@@ -309,7 +309,9 @@ class Expected:
         if name == "beta":
             _need(whole)
             return sp.Mul(*((p[0] + j) / (p[0] + p[1] + j) for j in range(int(r))))
-        _need(r == 1 or r == 2 and name in ("die", "binom", "poisson"))
+        _need(r == 1 or r == 2 and name in ("die", "binom", "poisson", "geom"))
+        if name == "geom":
+            return 1 / p[0] if r == 1 else (2 - p[0]) / p[0] ** 2
         if name == "die":
             return (p[0] + 1) / 2 if r == 1 else (p[0] + 1) * (2 * p[0] + 1) / 6
         if name == "binom":
@@ -597,6 +599,10 @@ class Expected:
     def kept(self, node):
         """(espérance, écriture à partir de P(condition), P(condition) écrite avec les variables)."""
         x, cond = node.inputs
+        letters = Letters(self.literal, None)
+        if count := letters.count(node):
+            c = condition(node, self.solver, letters.read)[0]
+            return count.mean(), count.line, count.mass() if count.name == "geom" else f"P({c})"
         s = _about(cond, self.literal)
         if s is x:
             law, link = self.literal.law(x), None
@@ -649,7 +655,12 @@ class Expected:
         except FAILS:
             return None
         body = line(f"P({c})")
-        return body, [BELL] if r"\varphi" in body else []
+        return body, self.notes(node, body)
+
+    def notes(self, node, body):
+        """Sens des lettres qui ne viennent pas du projet."""
+        count = Letters(self.literal, None).count(node) if node.op == "given" else None
+        return [BELL] if r"\varphi" in body else [count.note()] if count and count.note() else []
 
 
 def _about(cond, solver):

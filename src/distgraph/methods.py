@@ -28,7 +28,7 @@ class Digits:
 
     def _none(self, *_):
         return None
-    param = size = result = threshold = alarm = undo = area = seen = mean = _none
+    param = size = result = threshold = alarm = undo = area = seen = mean = count = _none
 
     def moments(self, *_):
         return None, None
@@ -112,11 +112,14 @@ def _given(node, law, solver, ink):
             p = p if how == "tail" else float(sum(q for v, q in zip(solver.law(cond).values, solver.law(cond).probs) if v))
         except NotExact:
             p = None
+        count = ink.count(node)
+        general, (body, notes) = rf"E[X \mid {c}] = \sum_x x \, P(X=x \mid {c})", ink.mean(node, law, c) or ("", [])
+        mean = step("Moyenne", "", general, rf"E[X \mid {c}] = {body}" + _equals(law.mean), *notes) if body else step("Moyenne", "", general + _equals(law.mean))
         return [step("Probabilité de la condition", "On additionne sur toutes les valeurs de X : c'est la formule des probabilités totales.",
-                     rf"P({c}) = \sum_x P({c} \mid X=x) \, P(X=x)" + chance(p), *legend),
+                     rf"P({c}) = \sum_x P({c} \mid X=x) \, P(X=x)" + ("" if count else chance(p)), *([rf"P({c}) = {count.mass()}" + chance(p)] if count else []), *legend),
                 step("Formule de Bayes", "On garde les valeurs possibles avec la condition, puis on divise pour que la somme fasse 1.",
                      rf"P(X=x \mid {c}) = \frac{{P({c} \mid X=x) \, P(X=x)}}{{P({c})}}"),
-                step("Moyenne", "", rf"E[X \mid {c}] = \sum_x x \, P(X=x \mid {c})" + _equals(law.mean))]
+                *([step("Résultat", "Seules les valeurs gardées comptent encore.", ink.result(node))] if count and c != "C" else []), mean]
     mean = []
     if not np.isnan(law.mean):
         general, (body, notes) = rf"E[X \mid {c}] = \int x \, f(x \mid {c}) \, dx", ink.mean(node, law, c) or ("", [])

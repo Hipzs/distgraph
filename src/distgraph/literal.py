@@ -785,6 +785,9 @@ def _conditional(node, solver):
     if c == "C" or how == "free" or p is not None and p >= 1:
         return None
     around = _equals(p) if p is not None else ""
+    if isinstance(out, Discrete) and (count := Letters(solver, None).count(node)):
+        first = rf"X \mid {c} \; = {tex(count.low)}" if count.point else count.law(c, c.replace("X", "x"))
+        return {"lines": [first, rf"P({c}) = {count.mass()}" + around] + more, "expectation": ""}
     if isinstance(out, Discrete):
         return {"lines": [rf"P(X=x \mid {c}) = \frac{{P({c} \mid X=x) \, P(X=x)}}{{P({c})}}", *([f"P({c})" + around] if around else [])] + more, "expectation": ""}
     if how == "weight" and base and _density(base) and (seen := Letters(solver, None).seen(x, cond)):
@@ -833,6 +836,11 @@ class Letters:
         """(texte, valeur) d'une entrée constante."""
         l = self.solver.law(n)
         return (tex(l[1]), float(self.exact.law(n).values[0])) if l and l[0] == "const" else None
+
+    def count(self, node):
+        """Poisson, binomiale ou géométrique sachant un seuil : voir `counts`."""
+        from .counts import counted
+        return counted(node, self.solver)
 
     def param(self, node, k=0):
         e = to_sympy(node.literal[1][k]) if node.literal else None
@@ -970,6 +978,10 @@ def describe_literal(node, solver):
         return out and out | {"lines": out["lines"] + [independent(tex(size))]}
     if node.op == "given":
         return _conditional(node, solver)
+    if node.op == "source" and node.symbols:
+        from .counts import plain
+        if found := plain(node, solver):
+            return {"lines": found, "expectation": ""}
     law, line = solver.law(node), None
     if node.op in ("add", "sub", "mul", "div"):
         def read(n):

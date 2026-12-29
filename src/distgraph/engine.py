@@ -424,7 +424,7 @@ def from_scipy(dist):
             law.family, law.whole = (dist.dist.name, dist.args), dist          # la loi entière, pour les chances sous 10⁻¹⁴
     else:
         law = Continuous.from_scipy(dist)
-    known = getattr(dist, "dist", None) is not None and not dist.kwds and (dist.dist.name, len(dist.args)) in (("binom", 2), ("poisson", 1), ("beta", 2))
+    known = getattr(dist, "dist", None) is not None and not dist.kwds and (dist.dist.name, len(dist.args)) in (("binom", 2), ("poisson", 1), ("geom", 1), ("beta", 2))
     return _tag(RV("source", law=law, draw=lambda rng, n: dist.rvs(size=n, random_state=rng).astype(float)), None, symbols=(dist.dist.name, dist.args) if known else None)
 
 
