@@ -282,6 +282,10 @@ def _aggregate(law, n, agg, k):
     if agg in ("kth_largest", "kth_smallest"):
         return [_kth_iid(n, k if agg == "kth_largest" else n - k + 1)] + _where(law)
     prod = rf"\prod_{{i=1}}^{{{n}}} P(X=x_i)"
+    if agg in ("sum", "mean") and isinstance(law, Continuous):
+        many = " * ".join(["f_X"] * n) if n <= 4 else r"f_X * \ldots * f_X"
+        first = rf"f_S(s) = \left({many}\right)(s)" if agg == "sum" else rf"f_S(s) = {n} \left({many}\right)({n} s)"
+        return [first, rf"{n} \text{{ fois }} f_X,\; (f * g)(s) = \int f(x) \, g(s-x) \, dx"] + _densities([law], "X", "x")
     if agg in ("sum", "mean"):
         total = "s" if agg == "sum" else rf"{n}s"
         return [rf"P(S=s) = \sum_{{x_1+\ldots+x_{{{n}}}={total}}} {prod}"] + _where(law)
@@ -477,19 +481,100 @@ def _given(node, law, solver):
     if known:           # la loi obtenue porte un nom : c'est elle, la réponse
         return [known[0].replace("X", r"X \mid C", 1), *(re.sub(r"^([fF])\(x\)", r"\1(x \\mid C)", t) for t in known[1:])] + chance
     below = num(p) if p is not None else "P(C)"
-    if how == "region":
-        base = solver.law(x)
-        where = _interval([(max(a, base.lo), min(b, base.hi)) for a, b in region if max(a, base.lo) < min(b, base.hi)], base)
-        own = _family(base) or []
-        density = next((t for t in own if t.startswith("f(x) = ") and "f(x) =" not in t[7:]), None)
-        top = re.sub(r",\\; .*$", "", density[7:]) if density else "f_X(x)"
-        name = [rf"{own[0].replace('X', 'X ' + chr(92) + 'mid C', 1)} \text{{ restreinte à }} {where}"] if own and r"X \sim" in own[0] else []
-        return name + [rf"f(x \mid C) = \frac{{1}}{{{below}}} \cdot {top},\; {where}"] + chance
     if how == "swap":
-        return [r"P(X \le x \mid C) = \frac{P(X \le x,\; C)}{P(C)}"] + chance
+        return [rf"f(x \mid C) = \frac{{1}}{{{below}}} \cdot \frac{{d}}{{dx}} P(X \le x,\; C)"] + chance
     if how == "through":
-        return [r"P(X \le x \mid C) = \int P(X \le x \mid S=s) \, f_{S \mid C}(s) \, ds", r"S : \text{variable commune à } X \text{ et à } C"] + chance
-    return [rf"f(x \mid C) = \frac{{f_X(x) \, P(C \mid X=x)}}{{{below}}}"] + chance + _where(solver.law(x))
+        return [r"f(x \mid C) = \int f(x \mid S=s) \, f_{S \mid C}(s) \, ds", r"S : \text{variable commune à } X \text{ et à } C"] + chance
+    base = solver.law(x)
+    top, support = density(base) or ("f_X(x)", "")
+    if how == "region":         # la densité de X, gardée seulement où la condition est vraie, puis remontée pour faire 1
+        where = _interval([(max(a, base.lo), min(b, base.hi)) for a, b in region if max(a, base.lo) < min(b, base.hi)], base)
+        own = _family(base) or [""]
+        name = [rf"{own[0].replace('X', 'X ' + chr(92) + 'mid C', 1)} \text{{ restreinte à }} {where}"] if r"X \sim" in own[0] else []
+        return [rf"f(x \mid C) = {_divided(top, below)},\; {where}"] + chance + name
+    seen = _chance_at(x, cond, solver) or r"P(C \mid X=x)"
+    return [rf"f(x \mid C) = {_divided(top, below)} \, {seen}" + (rf",\; {support}" if support else "")] + chance + ([] if density(base) else _where(base))
+
+
+def _divided(top, below):
+    """top / below, sans empiler les fractions quand top commence par 1/…"""
+    start = r"\frac{1}{"
+    return start + below + r" \cdot " + top[len(start):] if top.startswith(start) else rf"\frac{{1}}{{{below}}} \cdot {top}"
+
+
+def _chance_at(x, cond, solver):
+    """P(C | X = x) écrite avec Φ, quand tout le reste de la condition est gaussien : X > Y, X + Y > 2…"""
+    if cond.op not in ("gt", "ge") or x.dim or x.is_complex:
+        return None
+    own, a, b = (solver._linear(i) for i in (x, *cond.inputs))
+    if not (own and a and b) or len(own[0]) != 1:
+        return None
+    (source, scale), = own[0].items()
+    if scale.shape != (1, 1) or source.is_complex:
+        return None
+    gap = dict(a[0])
+    for s, m in b[0].items():
+        gap[s] = gap[s] - m if s in gap else -m
+    if source not in gap or any(m.shape != (1, 1) or s.is_complex for s, m in gap.items()):
+        return None
+    slope = float(gap.pop(source)[0, 0] / scale[0, 0])
+    laws = [(float(m[0, 0]), solver.law(s).normal) for s, m in gap.items()]
+    middle = float(np.ravel(a[1])[0] - np.ravel(b[1])[0] - slope * np.ravel(own[1])[0]) + sum(m * l[0] for m, l in laws)
+    spread = sum((m * l[1]) ** 2 for m, l in laws) ** .5
+    if not spread or not slope:
+        return None
+    front = "x" if slope == 1 else "-x" if slope == -1 else num(slope) + " x"
+    return rf"\Phi\left({_over(front + (_signed(-middle) if middle else ''), spread)}\right)"
+
+
+def density(law, var="x"):
+    """(densité, où elle vaut) d'une loi continue connue, ou None. Écrite en entier, constantes comprises."""
+    if not isinstance(law, Continuous):
+        return None
+    name, p = law.family or (None, None)
+    if name == "weibull":
+        k, s = p
+        u = _over("x", s)
+        lead = "" if k == s else _over(num(k), s) + " "
+        power = lambda e: "" if e == 0 else u if e == 1 else rf"{u if u == 'x' else rf'{chr(92)}left({u}{chr(92)}right)'}^{{{num(e)}}}"
+        out = lead + power(k - 1) + rf" e^{{-{power(k)}}}", r"x \ge 0"
+    elif name == "student":
+        from scipy.special import gammaln
+        n, m, s = p
+        t = _shift("x", m) if m else "x"
+        square = rf"{t}^2" if s == 1 else rf"\left(\frac{{{t}}}{{{num(s)}}}\right)^2"
+        c = float(np.exp(gammaln((n + 1) / 2) - gammaln(n / 2)) / np.sqrt(n * np.pi) / s)
+        out = rf"{num(c)} \left(1+\frac{{{square}}}{{{num(n)}}}\right)^{{-{num((n + 1) / 2)}}}", ""
+    elif name == "gev":
+        m, s, k = p
+        u, lead = _over(_shift("x", m) if m else "x", s), "" if s == 1 else rf"\frac{{1}}{{{num(s)}}} "
+        core = rf"\left(1+{num(k)} {u}\right)"
+        out = (rf"{lead}e^{{-{u}-e^{{-{u}}}}}", "") if abs(k) < 1e-9 else (rf"{lead}{core}^{{{num(-1 / k - 1)}}} e^{{-{core}^{{{num(-1 / k)}}}}}", rf"1+{num(k)} {u} > 0")
+    elif name == "pert":
+        from scipy.special import beta
+        a, m, b = p
+        k, n = 1 + 4 * (m - a) / (b - a), 1 + 4 * (b - m) / (b - a)
+        c = float(1 / beta(k, n) / (b - a) ** (k + n - 1))
+        part = lambda t, e: "" if e == 0 else rf"{t}" if e == 1 else rf"{t}^{{{num(e)}}}"
+        out = rf"{num(c)} {part(rf'{chr(92)}left(x{_signed(a)}{chr(92)}right)', k - 1)} {part(rf'{chr(92)}left({num(b)}-x{chr(92)}right)', n - 1)}", rf"{num(a)} \le x \le {num(b)}"
+    else:
+        line = next((t for t in _family(law) or [] if t.startswith("f(x) = ")), None)
+        if line is None or name in ("rice", "drawn"):
+            return None
+        line = line.replace(r"\frac{1}{1}", "1").replace("x^{1} ", "x ").replace("(1-x)^{1}", "(1-x)").replace("x^{0} ", "").replace("(1-x)^{0}", "")
+        out = (*line[7:].split(r",\; ", 1), "")[:2]
+    # le x de \exp, \max… ne se touche pas : seul un x isolé est la variable
+    return tuple(re.sub(r"(?<![A-Za-z\\])x(?![A-Za-z])", var, t) for t in out)
+
+
+def _densities(laws, names, letters):
+    """Lignes « f_X(x) = … » des entrées, une seule fois par loi."""
+    out = []
+    for law, name, v in zip(laws, names, letters):
+        d = density(law, v)
+        if d:
+            out.append(rf"f_{{{name}}}({v}) = {d[0]}" + (rf",\; {d[1]}" if d[1] else ""))
+    return out
 
 
 def _interval(region, law):
@@ -520,7 +605,7 @@ def _given_discrete(x, law, solver, known, p):
             a, b = num(law.values[0]), num(law.values[-1])
             where = rf"{a} \le x \le {b}" if low and high else rf"x \ge {a}" if low else rf"x \le {b}"
             formula = re.sub(r",\\; .*$", "", own[1].split(" = ", 1)[1])
-            return [rf"{own[0].replace('X', 'X ' + chr(92) + 'mid C', 1)} \text{{ restreinte à }} {where}", rf"P(X=x \mid C) = \frac{{1}}{{{num(p)}}} \cdot {formula},\; {where}"]
+            return [rf"P(X=x \mid C) = \frac{{1}}{{{num(p)}}} \cdot {formula},\; {where}", rf"{own[0].replace('X', 'X ' + chr(92) + 'mid C', 1)} \text{{ restreinte à }} {where}"]
     return table + [rule]
 
 
@@ -608,10 +693,19 @@ def _operation(node, laws, law):
                 left, right = (num(c), "X") if at == 0 or op == "mul" else ("X", num(c))
                 line = rf"Y = X + {num(c)}" if op == "add" else rf"Y = \frac{{{left}}}{{{right}}}" if op == "div" else rf"Y = {left}{sign}{right}"
             if op == "div" and at == 0:
+                u = laws[1].family[1] if laws[1].family and laws[1].family[0] == "uniform" else None
+                if u and u[0] * u[1] > 0:           # la densité s'écrit en entier
+                    lo, hi = sorted((c / u[0], c / u[1]))
+                    return [rf"f_Y(y) = \frac{{{num(abs(c) / (u[1] - u[0]))}}}{{y^2}},\; {num(lo)} \le y \le {num(hi)}", line] + _where(laws[1], "X")
                 return [line, rf"f_Y(y) = \frac{{{num(abs(c))}}}{{y^2}} \, f_X\left(\frac{{{num(c)}}}{{y}}\right)"] + _where(laws[1], "X")
             return [line] + _where(laws[1 - at], "X")
-        if op == "div" and not any(discrete):
-            return [r"P(Z \le z) = \int P(X \le z y) \, f_Y(y) \, dy"] + inputs()
+        if n == 2 and not any(discrete) and all(isinstance(l, Continuous) for l in laws):
+            inside = {"add": r"f_X(x) \, f_Y(z-x) \, dx", "sub": r"f_X(x) \, f_Y(x-z) \, dx", "mul": r"\frac{1}{|x|} \, f_X(x) \, f_Y\left(\frac{z}{x}\right) dx",
+                      "div": r"|y| \, f_X(z y) \, f_Y(y) \, dy"}[op]
+            return [rf"f_Z(z) = \int {inside}"] + _densities(laws, "XY", "xy")
+        if op == "add" and not any(discrete) and all(isinstance(l, Continuous) for l in laws):
+            star = " * ".join(f"f_{i + 1}" for i in range(n)) if n <= 6 else rf"f_1 * \ldots * f_{{{n}}}"
+            return [rf"f_Z(z) = \left({star}\right)(z)", r"(f * g)(z) = \int f(x) \, g(z-x) \, dx"] + _densities(laws, [str(i + 1) for i in range(n)], ["x"] * n)
         if op == "div" and discrete[0]:
             return [r"P(Z \le z) = \sum_x P(X=x) \, P(x/Y \le z)"] + inputs()
         inner = {"add": r"F_C(z-d)", "sub": r"F_C(z+d)", "mul": r"P(d \cdot C \le z)", "div": r"P(C/d \le z)"}[op]

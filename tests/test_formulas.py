@@ -35,7 +35,9 @@ def test_shared_draw_uses_conditioning_formula():
 
 
 def test_no_formula_when_simulated():
-    assert (exponential() * exponential()).formula() is None
+    x = exponential()
+    assert (x * exponential() + x).formula() is None
+    assert (x * exponential()).formula()[0].startswith("f_Z(z) = ")
 
 
 def latex_value(text, env):
@@ -138,7 +140,8 @@ def test_expectation_of_operations():
     assert rv_has(complex_normal(1 - 2j, 1), r"E[Z] = \mu = 1-2i")
     assert rv_has(die() > 3, "P(A > B)", "= 0{,}5")
     assert rv_has(exponential().apply("exp"), "infinie")
-    assert (exponential() * exponential()).mean_formula() is None
+    y = exponential()
+    assert (y * exponential() + y).mean_formula() is None and rv_has(y * exponential(), "E[X] \\, E[Y]", "= 1")
 
 
 def rv_has(rv, *parts):

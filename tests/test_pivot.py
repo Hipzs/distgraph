@@ -43,8 +43,8 @@ def test_same_answer_as_the_closed_form():
 @pytest.mark.parametrize("law, limit, start", [
     (dg.uniform(0, 15), 10, r"X \mid C \sim \mathcal{U}\left(10,\, 15\right)"),
     (dg.exponential(6), 10, r"X \mid C \sim 10+\text{Exp}(\text{moyenne } 6)"),
-    (dg.normal(10, 2), 11, r"X \mid C \sim \mathcal{N}\left(10,\, 4\right) \text{ restreinte à } x > 11"),
-    (dg.from_scipy(stats.poisson(4)), 5, r"X \mid C \sim \mathcal{P}(4) \text{ restreinte à } x \ge 6"),
+    (dg.normal(10, 2), 11, r"f(x \mid C) = \frac{1}{0{,}3085 \cdot \sqrt{8\pi}} e^{-\frac{\left(x-10\right)^2}{8}},\; x > 11"),
+    (dg.from_scipy(stats.poisson(4)), 5, r"P(X=x \mid C) = \frac{1}{0{,}2149} \cdot \frac{4^x}{x!} e^{-4},\; x \ge 6"),
     (dg.die(), 3, r"P(X=x \mid C) = \frac{1}{3}")])
 def test_the_law_itself_is_written(law, limit, start):
     assert given(law, law > limit).formula()[0].startswith(start)
@@ -60,3 +60,49 @@ def test_dividing_by_a_continuous_law():
     close(dg.normal(1, 2) / dg.normal(3, 1), B / RNG.normal(3, 1, N))
     assert (a() / a()).cdf(1) == pytest.approx(.75)
     assert dg.exponential(1).__truediv__(dg.exponential(1)).cdf(3) == pytest.approx(.75)
+
+
+def test_the_density_given_another_variable():
+    x, y = a(), dg.normal(1, 2)
+    assert given(x, x > y).formula()[0].endswith(r"\Phi\left(\frac{x-1}{2}\right)")
+    assert (100 / dg.uniform(50, 100)).formula()[0] == r"f_Y(y) = \frac{2}{y^2},\; 1 \le y \le 2"
+
+
+def test_written_densities_are_the_right_ones():
+    """Chaque densité écrite est relue et comparée à la pente de la répartition."""
+    from distgraph.formulas import density
+    for rv, at in [(dg.weibull(1.5, 2), 1.3), (dg.weibull(2, 1), .7), (dg.student(3, 1, 2), 2.), (dg.extreme_law(1, 2, .2), 3.), (dg.extreme_law(0, 1, 0), 1.),
+                   (dg.expert_law(1, 2, 5), 2.5), (dg.gamma(3, 2), 4.), (dg.normal(1, 2), 2.), (dg.uniform(0, 4), 1.), (dg.exponential(3), 2.), (dg.nakagami(2, 1), .8)]:
+        text = density(rv.law())[0]
+        assert _read(text, at) == pytest.approx((rv.cdf(at + 1e-4) - rv.cdf(at - 1e-4)) / 2e-4, rel=2e-3), text
+
+
+def _read(text, x):
+    import re
+    import sympy as sp
+    group = r"\{((?:[^{}]|\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\})*)\}"
+    t = text.replace("{,}", ".").replace(r"\left", "").replace(r"\right", "").replace(r"\cdot", "*")
+    while r"\frac" in t:
+        t = re.sub(r"\\frac" + group + group, r"((\1)/(\2))", t, count=1)
+    while r"\sqrt" in t:
+        t = re.sub(r"\\sqrt" + group, r"sqrt(\1)", t, count=1)
+    t = t.replace(r"\Gamma", "gamma").replace(r"\pi", " pi ").replace("{", "(").replace("}", ")").replace("^", "**")
+    t = re.sub(r"(?<![a-z])e\*\*", " E**", t)
+    from sympy.parsing.sympy_parser import implicit_multiplication, parse_expr, standard_transformations
+    return float(parse_expr(t, {"x": sp.Float(x)}, (*standard_transformations, implicit_multiplication)))
+
+
+def test_sums_and_products_without_a_known_rule():
+    x, y, e = a(), dg.normal(1, 2), dg.exponential(2)
+    u, w = dg.uniform(50, 100), dg.weibull(1.5, 1)
+    close(x + e, A + E)
+    close(dg.uniform(5, 10) + dg.exponential(6) + dg.normal(20, 3), (U / 10) + 3 * E + 20 + 3 * A)
+    close(x * y, A * B)
+    close(y * e, B * E)
+    close(w.repeat(30, "mean"), RNG.weibull(1.5, (N // 4, 30)).mean(axis=1))
+    t = x + e
+    assert t.mean() == pytest.approx(2) and t.std() == pytest.approx(5 ** .5)
+    at = np.array([-2., 0, 1, 4, 9])
+    assert t.cdf(at) == pytest.approx(stats.exponnorm(2).cdf(at), abs=1e-5)
+    assert (dg.student(1) + dg.student(1)).cdf(2.) == pytest.approx(.75, abs=1e-5)
+    assert (x * a()).cdf(0) == pytest.approx(.5, abs=1e-6)

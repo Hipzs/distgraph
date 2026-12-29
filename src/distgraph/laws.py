@@ -171,6 +171,7 @@ class Continuous(Law):
         self.family = family      # (nom, paramètres) des autres lois classiques
         self._grid = None
         self.terms = self.factors = self.rule = None      # voir rules.py
+        self.rough = False       # lue sur une table : voir pivot.py
 
     @classmethod
     def make_normal(cls, mu, sigma):

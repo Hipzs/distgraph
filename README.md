@@ -204,7 +204,7 @@ seuil. Sa deuxième sortie est la condition, à brancher sur « Valeur selon un 
 
 Bloc « Loi conditionnelle X | C » : la condition vient d'un autre bloc. Si elle n'a aucun lien avec X, le bloc le dit. Le résultat est un **nouveau tirage**, indépendant de `x`. Pour « et », multiplie les
 conditions ; pour « ou », prends leur maximum. Exact si `x` est discrète, si la condition ne porte que sur `x`,
-ou pour une égalité entre gaussiennes ; sinon simulé, en ne gardant que les tirages où la condition est vraie.
+pour une égalité entre gaussiennes, ou si `x` et la condition ne partagent qu'une variable continue (`x > y`, `x + y > 2`) ; sinon simulé, en ne gardant que les tirages où la condition est vraie.
 « Valeur selon un événement » fait l'inverse : il construit Y à partir de sa loi sachant X.
 
 ### Deux variables ensemble
@@ -346,8 +346,9 @@ Chaque résultat indique sa méthode (`.exact` en Python).
 | Gaussienne complexe : sommes, module, module carré, parties ; phase si centrée | exact |
 | Module constant + bruit gaussien complexe centré : module, module carré, sommes de modules carrés | exact |
 | Sommes de gamma ou d'exponentielles de même échelle, donc de \|z\|² centrés | exact |
-| Sommes et différences d'uniformes, d'exponentielles et de gamma de forme 1 à 3, comparaison de deux d'entre elles ; produits d'uniformes positives | exact, par une règle apprise (voir plus bas), sinon simulé |
-| Autres sommes ou produits de continues, tirage continu partagé hors combinaison de gaussiennes, `max(X, 0)` avec X continue | simulé, 200 000 tirages (moins pour les grands vecteurs) |
+| Sommes et différences d'uniformes, d'exponentielles et de gamma de forme 1 à 3, comparaison de deux d'entre elles ; produits d'uniformes positives | exact, par une règle apprise (voir plus bas), sinon par une intégrale |
+| Somme, produit ou quotient de deux lois continues indépendantes ; `given` quand X et la condition ne partagent qu'une variable continue | exact, par une intégrale calculée numériquement (`pivot.py`) ; simulé si elle n'est pas assez précise |
+| Tirage continu partagé hors combinaison de gaussiennes, `max(X, 0)` avec X continue | simulé, 200 000 tirages (moins pour les grands vecteurs) |
 | Calcul discret trop gros | simulé |
 
 « Exact » veut dire sans simulation, à la précision numérique près. Un moment qui n'existe pas
@@ -359,7 +360,7 @@ Le bouton **Développer le calcul** d'un bloc (`.derivation()` en Python) montre
 départ, convolution, changement de variable, intégrales, densité, espérance et variance. Le résultat
 est comparé à celui du moteur ; en cas de désaccord, rien n'est affiché.
 
-Quand un bloc additionne ou multiplie des lois que le moteur ne sait que simuler, SymPy cherche la
+Quand un bloc additionne ou multiplie des lois sans formule connue, SymPy cherche la
 répartition **avec des lettres à la place des nombres**. La formule est comparée à une simulation,
 puis gardée avec ses conditions de validité (l'ordre des paramètres). Le moteur la réutilise ensuite
 sans SymPy, seulement pour des entrées indépendantes. `regles.json` contient les formes courantes ;
@@ -376,7 +377,7 @@ git push
 Les tests vérifient chaque règle avant la mise en ligne. Sur le site web, un bouton lance la recherche
 et la règle dure le temps de la visite.
 
-Au plus 4 paramètres par règle. Sans forme simple (produit d'exponentielles, par exemple), le bloc reste simulé.
+Au plus 4 paramètres par règle. Sans forme simple (produit d'exponentielles, par exemple), le bloc garde son intégrale.
 
 ## Utiliser l'interface
 

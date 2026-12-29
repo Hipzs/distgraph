@@ -253,8 +253,8 @@ def test_a_correlation_that_does_not_exist_is_refused():
 def test_simulated_quantiles_and_correlations_know_their_error():
     exact = _run(RATIO + [("t", "threshold", {"p": 1e-4})], "a>q:0 b>q:1 q>t", "t")
     assert exact["exact"] and exact["mean"] == pytest.approx(9999)
-    q = _run([("a", "student", {"df": 1}), ("r", "repeat", {"agg": "mean", "n": 4}), ("t", "threshold", {"p": 1e-4})], "a>r r>t", "t")
-    assert 100 < q["stderr"] < 4000 and abs(q["mean"] - 3183) < 4 * q["stderr"]
+    q = _run([("a", "student", {"df": 1}), ("r", "repeat", {"agg": "sum_top", "k": 1, "n": 4}), ("t", "threshold", {"p": 1e-4})], "a>r r>t", "t")          # le plus grand de quatre
+    assert not q["exact"] and 400 < q["stderr"] < 9000 and abs(q["mean"] - 12732) < 4 * q["stderr"]
     j = _run([("x", "normal", {}), ("y", "formula", {"formula": "A^3"}), ("j", "joint", {})], "x>y x>j:0 y>j:1", "j")["versus"]
     assert .0015 < j["stderr"] < .003 and j["explained"][0] > .999
 

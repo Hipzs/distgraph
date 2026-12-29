@@ -51,8 +51,11 @@ def test_discrete():
 
 
 def test_simulated_and_mixed():
+    x = normal()
+    s = of(x * normal() + x)            # le même tirage deux fois : simulé
+    assert not s["exact"] and s["skew"] == pytest.approx(0, abs=.15)
     p = of(normal() * normal())
-    assert not p["exact"] and p["kurtosis"] == pytest.approx(9, rel=.1) and p["skew"] == pytest.approx(0, abs=.15)
+    assert p["exact"] and p["kurtosis"] == pytest.approx(9, rel=.01) and p["skew"] == pytest.approx(0, abs=.15)
     m = of(maximum(normal(), 0))
     assert [round(x, 6) for x, _ in m["atoms"]] == [0] and m["atoms"][0][1] == pytest.approx(.5, abs=.01) and m["entropy"] is None
     assert max(m["pdf"]) < .5

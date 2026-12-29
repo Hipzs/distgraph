@@ -65,7 +65,8 @@ def test_discrete_simulated_and_errors():
     assert s.mean() == 5 and prob(die() > s) == pytest.approx(1 / 6)
     t = threshold(die(), 0.2, "below")
     assert t.mean() == 2 and prob(die() < t) == pytest.approx(1 / 6)
-    x = exponential() * exponential()
+    y = exponential()
+    x = y * exponential() + y
     s = threshold(x, 0.01)
     assert not s.exact and prob(x > s) == pytest.approx(0.01, rel=0.1)
     with pytest.raises(ValueError, match="trop faible"):

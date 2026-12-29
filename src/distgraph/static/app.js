@@ -2312,7 +2312,7 @@ function developing(n, r) {
   if (r.learn && !tried.has(ruleOf(r))) {
     const find = el("button", { disabled: learning }, learning ? "Recherche de la formule…" : "Chercher la formule exacte");
     find.onclick = () => learn(n.id);
-    out.push(el("p", {}, "Le moteur ne connaît pas encore ce calcul. SymPy peut chercher sa formule : elle sera vérifiée, puis réutilisée."), find);
+    out.push(el("p", {}, r.exact ? "La loi est calculée par une intégrale. SymPy peut chercher sa densité écrite sans intégrale : elle sera vérifiée, puis réutilisée." : "Le moteur ne connaît pas encore ce calcul. SymPy peut chercher sa formule : elle sera vérifiée, puis réutilisée."), find);
   }
   out.push(el("h2", {}, "Développement"));
   if (q.result) {

@@ -74,13 +74,14 @@ def test_learning_is_kept_on_disk(tmp_path, monkeypatch):
     path = tmp_path / "sub" / "regles.json"
     rules.load(path)
     rv = uniform(0, 1) + exponential(2)
-    assert not rv.law().exact
+    assert rv.law().exact and rv.law().rule is None          # une intégrale, en attendant la densité écrite
     body = {"key": "U G1", "values": [1, 2]}
     assert json.loads(handle_json("/api/learn", json.dumps(body))) == {"ok": {"learned": True, "push": False}}
     exact_and_right(uniform(0, 1) + exponential(2))
+    assert (uniform(0, 1) + exponential(2)).law().rule
     monkeypatch.setattr(rules, "_rules", {})
     rules.load(path)
-    assert (uniform(0, 1) + exponential(2)).law().exact
+    assert (uniform(0, 1) + exponential(2)).law().rule
     path.write_text("abîmé")
     rules.load(path)
 
@@ -152,7 +153,7 @@ def test_api_marks_what_can_be_learned():
     four = [node(f"u{k}", "uniform", a=0, b=k) for k in (1, 2.2, 3.1, 4.7)]
     graph = {"nodes": [*four, node("s", "add")], "edges": [{"from": n["id"], "to": "s", "port": 0} for n in four]}
     r = json.loads(handle_json("/api/evaluate", json.dumps({"graph": graph})))["ok"]["results"]["s"]
-    assert not r["exact"] and r["learn"] == {"key": "U U U U", "values": [4.7, 3.1, 2.2, 1]}
+    assert r["exact"] and r["learn"] == {"key": "U U U U", "values": [4.7, 3.1, 2.2, 1]}
     graph["edges"] = graph["edges"][:2]
     out = json.loads(handle_json("/api/derive", json.dumps({"graph": graph, "node": "s"})))["ok"]
     assert out["steps"][0]["title"] == "Lois de départ"

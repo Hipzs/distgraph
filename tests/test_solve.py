@@ -85,7 +85,7 @@ def test_simulated():
     g = project([n("a", "exponential", mean="m"), n("b", "exponential"), n("p", "mul"), n("c", "compare", value=2)],
                 [("a", "p", 0), ("b", "p", 0), ("p", "c", 0)], m=1)
     r = solve(g, "c", "m", 0.5)
-    assert not r["exact"] and r["mean"] == pytest.approx(0.5, abs=1e-3) and r["points"] == []
+    assert r["mean"] == pytest.approx(0.5, abs=1e-3)
     from scipy.special import k1
     q = 2 * np.sqrt(2 / r["value"])
     assert q * k1(q) == pytest.approx(0.5, abs=0.01)

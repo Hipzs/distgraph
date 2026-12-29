@@ -52,7 +52,7 @@ Une action terminée passe dans « Déjà fait » et perd son numéro ; les autr
 
 ### Calculs et blocs
 
-- **Loi conditionnelle calculée** : la loi de X sachant la condition s'écrit elle-même, et X > Y ou X + Y > 2 se calculent sans simulation. Diviser par une loi continue aussi.
+- **Loi conditionnelle calculée** : la loi de X sachant la condition s'écrit elle-même, et X > Y ou X + Y > 2 se calculent sans simulation. La densité est écrite en entier. Sommes, produits et quotients de lois continues indépendantes aussi.
 - **Loi conditionnelle à un seuil** : la condition se règle dans le bloc, et sa deuxième sortie la donne à d'autres blocs. Un avertissement signale une condition sans lien avec X.
 - **Formule libre** : un bloc où tu écris ta propre formule, par exemple `P*V/(R*T)`, au lieu d'enchaîner dix blocs.
 - **Brancher son propre calcul** : coller les résultats de son calcul, point par point, dans « Fonction donnée par points ». Un programme extérieur ne se branche pas.

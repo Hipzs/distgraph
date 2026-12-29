@@ -105,16 +105,17 @@ def weigh(law, chance):
     return Continuous(F, law.lo, law.hi, cost=law.cost), total
 
 
-def blend(law, given, cuts=()):
-    """Loi de Y quand given(s) est la loi de Y sachant S = s. `cuts` : valeurs de S où elle change d'un coup."""
+def blend(law, given):
+    """Loi de Y quand given(s) est la loi de Y sachant S = s."""
     for step in (1.0, .25):         # plus serré seulement s'il le faut : une loi uniforme fait des coudes
-        out = _blend(law, given, cuts, step)
+        out = _blend(law, given, step)
         if out is not None:
             return out
     return None
 
 
-def _blend(law, given, cuts, step):
+def _nodes(law, step, cuts=()):
+    """(valeurs de S, poids fins, poids grossiers)."""
     ends = np.arange(-31, 31 + step, step)
     if len(cuts):
         spots = _spot(law, np.array(cuts, float))
@@ -124,8 +125,12 @@ def _blend(law, given, cuts, step):
     t = (ends[:-1, None] + half * (1 + X)).ravel()
     slope = expit(t) * expit(-t)
     fine, few = ((half * w).ravel() * slope for w in (W, W_FEW))
-    fine, few = fine / fine.sum(), few / few.sum()
-    laws = [given(float(s)) for s in law.quantile(expit(t))]
+    return law.quantile(expit(t)), fine / fine.sum(), few / few.sum()
+
+
+def _blend(law, given, step):
+    s, fine, few = _nodes(law, step)
+    laws = [given(float(v)) for v in s]
     if all(isinstance(l, Discrete) for l in laws):          # un événement : seule sa probabilité change
         if any(set(l.values) - {0.0, 1.0} for l in laws):
             return None
@@ -133,16 +138,85 @@ def _blend(law, given, cuts, step):
         return None if abs(p @ (fine - few)) > 1e-3 else Discrete([1, 0], [float(p @ fine), float((1 - p) @ fine)])
     if not all(isinstance(l, Continuous) for l in laws):
         return None
+    some = expit(np.linspace(-27, 27, 31))
+    return _table(np.concatenate([l.quantile(some) for l in laws[::12]]),
+                  lambda z: (np.array([l.cdf(z) for l in laws]).T, np.array([l.sf(z) for l in laws]).T), fine, few, 1e-3,
+                  min(l.lo for l in laws), max(l.hi for l in laws))
 
+
+def combine(op, a, b):
+    """Loi de A + B, A · B ou A / B, indépendantes : l'intégrale porte sur les valeurs de B."""
+    if op != "div" and (a.cost > b.cost or a.cost == b.cost and _width(a, op) < _width(b, op)):
+        a, b = b, a             # B : la plus resserrée, pour que l'intégrale reste douce
+    if a.cost > 8:
+        return None
+    a = _quick(a)
+    for step, most in ((1.0, 1e-4), (.25, 1e-3)):
+        out = _combine(op, a, b, step, most)
+        if out is not None:
+            return out
+    return None
+
+
+def _quick(law):
+    """La même loi, lue sur une table serrée quand sa répartition est lente à calculer (bêta, Student…)."""
+    if law.normal or law.gamma or law.rough or law.family and law.family[0] == "uniform":
+        return law
+    x = np.unique(law.quantile(expit(np.linspace(-34, 34, 3001))))
+    t = _spot(law, x)
+    ok = np.isfinite(t)
+    if ok.sum() < 1000:
+        return law
+    x, t = x[ok], np.maximum.accumulate(t[ok])
+    curve = PchipInterpolator(x, t)
+
+    def read(v, sign):
+        v = np.asarray(v, float)
+        return np.where(v < x[0], float(sign < 0), np.where(v > x[-1], float(sign > 0), expit(sign * curve(np.clip(v, x[0], x[-1])))))
+    out = Continuous(lambda v: read(v, 1), law.lo, law.hi, S=lambda v: read(v, -1))
+    out.quantile = law.quantile
+    return out
+
+
+def _width(law, op):
+    q = law.quantile(np.array([.01, .5, .99]))
+    return (q[2] - q[0]) / (1 if op == "add" else max(abs(q[1]), 1e-300))
+
+
+def _combine(op, a, b, step, most):
+    s, fine, few = _nodes(b, step, [0.0] if op != "add" and b.lo < 0 < b.hi else [])
+    ok = s != 0
+    s, fine, few = s[ok], fine[ok], few[ok]
+    down = s < 0 if op != "add" else np.zeros(len(s), bool)
+    back = {"add": np.subtract, "mul": np.divide, "div": np.multiply}[op]
+    ahead = {"add": np.add, "mul": np.multiply, "div": np.divide}[op]
+
+    def sides(z):
+        x = back(z[:, None], s)
+        F, S = a.cdf(x), a.sf(x)
+        return (np.where(down, S, F), np.where(down, F, S)) if down.any() else (F, S)
+    with np.errstate(all="ignore"):
+        start = ahead(a.quantile(expit(np.linspace(-27, 27, 41)))[:, None], s[::8]).ravel()
+        corners = ahead(*np.meshgrid([a.lo, a.hi], [b.lo, b.hi]))
+    corners = np.where(np.isnan(corners), 0, corners)
+    lo, hi = float(corners.min()), float(corners.max())
+    if op == "div" and b.lo < 0 < b.hi:
+        lo, hi = -np.inf, np.inf
+    return _table(start, sides, fine, few, most, lo, hi, peak=op != "add" and lo < 0 < hi)
+
+
+def _table(z, sides, fine, few, most, lo, hi, peak=False):
+    """Lit la loi sur 1 200 points bien placés. `sides(z)` : P(Y ≤ z | s) et P(Y > z | s), une colonne par valeur de S.
+    `peak` : la densité peut monter à l'infini en 0 (produit de deux lois qui changent de signe)."""
     def mixed(z):
-        F, S = np.array([l.cdf(z) for l in laws]), np.array([l.sf(z) for l in laws])
-        if np.abs((fine - few) @ F).max() > 1e-3:
+        F, S = sides(z)
+        if np.abs(F @ (fine - few)).max() > most:
             return None
         with np.errstate(divide="ignore"):
-            return np.log(fine @ F) - np.log(fine @ S)
-    some = expit(np.linspace(-27, 27, 31))
-    z = np.unique(np.concatenate([l.quantile(some) for l in laws[::12]]))
-    z = z[np.isfinite(z)]
+            return np.log(F @ fine) - np.log(S @ fine)
+    z = np.unique(z[np.isfinite(z)])
+    if len(z) > 500:
+        z = z[np.linspace(0, len(z) - 1, 500).astype(int)]
     for even in (True, False):          # un premier passage place les points, le second calcule la table
         s = mixed(z)
         if s is None:
@@ -153,13 +227,16 @@ def _blend(law, given, cuts, step):
             return None
         if even:
             z = np.unique(np.interp(np.linspace(s[0], s[-1], 1201), np.maximum.accumulate(s), z))
-    curve, lo, hi = PchipInterpolator(z, np.maximum.accumulate(s)), z[0], z[-1]
+            if peak:
+                near = np.abs(z).max() * 2.0 ** -np.arange(0, 60, .5)
+                z = np.unique(np.concatenate([z, -near, [0], near]))
+                z = z[(z >= -np.abs(z).max()) & (z > lo) & (z < hi)]
+    curve, left, right = PchipInterpolator(z, np.maximum.accumulate(s)), z[0], z[-1]
 
-    def F(v):
+    def read(v, sign):
         v = np.asarray(v, float)
-        return np.where(v < lo, 0.0, np.where(v > hi, 1.0, expit(curve(np.clip(v, lo, hi)))))
-
-    def S(v):
-        v = np.asarray(v, float)
-        return np.where(v < lo, 1.0, np.where(v > hi, 0.0, expit(-curve(np.clip(v, lo, hi)))))
-    return Continuous(F, max(lo, min(l.lo for l in laws)), min(hi, max(l.hi for l in laws)), S=S)
+        out = expit(sign * curve(np.clip(v, left, right)))
+        return np.where(v < left, float(sign < 0), np.where(v > right, float(sign > 0), out))
+    out = Continuous(lambda v: read(v, 1), lo, hi, S=lambda v: read(v, -1))
+    out.rough = True            # la table s'arrête vers 10^-12 : plus loin, le moteur préfère un tirage d'événements rares
+    return out

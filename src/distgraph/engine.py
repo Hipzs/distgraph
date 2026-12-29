@@ -70,7 +70,31 @@ def _by_rule(f, a, b):
     try:
         return f(a, b)
     except rules.Unknown as e:
-        raise Learnable(e.form) if e.form else NotExact from None
+        out = _by_integral("add" if f is rules.total else "mul", a, b)
+        if out is None:
+            raise Learnable(e.form) if e.form else NotExact from None
+        out.form = e.form or getattr(a, "form", None) or getattr(b, "form", None)          # SymPy peut encore chercher une densité
+        if f is rules.total and (ta := rules.terms_of(a)) and (tb := rules.terms_of(b)):
+            out.terms = ta[0] + tb[0], ta[1] + tb[1]
+        return out
+
+
+MAX_REPEAT = 64             # tirages additionnés un à un par doublements
+MAX_INTEGRALS = 12          # intégrales enchaînées pour une même loi
+
+
+def _by_integral(op, a, b):
+    """Somme, produit ou quotient de deux lois continues indépendantes, ou None si l'intégrale n'est pas assez précise."""
+    deep = max(getattr(a, "deep", 0), getattr(b, "deep", 0)) + 1
+    out = pivot.combine(op, a, b) if deep <= MAX_INTEGRALS else None
+    if out is None:
+        return None
+    out.deep = deep
+    if op != "div":
+        (m, s), (n, t) = (a.mean, a.std), (b.mean, b.std)
+        out._mean = m + n if op == "add" else m * n
+        out._std = float(np.hypot(s, t)) if op == "add" else float(np.sqrt((s * t) ** 2 + (s * n) ** 2 + (t * m) ** 2))
+    return out
 
 
 class OutOfRange(IndexError, ValueError):
@@ -1064,7 +1088,8 @@ class ExactSolver:
 
     def learnable(self, node):
         """Forme (clé, valeurs) dont la règle manque pour ce nœud simulé, ou None."""
-        return getattr(self.failed.get((node, frozenset())), "form", None)
+        key = node, frozenset()
+        return getattr(self.failed.get(key) or self.memo.get(key), "form", None)
 
     def _solve(self, node, env):
         if node.op == "source":
@@ -1615,6 +1640,9 @@ def _affine(l, a, b):
         return Continuous.make_gamma(l.gamma[0], a * l.gamma[1])
     if l.normal:
         return Continuous.make_normal(a * l.normal[0] + b, abs(a) * l.normal[1])
+    if l.family and l.family[0] == "uniform":           # reste une loi uniforme
+        lo, hi = sorted(a * v + b for v in l.family[1])
+        return Continuous.from_scipy(stats.uniform(lo, hi - lo))
     F = (lambda x: l.F((x - b) / a)) if a > 0 else (lambda x: 1 - l.F((x - b) / a))
     lo, hi = sorted((a * l.lo + b, a * l.hi + b))
     known = l._mean is not None
@@ -1623,6 +1651,7 @@ def _affine(l, a, b):
                      S=(lambda x: l.F((x - b) / a)) if a < 0 else (lambda x: l.S((x - b) / a)) if l.S else None)
     terms = rules.terms_of(l)
     out.terms = terms and rules.scaled(terms, a, b)
+    out.rough = l.rough
     return out
 
 
@@ -1733,10 +1762,12 @@ def _compare(op, a, b):
         return Discrete.point(0)
     if isinstance(b, Discrete):
         p = float((a.sf(b.values) * b.probs).sum())
-        if p < 1e-12 and not a.S and b.values.min() < a.hi:       # 1 − F n'a plus de chiffre juste ici
+        if p < 1e-12 and (a.rough or not a.S) and b.values.min() < a.hi:       # 1 − F n'a plus de chiffre juste ici
             raise NotExact
     elif isinstance(a, Discrete):
         p = float((b.cdf(a.values) * a.probs).sum())
+        if p < 1e-12 and b.rough and a.values.max() > b.lo:
+            raise NotExact
     elif a.normal and b.normal:
         # Du côté de la queue : une chance sur 10^20 reste exacte.
         p = float(_add(b, _affine(a, -1, 0)).cdf(0))
@@ -2034,7 +2065,7 @@ def _over_continuous(a, b):
         s = a.normal[1] / b.normal[1]
         d = cauchy(0, s)
         return Continuous(d.cdf, -np.inf, np.inf, mean=np.nan, std=np.nan, family=("cauchy", (s,)), S=d.sf)
-    out = pivot.blend(b, lambda v: _affine(a, 1 / v, 0) if v else Discrete.point(0), cuts=[0.0] if b.lo < 0 < b.hi else [])
+    out = _by_integral("div", a, b)
     if out is None:
         raise NotExact
     return out
@@ -2092,6 +2123,14 @@ def _repeat(l, n, agg, k):
                 out = _noncentral(n * k, n * energy, v)
             elif isinstance(l, Continuous) and n <= len(rules.LETTERS):
                 out = reduce(_add, [l] * n)
+            elif isinstance(l, Continuous) and n <= MAX_REPEAT:
+                out, power, m = None, l, n
+                while m:                # 13 = 8 + 4 + 1 : quelques doublements suffisent
+                    if m & 1:
+                        out = power if out is None else _add(out, power)
+                    m >>= 1
+                    if m:
+                        power = _add(power, power)
             else:
                 raise NotExact
             return _affine(out, 1 / n, 0) if agg == "mean" else out

@@ -316,7 +316,7 @@ class Graph:
                         out[i] |= {"std": None, "no_std": True} | ({} if law.exact else {"std_error": None})
                     if no_mean:
                         out[i] |= {"mean": None, "no_mean": True} | ({"expectation": ""} if law.exact else {"stderr": None})
-                form = None if law.exact else self.solver.learnable(self._built[i])
+                form = self.solver.learnable(self._built[i])
                 if form:
                     out[i]["learn"] = {"key": form[0], "values": form[1]}
                 if literal and law.exact:
