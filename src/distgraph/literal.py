@@ -719,6 +719,8 @@ def _gap(a, b):
 def _below(l, s):
     """P(X < s), les différences écrites dans le bon ordre."""
     kind, *p = l
+    if kind == "uniform" and _symbols(l) | s.free_symbols:
+        return rf"\frac{{{_gap(tex(s), p[0])}}}{{{_gap(tex(p[1]), p[0])}}}"
     if kind not in ("normal", "lognormal") or not p[0].free_symbols and not p[1].free_symbols:
         return cdf(l, s)
     gap, d = _gap(tex(s) if kind == "normal" else rf"\ln {_wrapped(tex(s))}", p[0]), sp.sqrt(p[1])
@@ -728,7 +730,16 @@ def _below(l, s):
 
 
 def _above(l, s):
+    if l[0] == "uniform" and _symbols(l) | s.free_symbols:
+        return rf"\frac{{{_gap(tex(l[2]), s)}}}{{{_gap(tex(l[2]), l[1])}}}"
     return "1-" + _below(l, s) if l[0] in ("normal", "lognormal") else tail(l, s)
+
+
+def _mass(l, low, high):
+    """P(low < X < high) ; None : pas de borne de ce côté, ou pas de forme connue pour le résultat."""
+    if cdf(l) is None or low is None and high is None:
+        return None
+    return _above(l, low) if high is None else _below(l, high) if low is None else f"{_below(l, high)}-{_wrapped(_below(l, low))}"
 
 
 def _density(l):
@@ -771,6 +782,8 @@ def _conditional(node, solver):
     around = _equals(p) if p is not None else ""
     if isinstance(out, Discrete):
         return {"lines": [rf"P(X=x \mid {c}) = \frac{{P({c} \mid X=x) \, P(X=x)}}{{P({c})}}", *([f"P({c})" + around] if around else [])] + more, "expectation": ""}
+    if how == "weight" and base and _density(base) and (seen := Letters(solver).seen(x, cond)):
+        return {"lines": [rf"f(x \mid {c}) = {_divided(_density(base), f'P({c})')} \, {seen}", f"P({c})" + around] + more, "expectation": ""}
     if how == "weight":
         return {"lines": [rf"f(x \mid {c}) = \frac{{P({c} \mid X=x) \, f_X(x)}}{{P({c})}}", *([f"P({c})" + around] if around else [])] + more, "expectation": ""}
     if how != "region":
@@ -788,14 +801,140 @@ def _conditional(node, solver):
         if base[0] == "gamma" and base[1] == 1 and high is None:
             m = base[2]
             return {"lines": [rf"f(x \mid {c}) = {'' if m == 1 else rf'{chr(92)}frac{{1}}{{{tex(m)}}} '}e^{{-{_gap('x', low) if m == 1 and low == 0 else rf'{chr(92)}left({_gap("x", low)}{chr(92)}right)' if m == 1 else rf'{chr(92)}frac{{{_gap("x", low)}}}{{{tex(m)}}}'}}},\; {where}", rf"P({c}) = {tail(base, low)}" + around] + more, "expectation": ""}
-        mass = None if (f := cdf(base)) is None else _above(base, low) if high is None else _below(base, high) if low is None else f"{_below(base, high)}-{_wrapped(_below(base, low))}"
+        mass = _mass(base, low, high)
         top = _density(base)
         if mass and top:
             return {"lines": [rf"f(x \mid {c}) = {_divided(top, _wrapped(mass))},\; {where}", rf"P({c}) = {mass}" + around] + more, "expectation": ""}
     top = _density(base) if base else None
+    hole = _bounds(cond, x, solver, no=True) if len(region) == 2 else None          # hors de deux valeurs : le contraire d'« entre »
+    if base and top and hole and None not in hole and (mass := _mass(base, *hole)):
+        mass = f"1-{_wrapped(mass)}"
+        return {"lines": [rf"f(x \mid {c}) = {_divided(top, _wrapped(mass))},\; {where}", rf"P({c}) = {mass}" + around] + more, "expectation": ""}
     if top is None and not values_of(x):
         top = (density(support) or ("",))[0]
     return {"lines": [rf"f(x \mid {c}) = \frac{{1}}{{P({c})}} \cdot {top or 'f_X(x)'},\; {where}", f"P({c})" + around] + more, "expectation": ""}
+
+
+class Letters:
+    """Ce que « Comment c'est calculé » écrit avec les lettres des variables. Chaque méthode rend None quand aucune lettre n'intervient."""
+
+    def __init__(self, solver):
+        self.solver, self.exact = solver, solver.solver
+
+    def read(self, n):
+        """(texte, valeur) d'une entrée constante."""
+        l = self.solver.law(n)
+        return (tex(l[1]), float(self.exact.law(n).values[0])) if l and l[0] == "const" else None
+
+    def param(self, node, k=0):
+        e = to_sympy(node.literal[1][k]) if node.literal else None
+        return tex(e) if e is not None and e.free_symbols else None
+
+    def size(self, node):
+        """Nombre de tirages."""
+        e = to_sympy(size_of(node.inputs[0])) if node.op == "reduce" else to_sympy(node.literal[1][0])
+        return tex(e) if e.free_symbols else None
+
+    def result(self, node):
+        out = describe_literal(node, self.solver)
+        return out and out["lines"][0]
+
+    def moments(self, node):
+        """(μ, σ²) d'une loi normale, l'un ou l'autre None s'il n'a pas de lettre."""
+        l = self.solver.law(node)
+        return [tex(e) if e.free_symbols else None for e in l[1:]] if l and l[0] == "normal" else [None, None]
+
+    def gap(self, a, b):
+        """(μ, σ²) de A − B, lois normales indépendantes."""
+        la, lb = self.solver.law(a), self.solver.law(b)
+        if not (la and lb and la[0] == lb[0] == "normal"):
+            return [None, None]
+        return [tex(e) if e.free_symbols else None for e in (la[1] - lb[1], la[2] + lb[2])]
+
+    def cut(self, x, p, above=True):
+        """Le seuil dépassé avec la probabilité p."""
+        l = self.solver.law(x)
+        s = l and upper(l, p if above else 1 - p)
+        return tex(s) if s is not None and s.free_symbols else None
+
+    def threshold(self, node):
+        return self.cut(node.inputs[0], to_sympy(node.literal[1][0]), node.params["side"] == "above") if node.literal else None
+
+    def alarm(self, node):
+        return self.cut(node.inputs[0], to_sympy(node.literal[1][0])) if node.literal else None
+
+    def undo(self, node, x):
+        """(« (y − b)/a », « 1/a ») pour Y = a X + b."""
+        def parts(n):
+            if n is x:
+                return sp.Integer(1), sp.Integer(0)
+            l = self.solver.law(n)
+            if l and l[0] == "const":
+                return sp.Integer(0), l[1]
+            (a, b), (c, d) = map(parts, n.inputs)
+            return {"add": (a + c, b + d), "sub": (a - c, b - d), "mul": (a * d + b * c, b * d)}[n.op] if n.op != "div" else (a / d, b / d)
+        a, b = parts(node)
+        if not (a.free_symbols or b.free_symbols):
+            return None
+        back = _gap("y", b)
+        if a == 1:
+            return back, ""
+        inverse, group = sp.simplify(1 / a), back if back == "y" else rf"\left({back}\right)"
+        if a == -1:
+            return "-" + group, ""
+        size = sp.Abs(a)
+        if sp.fraction(sp.together(a))[0] == 1:
+            return f"{_wrapped(tex(inverse))} {group}", _wrapped(tex(sp.Abs(inverse))) + r" \, "
+        if tex(a).startswith("-") and not a.is_Add:
+            return rf"-\frac{{{back}}}{{{tex(-a)}}}", rf"\frac{{1}}{{{tex(size)}}} "
+        return rf"\frac{{{back}}}{{{tex(a)}}}", rf"\frac{{1}}{{{tex(size)}}} "
+
+    def area(self, x, event, region, f):
+        """« ∫ … dx = … » : la probabilité que x rende `event` vrai."""
+        l, law = self.solver.law(x), self.exact.law(x)
+        if len(region) == 2 and (hole := _bounds(event, x, self.solver, no=True)) and None not in hole and region[0][0] <= law.lo and region[1][1] >= law.hi:
+            parts = [self._piece(l, law, f, *ends) for ends in ((None, hole[0]), (hole[1], None))]
+            mass = l and _mass(l, *hole)
+            return None if None in parts else " + ".join(parts) + (f" = 1-{_wrapped(mass)}" if mass else "")
+        bounds = _bounds(event, x, self.solver) if len(region) == 1 else None
+        if not bounds:
+            return None
+        low, high = (b if inside else None for b, inside in zip(bounds, (region[0][0] > law.lo, region[0][1] < law.hi)))
+        out, mass = self._piece(l, law, f, low, high), l and _mass(l, low, high)
+        return out and out + (f" = {mass}" if mass else "")
+
+    @staticmethod
+    def _piece(l, law, f, low, high):
+        ends = [e for e in (low, high) if e is not None]
+        if not any(e.free_symbols for e in ends) and not (l and _symbols(l)):
+            return None
+        edges = l[1:] if l and l[0] == "uniform" else [sp.Float(v) if v % 1 else sp.Integer(int(v)) if math.isfinite(v) else sp.oo if v > 0 else -sp.oo for v in (law.lo, law.hi)]
+        text = lambda e: r"+\infty" if e == sp.oo else r"-\infty" if e == -sp.oo else num(float(e)) if e.is_number else tex(e)
+        return rf"\int_{{{text(edges[0] if low is None else low)}}}^{{{text(edges[1] if high is None else high)}}} {f} \, dx"
+
+    def seen(self, x, cond):
+        """P(condition | X = x) avec Φ, quand tout le reste de la condition est normal."""
+        s = self.solver
+        if cond.op not in ("gt", "ge") or s.law(x) is None:
+            return None
+        own, a, b = s._form(x), *map(s._form, cond.inputs)
+        if not (own and a and b) or len(own[0]) != 1:
+            return None
+        (source, scale), = own[0].items()
+        gap = dict(a[0])
+        for n, k in b[0].items():
+            gap[n] = gap.get(n, 0) - k
+        if source not in gap or any(s.law(n)[0] != "normal" for n in gap):
+            return None
+        slope = sp.simplify(gap.pop(source) / scale)
+        middle = a[1] - b[1] - slope * own[1] + sum(k * s.law(n)[1] for n, k in gap.items())
+        spread = sp.sqrt(sum(k ** 2 * s.law(n)[2] for n, k in gap.items()))
+        if spread == 0 or slope == 0 or not (slope.free_symbols | middle.free_symbols | spread.free_symbols):
+            return None
+        front = "x" if slope == 1 else "-x" if slope == -1 else _wrapped(tex(slope)) + r" \, x"
+        rest = re.sub(r"^- ", "-", tex(middle))
+        inside = front if middle == 0 else front + (rest if rest.startswith("-") else "+" + rest)
+        return rf"\Phi\left({inside if spread == 1 else rf'{chr(92)}frac{{{inside}}}{{{tex(spread)}}}'}\right)"
 
 
 def _wrapped(t):

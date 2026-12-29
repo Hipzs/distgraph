@@ -104,3 +104,34 @@ def test_the_conditional_formula_keeps_the_letters(kind, params, op, first):
 def test_the_letters_survive_a_far_threshold():
     r = letters("normal", {"mu": "m", "sigma": "d"}, ">", k=200)
     assert r"\approx 7{,}401 \cdot 10^{-1963}" in r["literal"]["lines"][1] and r["expected"]["tex"] and r["expected"]["value"] == pytest.approx(r["mean"], rel=1e-9)
+
+
+def steps(nodes, wires, k=11):
+    data = {"nodes": [{"id": i, "type": t, "name": n, "params": p} for i, (t, n, p) in nodes.items()], "edges": [dict(zip(("from", "to"), w.split(":")[0].split(">")), port=int(w.split(":")[1])) for w in wires.split()],
+            "variables": [{"name": n, "value": v} for n, v in (("m", 10), ("d", 2), ("k", k), ("q", 13), ("n", 5), ("p", .05))]}
+    return text(Graph(data).summaries()["g"])
+
+
+Z, W = ("normal", "Attente", {"mu": "m", "sigma": "d"}), ("exponential", "x", {"mean": "m"})
+
+
+@pytest.mark.parametrize("nodes, wires, piece", [
+    ({"x": Z, "g": ("conditional", "g", {"op": ">", "value": "k"})}, "x>g:0", r"P(X > k) = \int_{k}^{+\infty} f_X(x) \, dx = 1-\Phi\left(\frac{k-m}{d}\right) \approx 0{,}3085"),
+    ({"x": Z, "g": ("conditional", "g", {"op": "out", "value": "k", "high": "q"})}, "x>g:0", r"\int_{-\infty}^{k} f_X(x) \, dx + \int_{q}^{+\infty} f_X(x) \, dx = 1-\left(\Phi\left(\frac{q-m}{d}\right)-\Phi\left(\frac{k-m}{d}\right)\right) \approx 0{,}7583"),
+    ({"x": ("uniform", "x", {"a": "d", "b": "q"}), "g": ("conditional", "g", {"op": ">", "value": "k"})}, "x>g:0", r"\int_{k}^{q} f_X(x) \, dx = \frac{q-k}{q-d}"),
+    ({"x": Z, "y": Y, "s": ("add", "Total", {}), "g": ("conditional", "g", {"op": ">", "value": "k"})}, "x>s:0 y>s:0 x>g:0 s>g:1", r"P(\text{Total} > k \mid X=x) = \Phi\left(x-k\right)"),
+    ({"x": W, "g": ("affine", "g", {"a": "k", "b": "m"})}, "x>g:0", r"f_Y(y) = \frac{1}{k} f_X\left(\frac{y-m}{k}\right)"),
+    ({"x": W, "g": ("affine", "g", {"a": "1/k", "b": 1})}, "x>g:0", r"f_Y(y) = k \, f_X\left(k \left(y-1\right)\right)"),
+    ({"x": Z, "y": Y, "g": ("add", "g", {})}, "x>g:0 y>g:0", r"\sigma^2 = \sigma_X^2 + \sigma_Y^2 = d^{2} + 1 = 5"),
+    ({"x": W, "g": ("repeat", "g", {"n": "n", "agg": "max"})}, "x>g:0", "F_X(x)^{n}"),
+    ({"x": Z, "g": ("threshold", "g", {"p": "p"})}, "x>g:0", r"dx = p s = d \Phi^{-1}\left(1 - p\right) + m \approx 13{,}29"),
+    ({"x": W, "g": ("compare", "g", {"op": "<", "value": "k"})}, "x>g:0", r"P = \int_{0}^{k} f_A(x) \, dx = 1-e^{- \frac{k}{m}} \approx 0{,}6671")])
+def test_the_steps_keep_the_letters(nodes, wires, piece):
+    assert piece in steps(nodes, wires)
+
+
+def test_swapping_a_and_b_leaves_other_names_alone():
+    r = run({"x": X, "g": ("compare", "g", {"op": "<", "value": 9})}, "x>g:0")
+    assert "f_A(x)" in text(r)
+    from distgraph.formulas import named
+    assert named(Y and type("N", (), {"dim": 0, "inputs": (1,), "op": "gt"})(), [r"\mu_A + \text{Bruit} + A_{1}"], flipped=True) == [r"\mu_B + \text{Bruit} + A_{1}"]

@@ -4,6 +4,8 @@ Chaque étape a un titre, une phrase et des lignes LaTeX. Rien n'est recalculé 
 """
 from __future__ import annotations
 
+import re
+
 import numpy as np
 
 from .engine import NotExact, _is_event, _reaches
@@ -18,18 +20,34 @@ def step(title, text="", *lines):
     return {"title": title, "text": text, "lines": list(lines)}
 
 
-def method(node, solver):
+class Digits:
+    """Sans variable dans le projet, tout s'écrit en chiffres. Avec des variables, `literal.Letters` prend cette place."""
+
+    def __init__(self, solver):
+        self.read = fixed_in(solver)
+
+    def _none(self, *_):
+        return None
+    param = size = result = threshold = alarm = undo = area = seen = _none
+
+    def moments(self, *_):
+        return None, None
+    gap = moments
+
+
+def method(node, solver, ink=None):
     """Étapes du calcul d'un résultat exact ; liste vide pour une loi de départ ou une règle non décrite."""
+    ink = ink or Digits(solver)
     try:
         if solver.iid(node):
-            return method(node[0], solver)
+            return method(node[0], solver, ink)
         law = solver.law(node)
         if node.op == "versus":
             return _likelihood(node)
         if node.dim or not isinstance(law, (Continuous, Discrete)):
             return []
         rule = RULES.get(node.op)
-        return rule(node, law, solver) if rule else []
+        return rule(node, law, solver, ink) if rule else []
     except NotExact:
         return []
 
@@ -52,6 +70,11 @@ def _between(a, b):
     return rf"\int_{{{num(a) if np.isfinite(a) else r'-\infty'}}}^{{{num(b) if np.isfinite(b) else r'+\infty'}}}"
 
 
+def _letter(text, value):
+    """« = k + 1 ≈ 12 » avec une lettre, « = 12 » sans."""
+    return (f" = {text}" if text else "") + _equals(value)
+
+
 def _area(region, law, f="f_X(x)"):
     """∫ sur chaque intervalle, et sa valeur avec Φ pour une loi normale."""
     region = [(max(a, law.lo), min(b, law.hi)) if not law.normal else (a, b) for a, b in region]
@@ -66,9 +89,9 @@ def _area(region, law, f="f_X(x)"):
 
 
 # --- loi conditionnelle ------------------------------------------------------
-def _given(node, law, solver):
+def _given(node, law, solver, ink):
     x, cond = node.inputs
-    c, long = condition(node, solver)
+    c, long = condition(node, solver, ink.read)
     legend = [long] if long else []
     how, region, p = solver.how.get((x, cond), (None, None, None))
     chance = lambda value: "" if value is None else _equals(value)
@@ -106,13 +129,14 @@ def _given(node, law, solver):
     bayes = rf"f(x \mid {c}) = \frac{{P({c} \mid X=x) \, f_X(x)}}{{P({c})}}"
     if how == "region":
         inside = _interval([(max(a, base.lo), min(b, base.hi)) for a, b in region if max(a, base.lo) < min(b, base.hi)], base)
-        return [step("Probabilité de la condition", "C'est l'aire sous la densité de X, là où la condition est vraie : une intégrale.", rf"P({c}) = {_area(region, base)}" + chance(p), *legend),
+        own = c.replace("X", "x") if re.search(r"(?<![A-Za-z])X(?![A-Za-z])", c) and not re.search(r"\\text\{(?! ou | et )", c) else inside
+        return [step("Probabilité de la condition", "C'est l'aire sous la densité de X, là où la condition est vraie : une intégrale.", rf"P({c}) = {ink.area(x, cond, region, 'f_X(x)') or _area(region, base)}" + chance(p), *legend),
                 step("Formule de Bayes", "Quand X vaut x, la condition est vraie ou fausse à coup sûr : sa probabilité vaut 1 ou 0.", bayes,
-                     rf"P({c} \mid X=x) = 1 \text{{ si }} {inside} \text{{, 0 sinon}}"),
-                step("Résultat", "On garde la densité de X à cet endroit, et on la divise par la probabilité de la condition : l'aire refait 1.", describe(node, solver)[0])] + mean
+                     rf"P({c} \mid X=x) = 1 \text{{ si }} {own} \text{{, 0 sinon}}"),
+                step("Résultat", "On garde la densité de X à cet endroit, et on la divise par la probabilité de la condition : l'aire refait 1.", ink.result(node) or describe(node, solver)[0])] + mean
     if how != "weight":
         return []
-    seen = _chance_at(x, cond, solver)
+    seen = ink.seen(x, cond) or _chance_at(x, cond, solver)
     return [step("Probabilité de la condition", "On intègre sur toutes les valeurs de X : c'est la formule des probabilités totales.",
                  rf"P({c}) = \int P({c} \mid X=x) \, f_X(x) \, dx" + chance(p), *legend),
             step("Formule de Bayes", "Chaque valeur de X compte plus ou moins, selon la chance qu'elle donne à la condition.", bayes,
@@ -120,7 +144,7 @@ def _given(node, law, solver):
 
 
 # --- opérations --------------------------------------------------------------
-def _by_cases(node, law, solver):
+def _by_cases(node, law, solver, ink):
     """Entrées liées : tout est calculé pour chaque valeur du tirage commun S."""
     s = solver._shared(node, {})
     name = solver.names.get(s)
@@ -129,18 +153,18 @@ def _by_cases(node, law, solver):
     if isinstance(known, Continuous) and _is_event(node):
         region = solver._region(node, s)
         if region is not None:
-            return [step("Intégrale", who + " On intègre la densité de S là où l'événement est vrai.", "P = " + _area(region, known, "f_S(x)") + _equals(law.mean))]
+            return [step("Intégrale", who + " On intègre la densité de S là où l'événement est vrai.", "P = " + (ink.area(s, node, region, "f_S(x)") or _area(region, known, "f_S(x)")) + _equals(law.mean))]
     one = "P(Z=z" if isinstance(law, Discrete) else r"P(Z \le z"
     return [step("Probabilités totales", who + " On calcule pour chaque valeur de S, puis on additionne.", rf"{one}) = \sum_s P(S=s) \, {one} \mid S=s)")]
 
 
-def _arithmetic(node, law, solver):
-    line = scaled(node, fixed_in(solver))
+def _arithmetic(node, law, solver, ink):
+    line = scaled(node, ink.read)
     if isinstance(law, Discrete) and law.is_point:
         return []
     if line:
-        _, a, b, text = line
-        back, front = undo(a, b)
+        x, a, b, text = line
+        back, front = ink.undo(node, x) or undo(a, b)
         if isinstance(law, Discrete):
             return [step("Changement de variable", "Chaque valeur de X donne une seule valeur de Y : les probabilités ne changent pas.", rf"P(Y=y) = P\left(X={back}\right)")]
         return [step("Changement de variable", "On écrit la condition sur Y comme une condition sur X.", rf"F_Y(y) = P\left({text} \le y\right) = " + (rf"F_X\left({back}\right)" if a > 0 else rf"1-F_X\left({back}\right)")),
@@ -150,17 +174,17 @@ def _arithmetic(node, law, solver):
     if not linked or isinstance(law, Continuous) and law.normal:
         laws = [solver.law(i) for i in node.inputs]
     if isinstance(law, Continuous) and law.normal and op in ("add", "sub") and all(isinstance(l, Continuous) and l.normal for l in laws):
-        sign = "+" if op == "add" else "-"
+        sign, (mu, var) = "+" if op == "add" else "-", ink.moments(node)
         if n > 2:
-            both = r"\mu = \sum_i \mu_i" + _equals(law.mean), r"\sigma^2 = \sum_i \sigma_i^2" + (r" + 2 \sum_{i<j} \text{Cov}(X_i, X_j)" if linked else "") + _equals(law.normal[1] ** 2)
+            both = r"\mu = \sum_i \mu_i" + _letter(mu, law.mean), r"\sigma^2 = \sum_i \sigma_i^2" + (r" + 2 \sum_{i<j} \text{Cov}(X_i, X_j)" if linked else "") + _letter(var, law.normal[1] ** 2)
         else:
-            both = rf"\mu = \mu_X {sign} \mu_Y" + _equals(law.mean), r"\sigma^2 = \sigma_X^2 + \sigma_Y^2" + (rf" {sign} 2 \, \text{{Cov}}(X,Y)" if linked else "") + _equals(law.normal[1] ** 2)
+            both = rf"\mu = \mu_X {sign} \mu_Y" + _letter(mu, law.mean), r"\sigma^2 = \sigma_X^2 + \sigma_Y^2" + (rf" {sign} 2 \, \text{{Cov}}(X,Y)" if linked else "") + _letter(var, law.normal[1] ** 2)
         if linked:
             return [step("Combinaison de lois normales", "Les entrées ont un tirage en commun : leur covariance compte. Le résultat reste une loi normale.", *both)]
         return [step("Convolution", "Les entrées sont indépendantes : on intègre sur tous les couples qui donnent z.", _convolution(op, n)),
                 step("Résultat de l'intégrale", "Avec des lois normales, elle donne encore une loi normale.", *both)]
     if linked:
-        return _by_cases(node, law, solver)
+        return _by_cases(node, law, solver, ink)
     discrete = [isinstance(l, Discrete) for l in laws]
     if all(discrete):
         back = {"add": "Y=z-x", "sub": "Y=x-z", "mul": r"x \cdot Y=z", "div": r"x/Y=z"}[op]
@@ -168,7 +192,7 @@ def _arithmetic(node, law, solver):
         return [step("Convolution" if op in ("add", "sub") else "Probabilités totales", text + (" On ajoute les entrées une par une." if n > 2 else ""), rf"P(Z=z) = \sum_x P(X=x) \, P({back})")]
     if any(discrete):
         if n == 2 and discrete[0] and laws[0].is_point:          # c / X
-            c = num(laws[0].values[0])
+            c = (ink.read(node.inputs[0]) or [num(laws[0].values[0])])[0]
             return [step("Changement de variable", "Y = c / X : on passe de X à Y, puis on dérive.", rf"f_Y(y) = f_X\left(\frac{{{c}}}{{y}}\right) \left|\frac{{d}}{{dy}} \frac{{{c}}}{{y}}\right|")]
         return [step("Probabilités totales", "Une entrée prend des valeurs séparées : on calcule pour chacune, puis on additionne.", r"P(Z \le z) = \sum_d P(D=d) \, P(Z \le z \mid D=d)")]
     title = {"add": "Convolution", "sub": "Convolution", "mul": "Intégrale du produit", "div": "Intégrale du quotient"}[op]
@@ -181,7 +205,7 @@ def _convolution(op, n):
     return r"f_Z(z) = \int " + {"add": r"f_X(x) \, f_Y(z-x) \, dx", "sub": r"f_X(x) \, f_Y(x-z) \, dx", "mul": r"\frac{1}{|x|} \, f_X(x) \, f_Y\left(\frac{z}{x}\right) dx", "div": r"|y| \, f_X(z y) \, f_Y(y) \, dy"}[op]
 
 
-def _compare(node, law, solver):
+def _compare(node, law, solver, ink):
     if law.is_point:
         return []
     if _linked(node):
@@ -189,7 +213,7 @@ def _compare(node, law, solver):
         if a and b and node.op != "eq":
             return [step("Loi de la différence", "A et B ont un tirage en commun, et leur différence D est une loi normale. L'intégrale de sa densité s'écrit avec Φ.",
                          r"P = \int_0^{+\infty} f_D(x) \, dx = \Phi\left(\frac{\mu_D}{\sigma_D}\right)" + _equals(law.mean), "D = A-B")]
-        return _by_cases(node, law, solver)
+        return _by_cases(node, law, solver, ink)
     laws = [solver.law(i) for i in node.inputs]
     if node.op == "eq" or all(isinstance(l, Discrete) for l in laws):
         return [step("Somme", "On additionne les probabilités de tous les cas où c'est vrai.")]
@@ -198,31 +222,31 @@ def _compare(node, law, solver):
         if isinstance(l, Discrete) and l.is_point:
             c, name = float(l.values[0]), "BA"[i]
             region = [(-np.inf, c)] if i == 0 else [(c, np.inf)]
-            return [step("Intégrale", f"C'est l'aire sous la densité de {name}, du bon côté du seuil.", "P = " + _area(region, laws[1 - i], f"f_{name}(x)") + _equals(law.mean))]
+            return [step("Intégrale", f"C'est l'aire sous la densité de {name}, du bon côté du seuil.", "P = " + (ink.area(node.inputs[1 - i], node, region, f"f_{name}(x)") or _area(region, laws[1 - i], f"f_{name}(x)")) + _equals(law.mean))]
     if all(isinstance(l, Continuous) and l.normal for l in laws):
-        (ma, sa), (mb, sb) = laws[0].normal, laws[1].normal
-        return [step("Loi de la différence", "A et B sont indépendantes et normales : leur différence D l'est aussi.", "D = A-B", r"\mu_D = \mu_A-\mu_B" + _equals(ma - mb), r"\sigma_D^2 = \sigma_A^2+\sigma_B^2" + _equals(sa ** 2 + sb ** 2)),
+        (ma, sa), (mb, sb), (mu, var) = laws[0].normal, laws[1].normal, ink.gap(*node.inputs)
+        return [step("Loi de la différence", "A et B sont indépendantes et normales : leur différence D l'est aussi.", "D = A-B", r"\mu_D = \mu_A-\mu_B" + _letter(mu, ma - mb), r"\sigma_D^2 = \sigma_A^2+\sigma_B^2" + _letter(var, sa ** 2 + sb ** 2)),
                 step("Intégrale", "C'est l'aire sous la densité de D, au-dessus de 0.", r"P = \int_0^{+\infty} f_D(x) \, dx = \Phi\left(\frac{\mu_D}{\sigma_D}\right)" + _equals(law.mean))]
     if any(isinstance(l, Discrete) for l in laws):
         return [step("Probabilités totales", "Une entrée prend des valeurs séparées : on calcule pour chacune, puis on additionne.")]
     return [step("Probabilités totales", "Pour chaque valeur x de B, on prend la chance que A la dépasse, puis on intègre.", rf"P(A {rel} B) = \int P(A {rel} x) \, f_B(x) \, dx" + _equals(law.mean))]
 
 
-def _order(node, law, solver):
+def _order(node, law, solver, ink):
     if isinstance(law, Discrete) and law.is_point:
         return []
     if _linked(node):
-        return _by_cases(node, law, solver)
+        return _by_cases(node, law, solver, ink)
     n, k = len(node.inputs), node.params["k"]
     if _is_event(node) and k in (1, n):
         return [step("Événements indépendants", "Toutes vraies : on multiplie les probabilités." if k == n else "Au moins une vraie : c'est le contraire de « aucune ».",
                      (r"P = \prod_i P(C_i)" if k == n else r"P = 1 - \prod_i \left(1-P(C_i)\right)") + _equals(law.mean), r"C_i \text{ : la condition de l'entrée } i")]
-    return [_extreme(n, k, "F_i", law)]
+    return [_extreme(n, k, "F_i", law, n)]
 
 
-def _extreme(n, k, f, law):
-    each = rf"\prod_i {f}(x)" if f == "F_i" else rf"{f}(x)^{{{n}}}"
-    none = rf"1-\prod_i \left(1-{f}(x)\right)" if f == "F_i" else rf"1-\left(1-{f}(x)\right)^{{{n}}}"
+def _extreme(n, k, f, law, count):
+    each = rf"\prod_i {f}(x)" if f == "F_i" else rf"{f}(x)^{{{count}}}"
+    none = rf"1-\prod_i \left(1-{f}(x)\right)" if f == "F_i" else rf"1-\left(1-{f}(x)\right)^{{{count}}}"
     tail = [r"f(x) = \frac{d}{dx} F(x)"] if isinstance(law, Continuous) else []
     if k == 1:
         return step("Tirages indépendants", "Le plus grand est sous x si tous le sont : on multiplie les répartitions.", f"F(x) = {each}", *tail)
@@ -231,28 +255,30 @@ def _extreme(n, k, f, law):
     return step("Loi binomiale", f"On compte les tirages sous x : il en faut au moins {n - k + 1} sur {n}.", *tail)
 
 
-def _repeat(node, law, solver):
+def _repeat(node, law, solver, ink):
     if node.op == "reduce" and not _same_components(node.inputs[0], solver):
         return []
     x, p = (node.inputs[0][0], {"n": node.inputs[0].dim, **node.params}) if node.op == "reduce" else (node.inputs[0], node.params)
     n, agg = p["n"], p["agg"]
     if n == 1 or isinstance(law, Discrete) and law.is_point:
         return []
+    count = ink.size(node) or n
     if agg.startswith("kth"):
-        return [_extreme(n, p["k"] if agg == "kth_largest" else n - p["k"] + 1, "F_X", law)]
+        return [_extreme(n, p["k"] if agg == "kth_largest" else n - p["k"] + 1, "F_X", law, count)]
     if agg not in ("sum", "mean") or node.op == "reduce" and not solver.iid(node.inputs[0]):
         return []
     one = solver.law(x)
     out = [step("Convolution", f"Les {n} tirages sont indépendants : on les ajoute un par un." + ("" if isinstance(law, Discrete) else " " + (KNOWN if _closed(law) else NUMERIC)),
                 r"P(S=s) = \sum_x P(X=x) \, P(S'=s-x)" if isinstance(law, Discrete) else r"f_S(s) = \int f_X(x) \, f_{S'}(s-x) \, dx", r"S' \text{ : la somme des tirages précédents}")]
     if agg == "mean":
-        out.append(step("Division", f"La moyenne est cette somme divisée par {n} : un changement de variable.", rf"M = \frac{{S}}{{{n}}}"))
+        out.append(step("Division", f"La moyenne est cette somme divisée par {n} : un changement de variable.", rf"M = \frac{{S}}{{{count}}}"))
     if isinstance(law, Continuous) and law.normal and one.normal:
-        out.append(step("Résultat de l'intégrale", "", rf"\mu = {f'{n} ' if agg == 'sum' else ''}\mu_X" + _equals(law.mean), (rf"\sigma^2 = {n} \, \sigma_X^2" if agg == "sum" else rf"\sigma^2 = \frac{{\sigma_X^2}}{{{n}}}") + _equals(law.normal[1] ** 2)))
+        mu, var = ink.moments(node)
+        out.append(step("Résultat de l'intégrale", "", rf"\mu = {f'{count} ' if agg == 'sum' else ''}\mu_X" + _letter(mu, law.mean), (rf"\sigma^2 = {count} \, \sigma_X^2" if agg == "sum" else rf"\sigma^2 = \frac{{\sigma_X^2}}{{{count}}}") + _letter(var, law.normal[1] ** 2)))
     return out
 
 
-def _apply(node, law, solver):
+def _apply(node, law, solver, ink):
     if isinstance(law, Discrete):
         return [] if law.is_point else [step("Changement de variable", "On additionne les probabilités de toutes les valeurs de X qui donnent y.")]
     f, x = node.params["f"], node.inputs[0]
@@ -268,31 +294,31 @@ def _apply(node, law, solver):
     return [step("Changement de variable", "On écrit la condition sur Y comme une condition sur X.", line), step("Dérivée", "La densité est la dérivée de la répartition.", r"f_Y(y) = \frac{d}{dy} F_Y(y)")] if line else []
 
 
-def _choice(node, law, solver):
+def _choice(node, law, solver, ink):
     if _linked(node) or isinstance(law, Discrete) and law.is_point:
-        return [] if isinstance(law, Discrete) and law.is_point else _by_cases(node, law, solver)
+        return [] if isinstance(law, Discrete) and law.is_point else _by_cases(node, law, solver, ink)
     c = solver.law(node.inputs[0])
     p = float(c.probs[c.values != 0].sum()) if isinstance(c, Discrete) else 1.0
     return [step("Probabilités totales", "Deux cas : la condition est vraie, ou elle est fausse. Chacun compte selon sa probabilité.",
                  r"P(Y \le y) = P(C) \, P(A \le y) + \left(1-P(C)\right) P(B \le y)", "P(C) = " + num(p), r"C \text{ : la condition},\; A \text{ : si vraie},\; B \text{ : si fausse}")]
 
 
-def _threshold(node, law, solver):
-    p, above = num(node.params["p"]), node.params["side"] == "above"
+def _threshold(node, law, solver, ink):
+    p, above = ink.param(node) or num(node.params["p"]), node.params["side"] == "above"
     if isinstance(solver.law(node.inputs[0]), Discrete):
         return [step("Quantile", "On additionne les probabilités jusqu'à atteindre celle demandée.")]
-    return [step("Intégrale à inverser", "On cherche le seuil s qui laisse la bonne aire sous la densité.", (r"\int_s^{+\infty} f_X(x) \, dx" if above else r"\int_{-\infty}^s f_X(x) \, dx") + f" = {p}", "s" + _equals(law.mean))]
+    return [step("Intégrale à inverser", "On cherche le seuil s qui laisse la bonne aire sous la densité.", (r"\int_s^{+\infty} f_X(x) \, dx" if above else r"\int_{-\infty}^s f_X(x) \, dx") + f" = {p}", "s" + _letter(ink.threshold(node), law.mean))]
 
 
-def _detect(node, law, solver):
+def _detect(node, law, solver, ink):
     if any(isinstance(solver.law(i), Discrete) for i in node.inputs):
         return []
     s = float(solver.law(node.inputs[0]).quantile(1 - node.params["pfa"]))
-    return [step("Seuil", "Sans cible, on cherche le seuil s qui laisse la probabilité de fausse alarme demandée.", rf"\int_s^{{+\infty}} f_0(x) \, dx = {num(node.params['pfa'])}", "s" + _equals(s)),
+    return [step("Seuil", "Sans cible, on cherche le seuil s qui laisse la probabilité de fausse alarme demandée.", rf"\int_s^{{+\infty}} f_0(x) \, dx = {ink.param(node) or num(node.params['pfa'])}", "s" + _letter(ink.alarm(node), s)),
             step("Probabilité de détection", "Avec une cible, on prend l'aire au-dessus du même seuil.", r"P_D = \int_s^{+\infty} f_1(x) \, dx" + _equals(law.mean))]
 
 
-def _compound(node, law, solver):
+def _compound(node, law, solver, ink):
     return [step("Probabilités totales", "On calcule la somme pour chaque nombre de termes, puis on additionne.", r"P(S \le s) = \sum_n P(N=n) \, P(S \le s \mid N=n)")]
 
 

@@ -279,16 +279,17 @@ class Graph:
     def summaries(self, emit=None, plain=False, **options):
         """Tout ce que l'interface affiche, par bloc. `emit(id, résumé)` : un aperçu de chacun au fur et à mesure.
         `plain` : sans les formules écrites avec les variables, donc sans SymPy."""
-        out, literal = {}, None
+        out, literal, ink = {}, None, None
         written = self.variables and not plain
         if written:
             from .expected import Expected
-            from .literal import LiteralSolver, describe_literal      # charge sympy
+            from .literal import Letters, LiteralSolver, describe_literal      # charge sympy
         self.laws = self.evaluate(**options, **({"each": self._early(emit)} if emit else {}))
         nature, tails = Nature(self.solver), Tails(self.solver)
         if written:
             literal = LiteralSolver(self.solver)
             expected = Expected(literal)
+            ink = Letters(literal)
         scoped = {self.real(i) for i in self.scoped}
         for i in [i for i in self.laws if i in self.nodes]:
             law = self.laws[i]
@@ -306,7 +307,7 @@ class Graph:
                 own = lambda lines, node=self._built[i], flipped=flipped: named(node, lines, flipped)
                 out[i]["formula"] = own(describe(self._built[i], self.solver)) if law.exact else []
                 out[i]["expectation"] = own([expectation(self._built[i], self.solver)])[0] if law.exact else ""
-                if law.exact and (steps := method(self._built[i], self.solver)):
+                if law.exact and (steps := method(self._built[i], self.solver, ink)):
                     out[i]["method"] = [{**s, "lines": own(s["lines"])} for s in steps]
                 if law.exact and self.nodes[i]["type"] == "compare" and self.nodes[i].get("params", {}).get("op") in ("in", "out"):
                     out[i]["formula"] = [between(self.nodes[i]["params"]["op"], law.mean)]

@@ -225,7 +225,7 @@ def between(op, chance):
 def named(node, lines, flipped=False):
     """Les mêmes lignes avec les noms des ports : la sortie d'une opération s'appelle Y, et un test A < B se lit dans ce sens."""
     if flipped:
-        lines = [re.sub("[AB]", lambda m: "BA"["AB".index(m[0])], t) for t in lines]
+        lines = [re.sub("(?<![A-Za-z])[AB](?![A-Za-z0-9_])", lambda m: "BA"["AB".index(m[0])], t) for t in lines]
         lines = [re.sub(r"P\((\S+) (>|\\ge) (\S+)\)", lambda m: f"P({m[3]} {'<' if m[2] == '>' else chr(92) + 'le'} {m[1]})", t) for t in lines]
     if node.dim or not node.inputs or node.op in ("fresh", "component", "given", "source"):
         return lines
