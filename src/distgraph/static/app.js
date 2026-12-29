@@ -1558,7 +1558,7 @@ function drawWires() {
     const t = guess(e.from, e.out), hit = svg("path", { d, class: "wire-hit" }), g = svg("g");
     hit.append(svg("title", {}, "Cliquer pour débrancher"));
     hit.addEventListener("click", ev => unplug(e, ev.pointerType === "touch"));
-    g.append(hit, svg("path", { d, class: `wire${cut === e ? " cut" : ""}${t ? t.complex ? " t-complex" : " t-real" : ""}${t?.vector ? " vector" : ""}` }));
+    g.append(hit, svg("path", { d, class: `wire${cut === e ? " cut" : ""}${t ? t.complex ? " t-complex" : " t-real" : ""}${t?.vector ? " vector" : ""}${source(e)?.nature === "point" && !source(e).vector ? " fixed" : ""}` }));
     return g;
   }));
 }

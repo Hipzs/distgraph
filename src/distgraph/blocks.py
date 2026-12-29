@@ -435,7 +435,7 @@ BLOCKS = {b.type: b for b in [
           help="Sort une valeur quand la condition est vraie, et une autre quand elle est fausse."),
     Block("given", "Loi conditionnelle X | C", EVENTS, _call("given"),
           inputs=[("X", ANY), ("condition", "0 ou 1")], output="X | C",
-          help="Loi de X sachant que la condition est vraie. C'est un nouveau tirage."),
+          help="Ne garde que les cas où la condition est vraie, et montre X dans ces cas-là. Exemple : le total de deux dés, si tu sais qu'il dépasse 8. La sortie est un nouveau tirage."),
     Block("mixture", "Mélange de deux lois", EVENTS, lambda i, p: f"mixture({p['p']!r}, {i[0]}, {i[1]})",
           [Param("p", "Probabilité de A", 0.5, min=0, max=1)], inputs=[("A", ANY), ("B", ANY)],
           help="A avec la probabilité donnée, sinon B."),
