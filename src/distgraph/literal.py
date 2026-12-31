@@ -261,6 +261,8 @@ class LiteralSolver:
             return None
         if op == "apply":
             return self._apply(node.params["f"], laws[0])
+        if op == "kth" and len(laws) == 1:          # le maximum d'une seule valeur est cette valeur
+            return laws[0]
         if op == "sub":
             laws[1] = self._scale(laws[1], sp.Integer(-1))
         elif op == "div":

@@ -1481,6 +1481,8 @@ function showResult(n) {
   if (r.error) return box.replaceChildren(el("div", { className: "error" }, r.error));
   const twice = blocks[n.type].variadic && graph.edges.filter(e => e.to === n.id).find((e, i, all) => all.findIndex(f => f.from === e.from && (f.out ?? 0) === (e.out ?? 0)) < i);
   if (twice) setTimeout(() => box.isConnected && box.append(el("div", { className: "twice" }, `« ${node(twice.from)?.name} » est branché deux fois : ${n.type === "linked" ? "ici, deux tirages liés de la même loi" : "c'est le même tirage, pas un deuxième"}.`)));
+  if (["max", "min"].includes(n.type) && graph.edges.filter(e => e.to === n.id).length === 1)
+    setTimeout(() => box.isConnected && box.append(el("div", { className: "twice" }, `Une seule entrée : le résultat est cette entrée, sans changement. Branche une autre loi, ou prends « ${blocks.repeat.label} » pour garder le plus ${n.type === "max" ? "grand" : "petit"} de n tirages.`)));
   // Un avertissement du panneau se voit aussi sur le bloc : au téléphone, le panneau est souvent fermé.
   if (r.versus?.mixed || r.detection && r.detection.pd < r.detection.pfa * .9 || r.report?.some?.(p => p.text?.startsWith("Attention")))
     setTimeout(() => box.isConnected && box.append(el("div", { className: "twice warn" }, "⚠ Attention : lis l'explication dans Résultat.")));

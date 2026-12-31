@@ -126,3 +126,13 @@ def test_expressions():
     for name in ("x", "normal", "a b", "é", "lambda", "_0", "range"):
         with pytest.raises(ValueError):
             one({}, {name: 1})
+
+
+def test_the_largest_of_a_single_value_keeps_its_letters():
+    from distgraph.graph import Graph
+    normal = lambda i, s: {"id": i, "type": "normal", "name": i, "params": {"mu": 0, "sigma": s}}
+    for kind in ("max", "min"):
+        r = Graph({"nodes": [normal("x", "a"), normal("y", "b"), {"id": "s", "type": "add", "name": "s", "params": {}}, {"id": "m", "type": kind, "name": "m", "params": {}}],
+                   "edges": [{"from": f, "to": t, "port": 0} for f, t in ("xs", "ys", "sm")],
+                   "variables": [{"name": "a", "value": 2}, {"name": "b", "value": 3}]}).summaries()
+        assert r["m"]["literal"]["lines"] == r["s"]["literal"]["lines"] and "a^{2} + b^{2}" in r["m"]["literal"]["lines"][0]
