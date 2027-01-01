@@ -19,6 +19,7 @@ from .laws import Discrete
 from .literal import DB, HALF, BetaCdf, Letters, StudentCdf, _below, _bounds, _mass, _wrapped, meaning, moments, size_of, tex, values_of
 from .literal import expectation as known_line
 from .variables import to_sympy
+from .writing import latex
 
 MOST_TERMS, MOST_POWER, MOST_OPS = 40, 8, 90
 PLAIN = ("detect", "tail")          # lois littérales qui sont des probabilités
@@ -54,7 +55,7 @@ def _short(e):
         e = min((plain, sp.factor_terms(plain), sp.simplify(plain)), key=lambda x: x.count_ops())
     from .literal import _name
     names = {s: s.name.strip("@") if s.name.startswith("@") else _name(s.name) for s in e.free_symbols}
-    return sp.latex(e, ln_notation=True, symbol_names=names).replace(r"\operatorname{polygamma}\left(0,", r"\psi\left(").replace(r"\psi^{\left(0\right)}", r"\psi")
+    return latex(e, names).replace(r"\operatorname{polygamma}\left(0,", r"\psi\left(").replace(r"\psi^{\left(0\right)}", r"\psi")
 
 
 class Expected:

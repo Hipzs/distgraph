@@ -17,6 +17,7 @@ from .engine import ExactSolver, NotExact
 from .formulas import _divided, _equals, condition, density, independent, num, scaled
 from .laws import Discrete
 from .variables import to_sympy
+from .writing import latex
 
 HALF = sp.Rational(1, 2)
 
@@ -170,10 +171,10 @@ DB = 10 / sp.log(10)
 
 
 @lru_cache(4096)          # bouger un curseur change les valeurs, pas les formules
-def tex(e):
+def tex(e, exact=False):
     e = sp.simplify(e)
     names = {s: _name(s.name) for s in e.free_symbols}
-    return sp.latex(e, ln_notation=True, symbol_names=names)
+    return latex(e, names, exact)
 
 
 GREEK = ("alpha beta gamma delta epsilon zeta eta kappa lambda mu nu xi pi rho sigma tau phi chi psi omega "

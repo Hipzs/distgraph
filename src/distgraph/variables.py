@@ -92,6 +92,35 @@ def variable(name, value):
     return literal(value, check_name(name), {name: value})
 
 
+def constant(value):
+    """Un nombre écrit dans une formule, sans variable."""
+    return literal(value, repr(value), {})
+
+
+class _Keeper(ast.NodeTransformer):
+    def __init__(self, variables):
+        self.variables = variables
+
+    def visit_BinOp(self, n):
+        self.generic_visit(n)
+        names = {m.id for m in ast.walk(n.right) if isinstance(m, ast.Name)} - {"_number"}
+        if names and names <= set(self.variables) and not any(isinstance(m, (ast.Name, ast.Call)) for m in ast.walk(n.left)):
+            n.left = _Wrapper().visit(n.left)
+        return n
+
+
+class _Wrapper(ast.NodeTransformer):
+    def visit_Constant(self, n):
+        return ast.Call(ast.Name("_number", ast.Load()), [n], []) if isinstance(n.value, float) else n
+
+
+def keeping(text, variables):
+    """Code de « 1.5 * n » qui garde la lettre : Python multiplierait un nombre à virgule par un entier sans passer par `Literal`."""
+    if not variables:
+        return text
+    return compile(ast.fix_missing_locations(_Keeper(variables).visit(ast.parse(text, mode="eval"))), "<bloc>", "eval")
+
+
 def _walk(text, name, number):
     """Évalue une expression arithmétique sans jamais exécuter de code."""
     def go(n):

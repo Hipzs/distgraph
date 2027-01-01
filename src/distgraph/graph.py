@@ -21,7 +21,7 @@ from .matrices import as_matrix
 from .laws import Continuous, Samples, VectorLaw
 from .nature import Nature
 from .tails import Tails
-from .variables import check_name, variable
+from .variables import check_name, constant, keeping, variable
 
 MORE = {"data_table": learning, "linear_fit": learning, "logistic_fit": learning, "bayes_class": learning, "hidden_groups": learning, "bootstrap": learning, "model_quality": learning, "accelerated_life": trials, "adaptive_threshold": radar, "function_of": expression, "interpolate": expression, "learned": processes, "linked": processes, "position_zone": rare, "power_of": expression,
         "queue_time": processes, "radar_echo": radar, "random_path": processes, "rare_event": rare, "schedule": planning, "state_chain": processes, "symbol_errors": radar, "value_of": expression}
@@ -204,10 +204,10 @@ class Graph:
             try:
                 # Sûr : l'expression ne contient que des noms générés ici et des
                 # paramètres convertis en nombres ou choisis dans une liste.
-                scope = {"__builtins__": {"range": range, "complex": complex}, "stats": stats, "matrix": self.matrix, **API,
+                scope = {"__builtins__": {"range": range, "complex": complex}, "_number": constant, "stats": stats, "matrix": self.matrix, **API,
                          **{n: variable(n, v) for n, v in self.variables.items()},
                          **{names[s]: self._built[s] for s in srcs}}
-                self._built[i] = eval(self.expression(i, names), scope)
+                self._built[i] = eval(keeping(self.expression(i, names), self.variables), scope)
                 if self.has_units:
                     self.dims[i] = units.dimensions(self, self.nodes[i], {port: [self.dims.get(s) for s in ss] for port, ss in self.wires[i].items()})
             except ValueError as e:

@@ -27,9 +27,11 @@ from scipy.special import ndtr
 from . import rules
 from .engine import ExactSolver, Sampler, _reaches, evaluate
 from .laws import Discrete, Samples
-from .literal import DB, NormalInv, _name, notes, tex, values_of
+from .literal import DB, NormalInv, _name, notes, values_of
+from .literal import tex as _tex
 from .formulas import num
 from .variables import to_sympy
+from .writing import latex
 
 X, Y, Z = sp.symbols("x y z", real=True)
 MAX_POINTS = 60         # valeurs d'une loi discrète
@@ -115,8 +117,12 @@ class Steps:
         self.items.append({"title": title, "text": text, "lines": list(lines)})
 
 
+def tex(e):
+    return _tex(e, exact=True)
+
+
 def show(e):
-    return sp.latex(e, ln_notation=True, symbol_names={s: _name(s.name) for s in e.free_symbols})
+    return latex(e, {s: _name(s.name) for s in e.free_symbols}, exact=True)
 
 
 def restore(e, back):
