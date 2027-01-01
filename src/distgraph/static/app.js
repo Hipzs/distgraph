@@ -1282,6 +1282,90 @@ function connect(from, to, port, out = 0) {
 const CONCISE = "distgraph-concis";
 let concise = small.matches, openNode = null;          // allumé d'office sur téléphone, sauf choix contraire
 try { concise = (localStorage.getItem(CONCISE) ?? (concise ? "1" : "0")) === "1"; } catch { /* stockage refusé */ }
+// Ce que montre un bloc concis, au choix de chacun : [classe, nom, explication, d'office].
+const SECTIONS = [["kind", "Nom de base", "« Somme », « Uniforme »…", true], ["sort", "Réel ou complexe", "et la taille d'un vecteur", true], ["value", "Probabilité ou valeur", "quand le résultat est un nombre", true],
+  ["formula", "Formule", "la loi ou la densité", true], ["mean", "Moyenne", "", false], ["std", "Écart-type", "", false], ["chart", "Courbe", "", false], ["ports", "Noms des entrées et sorties", "", false]];
+const SECTIONS_KEY = "distgraph-concis-contenu";
+let parts = new Set(SECTIONS.filter(p => p[3]).map(p => p[0]));
+try { const kept = JSON.parse(localStorage.getItem(SECTIONS_KEY)); if (Array.isArray(kept)) parts = new Set(SECTIONS.map(p => p[0]).filter(k => kept.includes(k))); } catch { /* stockage refusé ou abîmé */ }
+function setParts(next) {
+  parts = new Set(next);
+  try { localStorage.setItem(SECTIONS_KEY, JSON.stringify([...parts])); } catch { /* idem */ }
+  if (!concise) setConcise(true); else render();
+  spread();
+}
+/** Des blocs devenus plus hauts descendent ceux qu'ils recouvrent. */
+function spread() {
+  const boxes = graph.nodes.map(n => ({ n, e: layer.querySelector(`[data-id="${n.id}"]`) })).sort((a, b) => a.n.y - b.n.y);
+  let moved = false;
+  boxes.forEach(({ n, e }, i) => {
+    for (const a of boxes.slice(0, i)) if (a.n.x < n.x + e.offsetWidth && a.n.x + a.e.offsetWidth > n.x && a.n.y + a.e.offsetHeight + 16 > n.y) { n.y = Math.round(a.n.y + a.e.offsetHeight + 24); moved = true; }
+  });
+  if (moved) { changed({ compute: false }); fit(); status("Les blocs se sont écartés pour faire de la place. « Annuler » les remet."); }
+}
+/** Le choix du contenu, posé près du bouton qui l'ouvre. */
+function chooseParts(by) {
+  const panel = $("#parts");
+  if (!panel.hidden) { panel.hidden = true; return; }
+  const draw = () => panel.replaceChildren(el("b", {}, "Sur un bloc concis"), ...SECTIONS.map(([k, label, tell]) => {
+    const input = el("input", { type: "checkbox", checked: parts.has(k) });
+    input.onchange = () => setParts(input.checked ? [...parts, k] : [...parts].filter(p => p !== k));
+    return el("label", {}, input, el("span", {}, label, ...(tell ? [el("small", {}, tell)] : [])));
+  }), el("div", { className: "end" }, button("Par défaut", () => { setParts(SECTIONS.filter(p => p[3]).map(p => p[0])); draw(); }), button("Fermer", () => { panel.hidden = true; by.focus(); })));
+  draw(); panel.hidden = false;
+  const r = by.getBoundingClientRect(), up = r.top > innerHeight / 2;
+  panel.style.left = Math.max(8, Math.min(r.right - panel.offsetWidth, innerWidth - panel.offsetWidth - 8)) + "px";
+  panel.style.top = Math.max(8, up ? r.top - panel.offsetHeight - 10 : r.bottom + 6) + "px";
+}
+/** Coupe une formule là où on peut aller à la ligne : avant le domaine, puis avant =, + et − hors de toute parenthèse. */
+function breaks(tex, all) {
+  const out = [""]; let depth = 0;
+  for (const t of tex.match(/,\\;|\\[A-Za-z]+|\\.|[^]/g) ?? []) {
+    if (t === "{" || t === "(" || t === "[") depth++;
+    else if (t === "}" || t === ")" || t === "]") depth--;
+    if (t === ",\\;" && depth === 0) { out.push(""); continue; }
+    if (all && depth === 0 && /^[=+-]$/.test(t) && !/(^|=|\\sim)\s*$/.test(out.at(-1)) && !(t === "=" && out.length === 1 && out[0].length < 22)) out.push("");          // « f(x) » ne reste pas seul sur sa ligne
+    out[out.length - 1] += t;
+  }
+  return out.map(t => t.trim()).filter(Boolean);
+}
+/** La largeur qu'un bloc peut prendre sans toucher son voisin de droite. */
+function roomFor(n) {
+  const near = graph.nodes.filter(o => o.id !== n.id && o.x > n.x && Math.abs(o.y - n.y) < 200).map(o => o.x - n.x - 44);
+  return Math.max(248, Math.min(400, ...near));
+}
+/** Les formules d'un bloc concis, en entier : sur la ligne du résultat, sinon dessous, coupées, puis rétrécies. */
+function conciseFormula(n, box, texts) {
+  const card = box.closest(".node"), line = el("div", { className: "formula", title: "Formule exacte ; détail dans le panneau de droite" });
+  box.append(line);
+  const put = list => line.replaceChildren(...list.map(t => el("span", {}, t.startsWith("…") ? t : math(t, false)))), need = () => Math.max(...[...line.children].map(s => s.offsetWidth)), fits = () => need() <= line.clientWidth;
+  put(texts);
+  if (fits() && texts.length === 1) return;
+  line.classList.add("wide");
+  if (!fits()) put(texts.flatMap(t => t.startsWith("…") ? [t] : breaks(t)));
+  if (!fits()) {
+    card.style.width = Math.min(roomFor(n), Math.max(248, need() + 26)) + "px";
+    if (!fits()) {
+      // Morceau par morceau, tant que la ligne n'est pas pleine.
+      const whole = [...line.children].map(s => s.offsetWidth <= line.clientWidth), now = texts.flatMap(t => t.startsWith("…") ? [t] : breaks(t));
+      const list = now.flatMap((t, k) => {
+        if (whole[k] || t.startsWith("…")) return [t];
+        const rows = [];
+        for (const piece of breaks(t, true)) {
+          const longer = rows.length ? rows.at(-1) + " " + piece : piece;
+          put([longer]);
+          if (rows.length && !fits()) rows.push(piece); else rows[Math.max(0, rows.length - 1)] = longer;
+        }
+        return rows;
+      });
+      put(list);
+    }
+  }
+  for (const s of line.children) {
+    const k = line.clientWidth / s.offsetWidth;
+    if (k < 1) { const h = s.offsetHeight; s.style.transform = `scale(${k})`; s.style.height = h * k + "px"; }
+  }
+}
 function unfold(id) {
   openNode = id;
   layer.querySelectorAll(".node").forEach(e => {
@@ -1307,6 +1391,8 @@ function render() {
   const active = document.activeElement?.dataset?.key;
   layer.replaceChildren(...graph.nodes.map(renderNode));
   canvas.classList.toggle("compact", graph.nodes.length >= MANY); canvas.classList.toggle("concise", concise);
+  for (const [k] of SECTIONS) canvas.classList.toggle("see-" + k, parts.has(k));
+  $("#show-parts").hidden = !concise;
   for (const id of ["concise", "show-concise"]) $("#" + id).setAttribute("aria-pressed", concise);
   graph.nodes.forEach(showResult); showBusy();
   renderVariables(); renderMine(); drawWires(); inspect();
@@ -1363,7 +1449,9 @@ function renderNode(n) {
   const box = el("div", { className: "node" + (n.id === selected ? " selected" : "") + (n.id === openNode ? " open" : "") + (["scope", "curve", "profile", "map"].includes(n.type) ? " scope-node" : "") },
     el("div", { className: "head" }, name, ...how, ...(isMade(b) ? [button(PUZZLE, () => showMade(n), { className: "made", title: "Pas une brique de base : voir comment il est fait", "aria-label": `Voir comment « ${b.label} » est fait` })] : []), close), el("div", { className: "kind" }, ...(b.law ? [lawPicker(n)] : [el("b", {}, b.label)]), el("span", { className: "tell" }, b.help)));
   // En mode concis, le bloc garde son nom de base sous celui qu'on lui a donné (« Somme 2 » le dit déjà).
-  const showKind = () => { box.querySelector(".law-name")?.remove(); if (n.name.replace(/ \d+$/, "") !== b.label) box.querySelector(".head").after(el("div", { className: "law-name" }, b.label)); };
+  const base = el("span", { className: "law-name" }), showKind = () => { base.textContent = n.name.replace(/ \d+$/, "") !== b.label ? b.label : ""; };
+  box.querySelector(".head").after(el("div", { className: "sub" }, base, el("span", { className: "sort" })));
+  box.style.setProperty("--rows", Math.max(b.inputs.length, (b.outputs ?? [b.output]).length));
   if (b.law) box.classList.add("law-node");
   showKind();
   box.dataset.id = n.id; box.querySelector(".kind").title = b.help;
@@ -1471,6 +1559,7 @@ function showResult(n) {
   if (!box) return;
   box.classList.remove("stale");
   const card = box.closest(".node"), known = r && !r.error;
+  card.style.width = "";          // élargi seulement pour une longue formule, en mode concis
   card.classList.toggle("by-formula", !!known && !r.raw && r.exact); card.classList.toggle("by-draws", !!known && !r.raw && !r.exact);
   showPorts(n);
   for (const row of card.querySelectorAll("[data-plane]")) row.hidden = !graph.edges.some(e => e.to === n.id && source(e)?.complex);
@@ -1504,13 +1593,25 @@ function showResult(n) {
   }
   if (r.given > 0) box.append(el("div", { className: "true-in" }, "Condition vraie : ", el("b", {}, pct(r.given)), " des cas"));
   if (!r.exact && !r.raw && !r.early && !r.marginal?.length && !isEvent(n)) box.append(el("div", { className: "by-luck" }, "Loi simulée"));
+  const all = r.literal?.lines ?? (r.formula.length ? r.formula : r.marginal ?? []);
+  if (concise && openNode !== n.id) {
+    if (!all.length || n.type === "constant" || !parts.has("formula")) return;
+    const pieces = all[0].startsWith("\\text{densité exacte") ? all.filter(t => /^f(_Y)?\(/.test(t)) : all.slice(0, 1);
+    // Autant de morceaux qu'il en tient au-dessus du bloc suivant.
+    const below = Math.min(...graph.nodes.filter(o => o.y > n.y && Math.abs(o.x - n.x) < 248).map(o => o.y - n.y - 12));
+    for (let k = Math.min(3, pieces.length); k; k--) {
+      const rest = pieces.length - k;
+      box.querySelector(".formula")?.remove(); card.style.width = "";
+      conciseFormula(n, box, [...pieces.slice(0, k), ...(rest ? [`… ${rest} autre${rest > 1 ? "s" : ""} morceau${rest > 1 ? "x" : ""} dans Résultat`] : [])]);
+      if (card.offsetHeight <= below) break;
+    }
+    return;
+  }
   const main = r.literal?.lines[0] ?? r.formula[0] ?? r.marginal?.[0];
   if (main && n.type !== "constant") {          // « X = 100 » est déjà écrit juste au-dessus
     const f = el("span", {}, math(main, false), r.formula.length && !r.iid ? "" : " (chaque élément)"), line = el("div", { className: "formula", title: "Formule exacte ; détail dans le panneau de droite" }, f);
     box.append(line);
-    const room = () => line.clientWidth / f.offsetWidth;
-    if (room() < 1) line.classList.add("wide");          // en mode concis, une longue formule prend toute la largeur
-    const k = room();
+    const k = line.clientWidth / f.offsetWidth;
     if (k < 1) f.style.transform = `scale(${Math.max(k, .6)})`;
   }
 }
@@ -1532,8 +1633,7 @@ function showPorts(n) {
   const r = results[keyOf(n.id)];
   box.classList.remove("t-real", "t-complex");
   if (typeOf(r)) box.classList.add("t-" + typeOf(r));
-  const res = box.querySelector(".result");
-  if (res) res.dataset.type = typeOf(r) ? (r.complex ? "complexe" : "réel") + (r.vector ? " × " + r.dim : "") : "";          // écrit en mode concis
+  box.querySelector(".sort").textContent = typeOf(r) ? (r.complex ? "complexe" : "réel") + (r.vector ? " × " + r.dim : "") : "";          // écrit en mode concis
 }
 
 const portAt = (id, sel) => {
@@ -3117,11 +3217,14 @@ const picking = picker({ el, groups: tools, all: everyTool, search, suits, more:
     if (port) addBeside(i.id, { id: from.id, port, out: from.out });
   } });
 for (const id of ["concise", "show-concise"]) $("#" + id).onclick = () => { if (small.matches) sheet(""); setConcise(!concise); };
+for (const id of ["concise-parts", "show-parts"]) $("#" + id).onclick = e => chooseParts(e.currentTarget);
+addEventListener("pointerdown", e => { if (!$("#parts").hidden && !e.target.closest("#parts, #concise-parts, #show-parts")) $("#parts").hidden = true; }, true);
+addEventListener("keydown", e => { if (e.key === "Escape") $("#parts").hidden = true; });
 $("#show-picker").onclick = e => { const r = e.currentTarget.getBoundingClientRect(); sheet(""); picking.shown ? picking.close() : picking.open({ x: innerWidth / 2, y: r.top - 4, auto: true }); };
 $("#palette").addEventListener("click", e => { if (e.target.closest(".item, #found button") && seek.value) { seek.value = ""; hunt(); } });
 // Sur un grand écran, les onglets rejoignent la première ligne et quelques commandes vont dans le ruban.
-for (const id of ["undo", "redo", "choose", "concise", "fit", "studies"]) { const b = $("#" + id), text = b.textContent; b.setAttribute("aria-label", text); b.innerHTML = icon(id); b.append(el("span", { className: "short" }, text)); }
-const home = ["web", "talk", "example", "studies", "share-it", "photo", "choose", "concise", "export-open", "fit"].map(id => [$("#" + id), document.createComment(id)]);
+for (const id of ["undo", "redo", "choose", "concise", "concise-parts", "fit", "studies"]) { const b = $("#" + id), text = b.textContent; b.setAttribute("aria-label", text); b.innerHTML = icon(id); b.append(el("span", { className: "short" }, text)); }
+const home = ["web", "talk", "example", "studies", "share-it", "photo", "choose", "concise", "concise-parts", "export-open", "fit"].map(id => [$("#" + id), document.createComment(id)]);
 for (const [b, mark] of home) b.before(mark);
 // Sur téléphone, comme dans draw.io : une seule ligne en haut, et le reste derrière ☰.
 const drawer = $("#drawer"), shut = () => { drawer.hidden = true; $("#more").setAttribute("aria-expanded", false); };
@@ -3130,10 +3233,10 @@ $("#more").onclick = () => { drawer.hidden = !drawer.hidden; $("#more").setAttri
 drawer.addEventListener("click", e => { if (e.target.closest("button")) shut(); });
 drawer.addEventListener("change", shut);
 addEventListener("pointerdown", e => { if (!drawer.hidden && !drawer.contains(e.target) && !e.target.closest("#more")) shut(); }, true);
-const bar = ribbon({ el, groups: tools, fixed: { "Observer": [...Object.values(views), { node: $("#studies") }], "Sélection": [{ node: $("#choose") }, { node: $("#concise") }, { node: $("#fit") }] } });
+const bar = ribbon({ el, groups: tools, fixed: { "Observer": [...Object.values(views), { node: $("#studies") }], "Sélection": [{ node: $("#choose") }, { node: $("#concise") }, { node: $("#concise-parts") }, { node: $("#fit") }] } });
 function place() {
   for (const [b, mark] of home) { mark.after(b); b.classList.remove("tool"); }
-  $("#concise").hidden = small.matches;          // sur téléphone, il est en bas
+  $("#concise").hidden = $("#concise-parts").hidden = small.matches;          // sur téléphone, il est en bas
   $("#file").after($("#tabs")); shut(); around();
   if (small.matches) drawer.append(...["example", "talk", "studies", "choose", "share-it", "photo", "export-open", "web"].map(id => $("#" + id)), key);
   else { key.remove(); bar.redraw(); }

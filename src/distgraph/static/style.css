@@ -353,16 +353,27 @@ header .ico { width: 18px; height: 18px; } header #undo .short, header #redo .sh
 
 /* Affichage concis : le nom et le résultat, écrits gros pour rester lisibles de loin */
 .node.open { z-index: 2; }
-.concise .node:not(.open) :is(.kind, .param, .case, .howto, .made, .remove, .port-row small, .way, .std, .symbolic, .many, .true-in), .concise .node:not(.open) .average, .concise .node:not(.open, .scope-node) .result svg, .concise .node:not(.open) .result .mean ~ .mean { display: none; }
-.concise .node:not(.open) .head { padding: 12px 12px 0; } .concise .node:not(.open) .name { font-size: 19px; text-overflow: ellipsis; pointer-events: none; }
-.concise .node:not(.open) .port-row { color: transparent; min-height: 26px; user-select: none; } .concise .node:not(.open) .ports { margin-bottom: -34px; border-color: transparent; }
-.concise .node:not(.open) .result { min-height: 36px; padding: 4px 24px 12px; } .concise .node:not(.open) .result .mean { font-size: 17px; justify-content: flex-start; } .concise .node:not(.open) .result .mean b { font-size: 22px; }
+.concise .node:not(.open) :is(.kind, .param, .case, .howto, .made, .remove, .port-row small, .way, .many, .true-in), .concise .node:not(.open) .result .mean ~ .mean { display: none; }
+.concise .node:not(.open) { min-height: calc(46px + var(--rows, 1) * 26px); }
+.concise .node:not(.open) .head { padding: 10px 12px 0; } .concise .node:not(.open) .name { font-size: 19px; text-overflow: ellipsis; pointer-events: none; }
+.sub { display: none; } .concise .node:not(.open) .sub { display: flex; justify-content: space-between; gap: 8px; padding: 0 16px; font-size: 16px; line-height: 1.3; color: var(--ink-2); }
+.law-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .law-name:empty { display: none; } .sort { flex: none; font-size: 15px; font-weight: 600; color: var(--series); }
+/* Les prises se posent sur les côtés : elles ne repoussent plus le résultat vers le bas. */
+.concise .node:not(.open) .port-row { min-height: 26px; user-select: none; }
+.concise:not(.see-ports) .node:not(.open) .ports { position: absolute; top: 38px; left: 0; right: 0; margin: 0; padding: 0; border: 0; color: transparent; pointer-events: none; } .concise:not(.see-ports) .node:not(.open) .port { pointer-events: auto; top: -1px; }
+.concise.see-ports .node:not(.open) .ports { margin: 4px 0 0; }
+.concise .node:not(.open) .result { min-height: 12px; padding: 2px 22px 10px; } .concise .node:not(.open) .result .mean { font-size: 17px; justify-content: flex-start; } .concise .node:not(.open) .result .mean b { font-size: 22px; }
+.concise .node:not(.open, .scope-node) .result { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; }
 .concise .node:not(.open) .error { font-size: 16px; line-height: 1.25; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .concise .node:not(.open) .twice { display: none; } .concise .node:not(.open) .twice.warn { display: block; font-size: 0; } .concise .node:not(.open) .twice.warn::before { content: "⚠ Attention"; font-size: 16px; }
-.concise .node:not(.open, .scope-node) .result { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; } .concise .node:not(.open, .scope-node) .result::after { content: attr(data-type); margin-left: auto; font-size: 15px; font-weight: 600; color: var(--series); }
-.concise .node:not(.open, .scope-node) .result[data-type=""]::after { content: none; }
-#inspector .said { font-size: 16px; line-height: 1.4; margin: 10px 0 14px; color: var(--ink); }
-/* En affichage concis, une distribution montre sa formule, et une loi garde aussi son nom. */
 .by-luck { display: none; } .concise .node:not(.open) .by-luck { display: block; font-size: 16px; color: var(--ink-2); }
-.law-name { display: none; } .concise .node:not(.open) .law-name { display: block; padding: 0 16px; font-size: 16px; color: var(--ink-2); }
-.concise .node:not(.open) .result { align-items: center; } .concise .node:not(.open) .formula { flex: 1 1 130px; min-width: 0; margin: 0; padding: 0; border: 0; } .concise .node:not(.open) .formula.wide { flex-basis: 100%; order: 1; margin: 2px -12px 0; } .concise .node:not(.open) .formula math { font-size: 17px; }
+.concise .node:not(.open) .formula { flex: 1 1 130px; min-width: 0; margin: 0; padding: 0; border: 0; } .concise .node:not(.open) .formula.wide { flex-basis: 100%; margin: 2px -10px 0; } .concise .node:not(.open) .formula math { font-size: 17px; }
+.concise .node:not(.open) .formula.wide > span { display: block; width: max-content; transform-origin: 0 0; } .concise .node:not(.open) .formula.wide > span + span { margin-top: 3px; } .concise .node:not(.open) .formula.wide math { display: block math; width: max-content; margin: 0; }
+/* Ce que chacun choisit de voir, voir SECTIONS dans app.js */
+.concise:not(.see-kind) .node:not(.open) .law-name, .concise:not(.see-sort) .node:not(.open) .sort, .concise:not(.see-std) .node:not(.open) .std, .concise:not(.see-mean) .node:not(.open) :is(.symbolic, .average), .concise:not(.see-value) .node:not(.open) .mean:not(.average),
+.concise:not(.see-formula) .node:not(.open) .by-luck, .concise:not(.see-chart) .node:not(.open, .scope-node) .result svg { display: none; }
+.concise .node:not(.open) :is(.result svg, .symbolic, .average, .std) { flex: 1 1 100%; } .concise.see-std .node:not(.open) .std { display: block; font-size: 17px; }
+#parts { position: fixed; z-index: 45; width: min(290px, calc(100vw - 16px)); max-height: calc(100dvh - 16px); overflow-y: auto; padding: 12px; background: var(--surface); border: 1px solid var(--axis); border-radius: 12px; box-shadow: 0 8px 30px rgb(0 0 0 / .28); }
+#parts label { display: flex; align-items: center; gap: 10px; min-height: 38px; } #parts small { display: block; color: var(--ink-2); } #parts .end { display: flex; justify-content: space-between; margin-top: 8px; }
+#inspector .said { font-size: 16px; line-height: 1.4; margin: 10px 0 14px; color: var(--ink); }
+@media (max-width: 760px) { #bar #show-parts:not([hidden]) { margin-left: -6px; padding: 0 12px; } }
