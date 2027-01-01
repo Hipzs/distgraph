@@ -295,10 +295,21 @@ function schedule(wait = 150) {
   computing = true; showBusy(); X.progress();
   clearTimeout(evalTimer); evalTimer = setTimeout(compute, wait);
 }
+let retries = 0, waitingLetters = false;          // les nombres sont là, les formules avec les variables pas encore
 async function compute() {
   const run = ++evalRun, x = asked[selected];
   const query = selected && x !== undefined && x !== "" ? { node: keyOf(selected), x: +x } : null;
   // Les vecteurs coûtent cher : un brouillon d'abord, le calcul complet ensuite.
+  // Après un rechargement, le même projet retrouve tout de suite son dernier calcul, lettres comprises.
+  const sent = payload(), old = web && !query && await web.recall(sent);
+  if (run !== evalRun) return;
+  if (old) {
+    ({ results, python } = old); computing = false; known = C.causes(graph, root.custom); waitingLetters = false;
+    graph.nodes.forEach(showResult); showBusy(); drawWires(); inspect(); sweepAll();
+    if (graph.variables?.length) web.warm();
+    return;
+  }
+  waitingLetters = !!web && !!graph.variables?.length;
   const passes = graph.nodes.some(n => n.type === "vector" || n.params.dim !== undefined && n.params.dim !== 1 && n.params.dim !== "1") ? [true, false] : [false];
   try {
     for (const draft of passes) {
@@ -313,14 +324,20 @@ async function compute() {
       if (run !== evalRun) return;
       ({ results, python } = r);
       if (!draft) { computing = false; known = now; }
+      waitingLetters = false; retries = 0;
       graph.nodes.forEach(showResult); showBusy(); drawWires(); inspect();
+      if (web && !draft && !query) web.remember(sent, r);
     }
     sweepAll();
     if (!web) learn();        // en ligne, SymPy est long à charger : un bouton le propose
   } catch (e) {
-    if (run === evalRun) { computing = false; showBusy(); status(e.message, true); }
+    if (run === evalRun) {
+      computing = false; showBusy(); status(e.message, true);
+      if (waitingLetters && retries++ < 5) setTimeout(() => { if (run === evalRun) { status(""); compute(); } }, 15000);
+    }
   }
 }
+addEventListener("online", () => { if (waitingLetters && !computing) { retries = 0; compute(); } });
 
 // Pendant qu'un curseur bouge : un brouillon à la fois, le suivant part dès que le précédent est rendu.
 let flying = false, again = false;
@@ -1283,9 +1300,9 @@ const CONCISE = "distgraph-concis";
 let concise = small.matches, openNode = null;          // allumé d'office sur téléphone, sauf choix contraire
 try { concise = (localStorage.getItem(CONCISE) ?? (concise ? "1" : "0")) === "1"; } catch { /* stockage refusé */ }
 // Ce que montre un bloc concis, au choix de chacun : [classe, nom, explication, d'office].
-const SECTIONS = [["kind", "Nom de base", "« Somme », « Uniforme »…", true], ["sort", "Sortie", "« Y, réel continu »", true], ["value", "Probabilité ou valeur", "quand le résultat est un nombre", true],
-  ["formula", "Formule", "la loi ou la densité", true], ["mean", "Moyenne", "", false], ["std", "Écart-type", "", false], ["chart", "Courbe", "", false], ["ports", "Toutes les entrées et sorties", "« A, réel continu », une ligne chacune", false]];
-const SECTIONS_KEY = "distgraph-concis-contenu";
+const SECTIONS = [["ports", "Toutes les entrées et sorties", "« A, réel continu », « Y, réel discret »", true], ["kind", "Nom de base", "« Somme », « Uniforme »…", true], ["value", "Probabilité ou valeur", "quand le résultat est un nombre", true],
+  ["formula", "Formule", "la loi ou la densité", true], ["mean", "Moyenne", "", false], ["std", "Médiane et écart-type", "", false], ["chart", "Courbe", "", false]];
+const SECTIONS_KEY = "distgraph-concis-sections";
 let parts = new Set(SECTIONS.filter(p => p[3]).map(p => p[0]));
 try { const kept = JSON.parse(localStorage.getItem(SECTIONS_KEY)); if (Array.isArray(kept)) parts = new Set(SECTIONS.map(p => p[0]).filter(k => kept.includes(k))); } catch { /* stockage refusé ou abîmé */ }
 function setParts(next) {
@@ -1450,7 +1467,7 @@ function renderNode(n) {
     el("div", { className: "head" }, name, ...how, ...(isMade(b) ? [button(PUZZLE, () => showMade(n), { className: "made", title: "Pas une brique de base : voir comment il est fait", "aria-label": `Voir comment « ${b.label} » est fait` })] : []), close), el("div", { className: "kind" }, ...(b.law ? [lawPicker(n)] : [el("b", {}, b.label)]), el("span", { className: "tell" }, b.help)));
   // En mode concis, le bloc garde son nom de base sous celui qu'on lui a donné (« Somme 2 » le dit déjà).
   const base = el("span", { className: "law-name" }), showKind = () => { base.textContent = n.name.replace(/ \d+$/, "") !== b.label ? b.label : ""; };
-  box.querySelector(".head").after(el("div", { className: "sub" }, base, el("span", { className: "sort" })));
+  box.querySelector(".head").after(el("div", { className: "sub" }, base));
   box.style.setProperty("--rows", Math.max(b.inputs.length, (b.outputs ?? [b.output]).length));
   if (b.law) box.classList.add("law-node");
   showKind();
@@ -1554,11 +1571,18 @@ const way = r => r.raw ? "" : el("span", { className: "way " + (r.exact ? "by-fo
 const S = studies({ units, showValue, el, svg, button: (...x) => button(...x), table, fmt, pct, numeric, R, post, payload, node, changed, math, download, solutionChart, inspect: () => inspect(), keyOf, graph: () => graph, blocks: () => blocks, results: () => results, snapshot: () => snapshot, whole: () => whole(root),
   isChance: n => isChance({ from: n.id }), versusLabel: v => VERSUS[v.kind].label(v), unused: (n, p) => WHEN[n.type]?.[p.name]?.(n.params) === false || Object.entries(blocks[n.type].fallback).some(([port, name]) => name === p.name && graph.edges.some(e => e.to === n.id && e.port === +port)) });
 const offTarget = d => Math.abs(d.pfa - d.target) > .05 * d.target;
+/** Médiane (en mode concis) et écart-type, quand ils existent. */
+function spreadOf(r) {
+  const middle = r.complex ? undefined : r.quantiles?.find(([p]) => p === .5)?.[1], wide = r.no_mean || r.std === null || r.std === undefined ? undefined : r.std;
+  return [...(middle === undefined ? [] : [el("div", { className: "std median" }, "Médiane ", el("b", {}, withUnit(middle, r.unit)))]),
+    ...(wide === undefined ? [] : [el("div", { className: "std" }, "Écart-type ", el("b", {}, r.complex || !r.unit ? fmt(sure(wide, r.std_error)) : withUnit(sure(wide, r.std_error), r.unit)))])];
+}
 function showResult(n) {
   const box = layer.querySelector(`[data-id="${n.id}"] .result`), r = results[keyOf(n.id)];
   if (!box) return;
   box.classList.remove("stale");
   const card = box.closest(".node"), known = r && !r.error;
+  card.classList.toggle("letters-soon", waitingLetters && !!r);
   card.style.width = "";          // élargi seulement pour une longue formule, en mode concis
   card.classList.toggle("by-formula", !!known && !r.raw && r.exact); card.classList.toggle("by-draws", !!known && !r.raw && !r.exact);
   showPorts(n);
@@ -1584,7 +1608,7 @@ function showResult(n) {
   if (r.metric !== undefined && head) return box.replaceChildren(R.mini(r.report) ?? "", el("div", { className: "mean" }, el("span", {}, head[0] + " ", el("b", {}, head[1])), way(r)));
   const symbolic = r.expected?.tex && !r.vector && !r.detection && /[a-zA-Z]/.test(r.expected.tex);
   box.replaceChildren(r.detection ? rocChart(r.detection, true) : sparkline(r.plot), ...(head ? [el("div", { className: "mean" }, el("span", {}, head[0] + " ", el("b", {}, head[1])))] : []),
-    el("div", { className: "mean" + (r.vector || r.detection || isEvent(n) || r.nature === "point" ? "" : " average") }, r.vector ? el("span", {}, "dim = ", el("b", {}, r.dim)) : r.detection ? el("span", { title: "Probabilité de détection" }, "Pd ", el("b", {}, prob(r.detection.pd)), ...(offTarget(r.detection) ? [el("small", { className: "real-pfa", title: "Le seuil ne peut pas atteindre exactement la fausse alarme demandée" }, `Pfa réelle ${prob(r.detection.pfa)}, demandée ${prob(r.detection.target)}`)] : [])) : symbolic ? el("span", { title: "Valeur actuelle de l'espérance" }, "≈ ", el("b", {}, isEvent(n) ? chance(r.expected.value) : mean({ ...r, mean: r.expected.value }))) : isEvent(n) ? el("span", { title: "Probabilité que ce soit vrai" }, bound(r) ? "P " : "P = ", el("b", {}, eventChance(r))) : r.nature === "point" ? el("span", {}, blocks[n.type].output + " = ", el("b", {}, mean(r))) : r.no_mean ? el("span", { title: "Des valeurs immenses reviennent trop souvent" }, "pas de moyenne") : el("span", { title: "Espérance" }, "Moyenne 𝔼 ", el("b", {}, mean(r))), way(r)), ...(!r.vector && !r.detection && !isEvent(n) && !r.no_mean && r.std !== null && r.std !== undefined && r.nature !== "point" ? [el("div", { className: "std" }, "Écart-type ", el("b", {}, r.complex || !r.unit ? fmt(sure(r.std, r.std_error)) : withUnit(sure(r.std, r.std_error), r.unit)))] : []));
+    el("div", { className: "mean" + (r.vector || r.detection || isEvent(n) || r.nature === "point" ? "" : " average") }, r.vector ? el("span", {}, "dim = ", el("b", {}, r.dim)) : r.detection ? el("span", { title: "Probabilité de détection" }, "Pd ", el("b", {}, prob(r.detection.pd)), ...(offTarget(r.detection) ? [el("small", { className: "real-pfa", title: "Le seuil ne peut pas atteindre exactement la fausse alarme demandée" }, `Pfa réelle ${prob(r.detection.pfa)}, demandée ${prob(r.detection.target)}`)] : [])) : symbolic ? el("span", { title: "Valeur actuelle de l'espérance" }, "≈ ", el("b", {}, isEvent(n) ? chance(r.expected.value) : mean({ ...r, mean: r.expected.value }))) : isEvent(n) ? el("span", { title: "Probabilité que ce soit vrai" }, bound(r) ? "P " : "P = ", el("b", {}, eventChance(r))) : r.nature === "point" ? el("span", {}, blocks[n.type].output + " = ", el("b", {}, mean(r))) : r.no_mean ? el("span", { title: "Des valeurs immenses reviennent trop souvent" }, "pas de moyenne") : el("span", { title: "Espérance" }, "Moyenne 𝔼 ", el("b", {}, mean(r))), way(r)), ...(r.vector || r.detection || isEvent(n) || r.nature === "point" ? [] : spreadOf(r)));
   if (symbolic) {
     const f = el("span", {}, isEvent(n) ? "P = " : "𝔼 = ", el("b", {}, math(r.expected.tex, false))), line = el("div", { className: "symbolic", title: "Espérance en fonction de tes variables ; en entier dans le panneau de droite" }, f);
     [...box.querySelectorAll(".mean")].at(-1).before(line);
@@ -1633,7 +1657,6 @@ function showPorts(n) {
   const r = results[keyOf(n.id)];
   box.classList.remove("t-real", "t-complex");
   if (typeOf(r)) box.classList.add("t-" + typeOf(r));
-  box.querySelector(".sort").replaceChildren((b.outputs ?? [b.output])[0] ?? "", el("small", {}, typeOf(r) ? typeName(r) : ""));          // en mode concis, les mêmes mots que sur la prise
 }
 
 const portAt = (id, sel) => {
@@ -3263,5 +3286,5 @@ assistant();
 load(first);
 if (got) received(got);
 if (got || aside) save().then(ok => { if (ok) try { localStorage.removeItem(ASIDE); } catch { /* idem */ } });
-clearTimeout(evalTimer); await compute(); if (broken) status(broken, true); else if (web) status("");
+clearTimeout(evalTimer); await compute(); if (broken) status(broken, true); else if (web) $("#status").className !== "bad" && status("");
 if (tab === first && !first.past.length) fit();

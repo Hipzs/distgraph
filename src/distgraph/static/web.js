@@ -29,11 +29,32 @@ const store = async (mode, f) => {
   return new Promise((ok, no) => { t.oncomplete = () => ok(r.result); t.onerror = t.onabort = () => no(new Error("Stockage du navigateur plein ou indisponible.")); });
 };
 
+/** Charge le calcul formel en silence : la prochaine modification n'aura pas à l'attendre. */
+export const warm = () => { worker.postMessage({ path: "/warm" }); };
+
 /** `early` reçoit { bloc: aperçu } au fur et à mesure du calcul. */
 export async function call(path, body, early) {
   if (path === "/api/save") return store("readwrite", s => s.put(body.graph, "projet"));
   if (broken) throw broken;
   return new Promise((ok, no) => { waiting.set(++next, [ok, no, early]); worker.postMessage({ id: next, path, body: JSON.stringify(body) }); });
+}
+// Derniers calculs complets, gardés d'une visite à l'autre : au plus KEPT, et seulement ceux de cette version du site.
+const KEPT = 6, version = new URL("./", import.meta.url).pathname;
+const nameOf = async graph => {
+  const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(version + JSON.stringify(graph))));
+  return "calcul-" + [...bytes.slice(0, 12)].map(b => b.toString(16).padStart(2, "0")).join("");
+};
+export async function recall(graph) {
+  try {
+    const name = await nameOf(graph);
+    return await store("readonly", s => s.get(name)) ?? null;
+  } catch { return null; }
+}
+export async function remember(graph, result) {
+  try {
+    const name = await nameOf(graph), list = [name, ...(await store("readonly", s => s.get("calculs")) ?? []).filter(k => k !== name)];
+    await store("readwrite", s => { for (const k of list.slice(KEPT)) s.delete(k); s.put(result, name); return s.put(list.slice(0, KEPT), "calculs"); });
+  } catch { /* stockage plein ou refusé : on recalculera */ }
 }
 export async function project() {
   const base = await (await fetch("project.json")).json();
