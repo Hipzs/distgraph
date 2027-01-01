@@ -1155,6 +1155,15 @@ class ExactSolver:
             return self.law(x.inputs[0].apply(node.params["f"]).convert(**x.params), env)
         if node.op in ("gt", "ge", "eq") and node.inputs[0] is node.inputs[1]:        # le même fil des deux côtés
             return Discrete.point(float(node.op != "gt"))
+        try:
+            return self._joined(node, env)
+        except NotExact:
+            if env or (found := self._mesh(node)) is None:
+                raise
+            return found
+
+    def _joined(self, node, env):
+        """Combine les entrées ; si elles partagent un tirage, cas par cas selon sa valeur."""
         shared = self._shared(node, env)
         if shared is not None and node.op == "kth" and len(node.inputs) == 2 and not env and (pair := self._linked_pair(node)):
             return pair
@@ -1552,6 +1561,73 @@ class ExactSolver:
             if zero.any():
                 cov = np.where(zero[:, None] | zero[None, :], 0, cov)
         return mean, cov, kinds.pop()
+
+    def _mesh(self, node):
+        """Entrées liées, quelles que soient les lois et l'opération : on parcourt les tirages de départ (voir `mesh`)."""
+        from . import mesh
+        if node.dim or node.is_complex or len(node.inputs) < 2:
+            return None
+        if node.op in ("gt", "ge", "eq"):          # A > B : le signe de A − B
+            gap = self.law(node.inputs[0] - node.inputs[1])
+            p = 0.0 if node.op == "eq" else float(gap.sf(0))
+            return Discrete([1, 0], [p, 1 - p]) if isinstance(gap, Continuous) else None
+        everything = self._draws(node)
+        if everything is None or not any(a & b for k, a in enumerate(map(self._draws, node.inputs)) for b in list(map(self._draws, node.inputs))[:k]):
+            return None
+        axes, todo = {}, list(node.inputs)
+        while todo:
+            n = todo.pop()
+            own = self._draws(n)
+            if not own or n in axes:
+                continue
+            alone = not n.dim and not n.is_complex and not own & self._draws(node, n)
+            try:
+                law = self.law(n) if alone or n.op in ("source", "component") or n.op in OPAQUE else None
+            except NotExact:
+                law = None
+            if law is not None and isinstance(law, (Continuous, Discrete)):
+                axes[n] = law
+            elif n.op in ("source", "component") or n.op in OPAQUE or len(axes) > 12:
+                return None
+            else:
+                todo.extend(n.inputs)
+        kept = {}          # le même élément d'un vecteur peut apparaître sous plusieurs formes
+        for n in axes:
+            kept.setdefault(frozenset(self._draws(n)), []).append(n)
+        groups = list(kept.values())
+        if any(len(g) > 1 and any(n.op != "component" for n in g) for g in groups) or any(a & b for k, a in enumerate(kept) for b in list(kept)[:k]):
+            return None
+        fixed = {n: self.law(n).values[0] for n in _reaches(node, set(axes))[1] if n.op in NUMBERS}
+
+        def run(values):
+            sampler = Sampler(len(values[0]), None)
+            sampler.cache |= {n: v for g, v in zip(groups, values) for n in g} | fixed
+            return sampler.sample(node)
+        out = mesh.solve([axes[g[0]] for g in groups], run)
+        if out is not None:
+            out.mesh = [g[0] for g in groups]
+        return out
+
+    def _draws(self, node, stop=None):
+        """Tirages de départ de node, sans passer par `stop` ; chaque élément d'un vecteur de tirages indépendants compte à part. None : hors de portée."""
+        out, todo, seen = set(), [node], set()
+        while todo:
+            n = todo.pop()
+            if n in seen or n is stop:
+                continue
+            seen.add(n)
+            if n.op in NUMBERS:
+                continue
+            if n.op == "component" and n.inputs[0].op in ("source", *OPAQUE) and self.iid(n.inputs[0]):
+                out.add((n.inputs[0], n.params["i"]))
+            elif n.op == "source" or n.op in OPAQUE:
+                if n.dim and self.iid(n):
+                    out |= {(n, i) for i in range(n.dim)}
+                elif not (n.op == "source" and isinstance(n.params["law"], Discrete) and n.params["law"].is_point):
+                    out.add((n, None))
+            else:
+                todo.extend(n.inputs)
+        return out
 
     def _linked_pair(self, node):
         """Le plus grand ou le plus petit de deux lois normales liées ; None si ce n'en est pas."""
