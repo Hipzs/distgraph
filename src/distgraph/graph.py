@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 from scipy import stats
 
-from . import adc, engine, expression, learning, planning, processes, radar, rare, reports, trials, units, versus
+from . import adc, engine, expression, learning, planning, processes, radar, rare, reports, rules, trials, units, versus
 from .blocks import BLOCKS
 from .composite import Flat, is_custom, unfold, without_panels
 from .methods import method
@@ -306,6 +306,8 @@ class Graph:
                 flipped = self.nodes[i]["type"] == "compare" and str(self.nodes[i].get("params", {}).get("op", ">")).startswith("<")
                 own = lambda lines, node=self._built[i], flipped=flipped: named(node, lines, flipped)
                 out[i]["formula"] = own(describe(self._built[i], self.solver)) if law.exact else []
+                if written and getattr(law, "rule", None) and out[i]["formula"] == rules.lines(law):
+                    out[i]["formula"] = rules.lines(law, set(self.variables))
                 out[i]["expectation"] = own([expectation(self._built[i], self.solver)])[0] if law.exact else ""
                 if law.exact and (steps := method(self._built[i], self.solver, ink)):
                     out[i]["method"] = [{**s, "lines": own(s["lines"])} for s in steps]
@@ -325,7 +327,11 @@ class Graph:
                 if form:
                     out[i]["learn"] = {"key": form[0], "values": form[1]}
                 if literal and law.exact:
-                    out[i]["literal"] = describe_literal(self._built[i], literal)
+                    out[i]["literal"] = describe_literal(self._built[i], literal, flipped)
+                    if out[i]["literal"] and self.nodes[i]["type"] == "compare" and self.nodes[i].get("params", {}).get("op") in ("in", "out"):
+                        lines = out[i]["literal"]["lines"]
+                        ask = out[i]["formula"][0].split(" = ")[0]
+                        lines[:] = [t.replace("P(Y=1)", ask) for t in lines if t.startswith("P(Y=1)")] or [out[i]["formula"][0], *lines[1:]]
                 if literal and (line := expected.line(self._built[i], law)):
                     out[i]["expected"] = line
                 if self._built[i].op == "convert" and not self._built[i].dim:

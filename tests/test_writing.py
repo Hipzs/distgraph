@@ -29,7 +29,7 @@ def test_a_number_times_a_whole_variable_keeps_the_letter():
 
 @pytest.mark.parametrize("e, shown", [
     (R(1, 3) * k, r"\frac{k}{3}"), (R(7071, 5000), "1{,}4142"), (R(-7071, 5000) * k, "-1{,}4142 k"), (1 / (R(7071, 5000) * k), r"\frac{0{,}707114}{k}"),
-    (t - R(7071, 5000) * k, "-1{,}4142 k + t"), (R(1, 10 ** 7) * k, "10^{-7} k"), (R(137, 100) * k, "1{,}37 k"), (R(1, 5000) * (7071 * k - 41), "1{,}4142 k - 0{,}0082")])
+    (t - R(7071, 5000) * k, "t - 1{,}4142 k"), (R(1, 10 ** 7) * k, "10^{-7} k"), (R(137, 100) * k, "1{,}37 k"), (R(1, 5000) * (7071 * k - 41), "1{,}4142 k - 0{,}0082")])
 def test_numbers_are_written_with_a_comma(e, shown):
     assert latex(e, {}) == shown
 

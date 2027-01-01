@@ -12,6 +12,7 @@ from itertools import combinations
 
 import sympy as sp
 
+from . import uniforms
 from .counts import Counted, _ends, keep, law_of
 from .expected import _about, _clip, _need, _truncated
 from .formulas import _plain
@@ -109,6 +110,17 @@ def solve(expected, node):
     return out
 
 
+def chance(expected, cond):
+    """(P(condition), écriture, où elle vaut) quand la condition porte sur une somme ou une différence sans nom connu."""
+    solver, env = expected.literal, values_of(cond)
+    form, ends, outside, s, whole = _event(cond, solver)
+    _apart(expected, form)
+    _need(len(form) > 1)
+    found = _part(expected, next(iter(form)), form, ends, outside, whole, env, None, False)
+    _need(found.chance is not None and found.mass)
+    return found.chance, found.mass, found.extra
+
+
 def _part(expected, z, form, ends, outside, whole, env, name, itself):
     """Moyenne d'un des blocs de la forme linéaire, sachant qu'elle est entre `ends`."""
     solver = expected.literal
@@ -141,6 +153,13 @@ def _part(expected, z, form, ends, outside, whole, env, name, itself):
         two, up = sp.Integer(2), float(sp.N(sp.sympify(form[z]).subs(env))) > 0
         mean = expected.raw(("order", laws[0], two, sp.Integer(1) if up else two), sp.Integer(1), env)
         return Answer(mean, lambda P: tex(mean), sp.Rational(1, 2), r"\frac{1}{2}")
+    if both := uniforms.spans({z: form[z], y: form[y]}, solver, env):
+        found = uniforms.given(uniforms.Pair(*both, env), *ends, outside, form[z])
+        _need(found)
+        mean, line, p, mass, where = found
+        out = Answer(mean, line, p, mass, where, where)
+        out.long = True
+        return out
     _need(all(l[0] == "gamma" and l[1] == 1 for l in laws))
     return _exponentials(laws[0][2], laws[1][2], form[z], form[y], ends, outside, env)
 

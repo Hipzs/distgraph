@@ -424,7 +424,7 @@ def from_scipy(dist):
             law.family, law.whole = (dist.dist.name, dist.args), dist          # la loi entière, pour les chances sous 10⁻¹⁴
     else:
         law = Continuous.from_scipy(dist)
-    known = getattr(dist, "dist", None) is not None and not dist.kwds and (dist.dist.name, len(dist.args)) in (("binom", 2), ("poisson", 1), ("geom", 1), ("beta", 2))
+    known = getattr(dist, "dist", None) is not None and not dist.kwds and (dist.dist.name, len(dist.args)) in (("binom", 2), ("poisson", 1), ("geom", 1), ("hypergeom", 3), ("beta", 2))
     return _tag(RV("source", law=law, draw=lambda rng, n: dist.rvs(size=n, random_state=rng).astype(float)), None, symbols=(dist.dist.name, dist.args) if known else None)
 
 
@@ -443,13 +443,15 @@ def uniform(a=0, b=1):
     return _tag(from_scipy(stats.uniform(float(a), float(b) - float(a))), ("uniform", (a, b)))
 
 
-def complex_normal(mu=0, var=1):
+def complex_normal(mu=0, var=1, im=0):
     """Gaussienne complexe circulaire CN(mu, var) : var = E|z - mu|², soit var/2 sur
-    chacune des parties réelle et imaginaire."""
+    chacune des parties réelle et imaginaire. `im` s'ajoute à la partie imaginaire de mu."""
+    symbols = ("cn", (mu, im, var)) if im != 0 and not isinstance(mu, complex) else None
+    mu = complex(mu) + 1j * float(im) if im != 0 else mu
     if not (np.isfinite(var) and np.isfinite(mu) and var > 0):
         raise ValueError("La variance doit être strictement positive, et la moyenne finie.")
     law = ComplexNormal(mu, var)
-    return _tag(RV("source", law=law, draw=law.draw), None if isinstance(mu, complex) else ("cn", (mu, var)))
+    return _tag(RV("source", law=law, draw=law.draw), None if isinstance(mu, complex) else ("cn", (mu, var)), symbols=symbols)
 
 
 def constant_modulus(radius=1, phases=None, dim=None):

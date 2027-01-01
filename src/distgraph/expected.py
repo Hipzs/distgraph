@@ -82,7 +82,7 @@ class Expected:
             known = self.literal.law(node)
             if known and known[0] in ("order", "dbgamma", "rice"):       # écritures habituelles, déjà soignées
                 body = known_line(known, value.real).split(" = ", 1)[-1].rsplit(r" \approx ", 1)[0]
-            elif node.op == "given" and not known and (kept := self.kept(node)):
+            elif node.op == "given" and not known and not self._unrelated(node) and (kept := self.kept(node)):
                 body = kept[1](kept[2])
             else:
                 body = _short(e)
@@ -593,9 +593,15 @@ class Expected:
         _need(kind == "uniform" and self.positive(node))
         return (p[1] * sp.log(p[1]) - p[0] * sp.log(p[0])) / (p[1] - p[0]) - 1
 
+    def _unrelated(self, node):
+        """La condition ne change rien à X."""
+        return self.solver.how.get(tuple(node.inputs), (None,))[0] == "free"
+
     def _given(self, node, r):
         """X sachant une condition qui garde un intervalle, ou ce qui est en dehors."""
         _need(r == 1)
+        if self._unrelated(node):
+            return self.mean(node.inputs[0])
         return self.kept(node)[0]
 
     def kept(self, node):

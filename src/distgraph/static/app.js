@@ -1349,7 +1349,7 @@ function renderNode(n) {
   const b = blocks[n.type];
   const name = el("input", { className: "name", value: n.name, title: "Tire pour déplacer ; double-clic pour renommer", "aria-label": "Nom du bloc", readOnly: true });
   name.dataset.key = n.id + ":name";
-  name.onchange = () => { n.name = name.value.trim() || b.label; name.value = n.name; changed({ redraw: false }); };
+  name.onchange = () => { n.name = name.value.trim() || b.label; name.value = n.name; showKind(); changed({ redraw: false }); };
   name.ondblclick = () => rename(name);
   name.onblur = () => { name.readOnly = true; };
   name.onkeydown = e => {
@@ -1362,7 +1362,10 @@ function renderNode(n) {
   const how = helpFor(n.type).length ? [button("?", () => showExample(n.type), { className: "howto", title: "Voir un exemple qui utilise ce bloc", "aria-label": `Voir un exemple avec « ${b.label} »` })] : [];
   const box = el("div", { className: "node" + (n.id === selected ? " selected" : "") + (n.id === openNode ? " open" : "") + (["scope", "curve", "profile", "map"].includes(n.type) ? " scope-node" : "") },
     el("div", { className: "head" }, name, ...how, ...(isMade(b) ? [button(PUZZLE, () => showMade(n), { className: "made", title: "Pas une brique de base : voir comment il est fait", "aria-label": `Voir comment « ${b.label} » est fait` })] : []), close), el("div", { className: "kind" }, ...(b.law ? [lawPicker(n)] : [el("b", {}, b.label)]), el("span", { className: "tell" }, b.help)));
-  if (b.law) { box.classList.add("law-node"); if (n.name !== b.label) box.querySelector(".head").after(el("div", { className: "law-name" }, b.label)); }          // mode concis
+  // En mode concis, le bloc garde son nom de base sous celui qu'on lui a donné (« Somme 2 » le dit déjà).
+  const showKind = () => { box.querySelector(".law-name")?.remove(); if (n.name.replace(/ \d+$/, "") !== b.label) box.querySelector(".head").after(el("div", { className: "law-name" }, b.label)); };
+  if (b.law) box.classList.add("law-node");
+  showKind();
   box.dataset.id = n.id; box.querySelector(".kind").title = b.help;
   box.onmousedown = e => { if (e.button === 1) e.preventDefault(); };        // sinon le navigateur se met à défiler
   box.onauxclick = e => { if (e.button === 1) { e.preventDefault(); remove(n.id); } };

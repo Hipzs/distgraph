@@ -299,8 +299,8 @@ BLOCKS = {b.type: b for b in [
           [Param("mu", "Moyenne", 0), Param("sigma", "Écart-type", 1, min=POS)], output="X",
           help="La courbe en cloche, symétrique autour de la moyenne."),
     Block("complex_normal", "Gaussienne complexe", SOURCES,
-          lambda i, p: "complex_normal(" + (f"{p['re']!r}" if p["im"] == 0 else f"complex({p['re']!r}, {p['im']!r})")
-          + f", {p['var']!r})",
+          lambda i, p: "complex_normal(" + (f"{p['re']!r}" if p["im"] == 0 else f"{p['re']!r}")
+          + f", {p['var']!r}" + ("" if p["im"] == 0 else f", {p['im']!r}") + ")",
           [Param("var", "Variance totale", 1, min=POS), Param("re", "Moyenne (re)", 0), Param("im", "Moyenne (im)", 0)],
           output="z",
           help="Circulaire. Variance totale E|z − μ|² : la moitié sur chaque partie, réelle et imaginaire."),

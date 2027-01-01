@@ -15,6 +15,7 @@ import json
 import math
 import operator
 import os
+import re
 from pathlib import Path
 
 import numpy as np
@@ -288,16 +289,17 @@ def product(a, b):
     return out
 
 
-def lines(law):
-    """Densité en LaTeX, avec les lettres de la règle et leurs valeurs."""
+def lines(law, taken=()):
+    """Densité en LaTeX, avec les lettres de la règle et leurs valeurs. `taken` : les variables de l'utilisateur, à ne pas confondre."""
     from .formulas import num
     rule, values, shift = law.rule
-    x = "u" if shift else "x"
-    out = [p[3].replace("@x@", x) for p in rule["pieces"]]
-    names = r",\; ".join(f"{n} = {num(v)}" for n, v in zip(LETTERS, values))
+    x = ("t" if "u" in taken else "u") if shift else "x"
+    named = {n: rf"c_{{{i + 1}}}" if set(taken) & set(LETTERS) else n for i, n in enumerate(LETTERS)}
+    out = [re.sub(r"(?<![A-Za-z\\])[abcd](?![A-Za-z])", lambda m: named[m[0]], p[3]).replace("@x@", x) for p in rule["pieces"]]
+    names = r",\; ".join(f"{n} = {num(v)}" for n, v in zip(named.values(), values))
     if len(out) > 1:
         out.insert(0, rf"\text{{densité exacte, en {len(out)} intervalles}}")
-    return out + [names + (rf",\; u = x {'-' if shift > 0 else '+'} {num(abs(shift))}" if shift else "")]
+    return out + [names + (rf",\; {x} = x {'-' if shift > 0 else '+'} {num(abs(shift))}" if shift else "")]
 
 
 # --- apprentissage (charge sympy) --------------------------------------------------------

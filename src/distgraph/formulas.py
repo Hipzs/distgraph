@@ -6,15 +6,20 @@ sinon la formule de l'opération, écrite avec les lois de ses entrées.
 from __future__ import annotations
 
 import re
+from contextvars import ContextVar
 
 import numpy as np
 
 from .laws import Circle, ComplexNormal, Continuous, Discrete, MixedVector, NoisyCircle, Tiny, VectorNormal
 from .rules import lines as rule_lines
 
+INK = ContextVar("ink", default=None)          # `general.Ink` pendant qu'on écrit avec les variables
+
 
 def num(x):
-    """Nombre en LaTeX, virgule décimale, 4 chiffres significatifs."""
+    """Nombre en LaTeX, virgule décimale, 4 chiffres significatifs ; une expression si on écrit avec les variables."""
+    if (ink := INK.get()) and hasattr(x, "names"):
+        return ink.written(x)
     if isinstance(x, complex):
         if x.imag == 0:
             return num(x.real)
@@ -235,6 +240,8 @@ def named(node, lines, flipped=False):
 
 def _where(law, name="X"):
     """Ligne « F_X(x) = … » (ou P(X=x)) d'une entrée, si elle a une forme simple."""
+    if (ink := INK.get()) and (found := ink.spread(law, name)):
+        return found
     f = rf"F_{{{name}}}(x) = "
     if isinstance(law, Discrete):
         name = f"X_{{{name}}}" if name.isdigit() else name
@@ -403,9 +410,9 @@ def describe(node, solver):
     if line and not (isinstance(law, Discrete) and law.is_point):
         return _scaled_law(line, law, solver)
     known = _family(law)
-    if known:
+    if known and not (INK.get() and node.op in ("add", "sub", "mul", "div")):       # reconnue pour les valeurs du moment seulement
         return known
-    if getattr(law, "rule", None):
+    if getattr(law, "rule", None) and not INK.get():
         return rule_lines(law)
     if node.op == "source" or node.op == "component" and node.inputs[0].op in ("source", "made"):
         return _table(law) or [r"P(X=x_i) = p_i"]
@@ -667,7 +674,7 @@ def _densities(laws, names, letters):
     """Lignes « f_X(x) = … » des entrées, une seule fois par loi."""
     out = []
     for law, name, v in zip(laws, names, letters):
-        d = density(law, v)
+        d = (ink := INK.get()) and ink.density(law, v) or density(law, v)
         if d:
             out.append(rf"f_{{{name}}}({v}) = {d[0]}" + (rf",\; {d[1]}" if d[1] else ""))
     return out
@@ -904,7 +911,9 @@ def _operation(node, laws, law):
         if not discrete[0]:
             return [r"P(\text{si} \ne 0) = 1"]
         p = float(laws[0].probs[laws[0].values != 0].sum())
-        return [rf"F(x) = {num(p)} \, F_A(x) + {num(1 - p)} \, F_B(x)"] \
+        yes, no = (ink := INK.get()) and ink.chance(laws[0]) or (num(p), num(1 - p))
+        yes, no = (t if re.fullmatch(r"[\w{},\\]+", t) else rf"\left({t}\right)" for t in (yes, no))
+        return [rf"F(x) = {yes} \, F_A(x) + {no} \, F_B(x)"] \
             + _where(laws[1], "A") + _where(laws[2], "B")
     if op == "convert":
         full, bits = node.params["full"], node.params["bits"]

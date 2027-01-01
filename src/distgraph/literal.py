@@ -405,6 +405,8 @@ class LiteralSolver:
             return "noisy", a[1], b[2] + (a[2] if a[0] == "noisy" else 0)
         if a[0] == "const":
             a, b = b, a
+        if b[0] == "const" and b[1] == 0:
+            return a
         if a[0] == "uniform" and b[0] == "const":
             return "uniform", a[1] + b[1], a[2] + b[1]
         if a[0] == b[0] == "gamma" and sp.simplify(a[2] - b[2]) == 0:
@@ -422,6 +424,8 @@ class LiteralSolver:
                 return None
             inner = LiteralSolver._apply(f, p[0])
             return inner and ("order", inner, *p[1:])
+        if f in ("abs", "real") and (kind in ("gamma", "rayleigh", "rice", "ncx2", "weibull", "nakagami", "k", "lognormal") or f == "real" and kind not in ("cn", "circle", "noisy")):
+            return l          # déjà positive, ou déjà réelle
         if f == "db20":
             f, l = "db", l if kind == "const" else LiteralSolver._apply("abs2", l)
             if not l:
@@ -911,7 +915,10 @@ def _conditional(node, solver):
                 "expectation": expectation(law, exact.law(node).mean)} if _symbols(law) else None
     how, region, p = exact.how.get((x, cond), (None, None, None))
     out = exact.law(node)
-    if c == "C" or how == "free" or p is not None and p >= 1:
+    if how == "free":           # la condition ne change rien : X garde sa loi
+        same = describe_literal(x, solver)
+        return same and same | {"lines": same["lines"] + [rf"{'C' if c == 'C' else c} \text{{ sans lien avec }} X"]}
+    if c == "C" or p is not None and p >= 1:
         return None
     around = _equals(p) if p is not None else ""
     answer = solver.expected.other(node) if getattr(solver, "expected", None) and how != "region" else None
@@ -1130,7 +1137,7 @@ def _wrapped(t):
     return t
 
 
-def describe_literal(node, solver):
+def describe_literal(node, solver, flipped=False):
     """{"lines", "expectation"} si une variable intervient et que la loi est connue."""
     if not values_of(node):
         return None
@@ -1149,6 +1156,9 @@ def describe_literal(node, solver):
         from .counts import plain
         if found := plain(node, solver):
             return {"lines": found, "expectation": ""}
+        from .general import source
+        if found := source(node, solver):
+            return {"lines": found, "expectation": ""}
         if node.symbols[0] == "beta" and (l := solver.base(node)):
             return {"lines": [rf"X \sim \text{{Beta}}\left({tex(l[1])},\, {tex(l[2])}\right)", rf"f(x) = {_density(l)},\; 0 \le x \le 1"], "expectation": ""}
     law, line = solver.law(node), None
@@ -1157,10 +1167,16 @@ def describe_literal(node, solver):
             l = solver.law(n)
             return (tex(l[1]), float(solver.solver.law(n).values[0])) if l and l[0] == "const" else None
         line = scaled(node, read)
+    if not law and node.op in ("add", "sub", "mul", "div") and not node.is_complex and (found := terms(node, solver)):
+        from .uniforms import density_lines
+        if pieces := density_lines(*found, solver, values_of(node)):
+            return {"lines": pieces, "expectation": ""}
     if not law or not _symbols(law):
         if line and solver.solver.law(node).exact and any(s.name in line[3] for s in values_of(node)):          # la loi reste en chiffres, la relation garde ses lettres
             return {"lines": [f"Y = {line[3]}"], "expectation": f"E[Y] = {line[3].replace('X', 'E[X]')}" + (_equals(solver.solver.law(node).mean) if math.isfinite(solver.solver.law(node).mean) else "")}
-        return None
+        from .general import general
+        found = None if law else general(node, solver, flipped)
+        return found and {"lines": found, "expectation": ""}
     if line:
         out = [t.replace("f(x)", "f_Y(x)").replace("F(x)", "F_Y(x)") for t in lines(law)]
         return {"lines": [f"Y = {line[3]} {out[0][2:]}" if out[0].startswith(r"X \sim") else f"Y = {line[3]}", *out[not not out[0].startswith(r"X \sim"):]],

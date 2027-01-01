@@ -62,18 +62,18 @@ def test_what_the_condition_does_not_touch_keeps_its_mean():
 
 
 def test_a_condition_on_a_line_of_x():
-    assert right(given([E("m")], link="affine", params={"a": "d", "b": "b"}, k=30)) == r"\frac{- b + d m + k}{d}"
+    assert right(given([E("m")], link="affine", params={"a": "d", "b": "b"}, k=30)) == r"\frac{d m - b + k}{d}"
     right(given([E("m")], link="affine", params={"a": "-d", "b": "b"}, k=-9))
 
 
 def test_the_chance_of_the_condition_for_one_value_of_x():
     r = steps(given([E("a"), E("b")]))
-    assert r"\mid X=x) = e^{\frac{- k + x}{b}}" in r and "ramené à" in r
+    assert r"\mid X=x) = e^{\frac{x - k}{b}}" in r and "ramené à" in r
     assert r"\mid X=x) = 1-e^{- \frac{x}{b}}" in steps(given([N("a", "d"), E("b")], ">", "compare"))
     assert r"\mid X=x) = 1-\sum_{i=0}^{k - x}" in steps(given([P("a"), P("b")]))
 
 
 def test_no_formula_rather_than_a_wrong_one():
-    for laws in ([U(0, "m"), U(0, "m")], [N("m", "d"), E("b")], [P("a"), ("die", {})]):
+    for laws in ([N("m", "d"), U(0, "m")], [N("m", "d"), E("b")], [P("a"), ("die", {})]):
         r = given(laws, k=6)
         assert not (r.get("expected") or {}).get("tex") and r["exact"]

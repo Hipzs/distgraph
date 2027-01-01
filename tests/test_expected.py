@@ -30,7 +30,7 @@ def expected(kind, inputs, **params):
     ("sub", "XX", {}, "0"),
     ("add", "DX", {}, r"0{,}5 + a"),
     ("max", "XX", {}, None),
-    ("max", "XY", {}, r"- \frac{a b}{a + b} + a + b"),
+    ("max", "XY", {}, r"a - \frac{a b}{a + b} + b"),
     ("min", "XY", {}, r"\frac{a b}{a + b}"),
     ("mixture", "XY", {"p": "p"}, r"a p + b \left(1 - p\right)"),
     ("repeat", "P", {"n": "n", "agg": "sum"}, "a n"),

@@ -38,6 +38,15 @@ def decimal(r):
 class _Printer(LatexPrinter):
     exact = False
 
+    def _as_ordered_terms(self, e, order=None):
+        """« x − v » plutôt que « − v + x » : une somme commence par un terme positif."""
+        terms = super()._as_ordered_terms(e, order)
+        if terms and terms[0].could_extract_minus_sign():
+            first = next((t for t in terms if not t.could_extract_minus_sign()), None)
+            if first is not None:
+                terms = [first, *(t for t in terms if t is not first)]
+        return terms
+
     def _print_Rational(self, r):
         return decimal(r) if ugly(r, self.exact) else super()._print_Rational(r)
 
