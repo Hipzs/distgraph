@@ -380,3 +380,4 @@ header .ico { width: 18px; height: 18px; } header #undo .short, header #redo .sh
 /* Formule encore en nombres : celle avec les variables arrive */
 .letters-soon .formula { opacity: .45; animation: soon 1.2s ease-in-out infinite alternate; } @keyframes soon { to { opacity: .8; } } @media (prefers-reduced-motion: reduce) { .letters-soon .formula { animation: none; } }
 .node.open .median, :not(.concise) > #nodes .median { display: none; }
+.result .std math { font-size: 14px; } .result .std .now { white-space: nowrap; }

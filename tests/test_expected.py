@@ -80,3 +80,19 @@ def test_vector_blocks_moved():
     assert blocks["component"]["old"] and "Vecteurs" not in {b["group"] for b in blocks.values()}
     old = expected("component", "V", i=2)                       # anciens projets
     assert old["mean"] == expected("reduce", "V", agg="element", i=2)["mean"] == 2
+
+
+@pytest.mark.parametrize("kind, inputs, params, std, median", [
+    ("uniform", "", {"a": 0, "b": "a"}, r"\frac{a}{\sqrt{12}}", r"\frac{a}{2}"),
+    ("exponential", "", {"mean": "a"}, "a", r"a \ln{\left(2 \right)}"),
+    ("bernoulli", "", {"p": "p"}, r"\sqrt{p \left(1 - p\right)}", None),
+    ("conditional", "X", {"op": ">", "value": "b"}, "a", r"a \ln{\left(2 \right)} + b"),
+    ("max", "NU", {}, None, None),                              # pas de forme simple : les nombres suffisent
+])
+def test_spread(kind, inputs, params, std, median):
+    r = expected(kind, inputs, **params)
+    got = r.get("spread") or {}
+    assert [(got.get(k) or {}).get("tex") for k in ("std", "median")] == [std, median]
+    for k, value in (("std", r["std"]), ("median", r["quantiles"][2][1])):
+        if k in got:
+            assert got[k]["value"] == pytest.approx(value, rel=1e-4)

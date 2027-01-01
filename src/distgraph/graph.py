@@ -334,6 +334,8 @@ class Graph:
                         lines[:] = [t.replace("P(Y=1)", ask) for t in lines if t.startswith("P(Y=1)")] or [out[i]["formula"][0], *lines[1:]]
                 if literal and (line := expected.line(self._built[i], law)):
                     out[i]["expected"] = line
+                if literal and out[i]["nature"] != "point" and (lines := expected.spread(self._built[i], law, out[i])):
+                    out[i]["spread"] = lines
                 if self._built[i].op == "convert" and not self._built[i].dim:
                     out[i]["adc"] = adc.report(self.laws[self.wires[i][0][0]], **self._built[i].params)
                 if self.nodes[i]["type"] == "given":

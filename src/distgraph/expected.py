@@ -16,7 +16,7 @@ from .derivation import Phi
 from .engine import NUMBERS, OPAQUE, RV, NotExact, _is_event
 from .formulas import condition, given_probability, num
 from .laws import Discrete
-from .literal import DB, HALF, BetaCdf, Letters, StudentCdf, _below, _bounds, _mass, _wrapped, meaning, moments, size_of, tex, values_of
+from .literal import DB, HALF, BetaCdf, BetaInv, Letters, NormalInv, StudentCdf, _below, _bounds, _mass, _wrapped, meaning, moments, notes, size_of, tex, upper, values_of
 from .literal import expectation as known_line
 from .variables import to_sympy
 from .writing import latex
@@ -31,6 +31,8 @@ class Unknown(Exception):
 
 
 FAILS = (Unknown, NotExact, ValueError, TypeError, ArithmeticError, AttributeError, IndexError, RecursionError)
+MOST_STD_OPS = 22
+MEAN_NOTE = r"\mathbb{E} : \text{la moyenne}"
 BELL = r"\varphi(t) = \frac{1}{\sqrt{2\pi}} e^{-\frac{t^2}{2}}"
 
 
@@ -43,6 +45,11 @@ def bell(x):
     return sp.exp(-x ** 2 / 2) / sp.sqrt(2 * sp.pi)
 
 
+def _names(e):
+    from .literal import _name
+    return {s: s.name.strip("@") if s.name.startswith("@") else _name(s.name) for s in e.free_symbols}
+
+
 @lru_cache(2048)
 def _short(e):
     """La plus courte des deux écritures : telle quelle, ou simplifiée. En LaTeX."""
@@ -53,9 +60,38 @@ def _short(e):
     huge = any(x.base.is_Add and x.exp.is_number and abs(x.exp) > MOST_POWER for x in e.atoms(sp.Pow))
     if not e.has(sp.Sum) and not huge:
         e = min((plain, sp.factor_terms(plain), sp.simplify(plain)), key=lambda x: x.count_ops())
-    from .literal import _name
-    names = {s: s.name.strip("@") if s.name.startswith("@") else _name(s.name) for s in e.free_symbols}
-    return latex(e, names).replace(r"\operatorname{polygamma}\left(0,", r"\psi\left(").replace(r"\psi^{\left(0\right)}", r"\psi")
+    return latex(e, _names(e)).replace(r"\operatorname{polygamma}\left(0,", r"\psi\left(").replace(r"\psi^{\left(0\right)}", r"\psi")
+
+
+def _root(var, env):
+    """√var, avec les carrés sortis de la racine : (b − a)/√12. None si ce n'est pas un simple produit de puissances."""
+    top, bottom, under, below = [ONE, ONE, ONE, ONE]          # hors racine (haut, bas), puis sous la racine
+    for base, n in var.as_powers_dict().items():
+        if not n.is_Integer or base.atoms(sp.Float):
+            return None
+        if base.is_Rational:
+            under, below = under * base.p ** n if n > 0 else under * base.q ** -n, below * base.q ** n if n > 0 else below * base.p ** -n
+            continue
+        if (base.is_Add or n.is_even) and float(sp.N(base.subs(env))) < 0:
+            base, under = -base, under if n.is_even else -under
+        whole, left = base ** (abs(n) // 2), base ** (abs(n) % 2)
+        top, bottom, under, below = (top * whole, bottom, under * left, below) if n > 0 else (top, bottom * whole, under, below * left)
+    for k in range(2):          # √4 = 2
+        c, rest = (under, below)[k].as_coeff_Mul()
+        square = sp.sqrt(c)
+        if c > 0 and square.is_Integer:
+            top, bottom, under, below = (top * square, bottom, rest, below) if k == 0 else (top, bottom * square, under, rest)
+    under, below = (min((x, sp.expand(x)), key=lambda x: x.count_ops()) for x in (under, below))
+    write = lambda e: latex(e, _names(e))
+
+    def side(out, root):
+        out_text = "" if out == 1 else write(out)
+        return (_wrapped(out_text) if out.is_Add and root != 1 else out_text) + ("" if root == 1 else (r" \, " if out_text else "") + rf"\sqrt{{{write(root)}}}") or "1"
+    if under != 1 and below != 1:
+        ratio = rf"\sqrt{{\frac{{{write(under)}}}{{{write(below)}}}}}"
+        return ratio if top == bottom == 1 else (_wrapped(write(top)) if top.is_Add else write(top)) + r" \, " + ratio if bottom == 1 else rf"\frac{{{write(top)}}}{{{write(bottom)}}} \, {ratio}"
+    above, lower = side(top, under), side(bottom, below)
+    return above if lower == "1" else rf"\frac{{{above}}}{{{lower}}}"
 
 
 class Expected:
@@ -91,6 +127,143 @@ class Expected:
         if body and (notes := self.notes(node, body)):
             return {"tex": body, "value": value.real, "note": notes[0]}
         return {"tex": body, "value": [value.real, value.imag] if node.is_complex else value.real} if body else {"tex": None}
+
+    def spread(self, node, law, known):
+        """{"std", "median"} : écart-type et médiane en fonction des variables, quand une forme simple existe.
+
+        `known` : le résumé affiché, dont les nombres servent de contrôle."""
+        if node.dim:
+            if not self.solver.iid(node):
+                return {}
+            node = node[0]
+            try:
+                law = self.solver.law(node)
+            except NotExact:
+                return {}
+            known = law.summary()
+        if not values_of(node) or node.op in ("metric", "versus", "detect"):
+            return {}
+        middle = None if node.is_complex else next((q for p, q in known.get("quantiles") or [] if p == .5), None)
+        found = {"std": (self.std, known.get("std"), known.get("std_error")),
+                 "median": (self.median, middle, (known.get("quantile_errors") or [0, 0, 0])[2])}
+        return {k: line for k, (way, value, error) in found.items() if value is not None and (line := self._written(way, node, law, value, error))}
+
+    def _written(self, way, node, law, value, error):
+        try:
+            e, body, notes = way(node)
+            if not e.free_symbols:
+                return None
+            got = complex(sp.N(e.subs(values_of(node)).doit()))
+            scale = float(law.std)
+            _need(math.isfinite(value) and abs(got.imag) < 1e-9 * max(1, abs(got.real)))
+            _need(abs(got.real - value) <= (1e-4 * max(scale if math.isfinite(scale) else 0, abs(value), 1e-300) if law.exact else 6 * (error or 0)))
+            return {"tex": body or _short(e), "value": got.real} | ({"notes": notes} if notes else {})
+        except FAILS:
+            return None
+
+    def std(self, node):
+        """(écart-type, son écriture si elle est à part, notes)."""
+        if node.op == "given" and not self.literal.law(node):
+            return self.std(node.inputs[0]) if self._unrelated(node) else self._kept_std(node)
+        if _is_event(node):
+            p = sp.factor_terms(self.mean(node))
+            return sp.sqrt(p * (1 - p)), rf"\sqrt{{{_short(p)} \left(1 - {_short(p)}\right)}}" if p.count_ops() < 8 and not p.is_Add else r"\sqrt{P \left(1 - P\right)}", []
+        law = self.literal.law(node)
+        if law and law[0] == "order" and law[1][0] == "uniform":
+            (_, a, b), n, k = law[1:]
+            var = (b - a) ** 2 * k * (n - k + 1) / ((n + 1) ** 2 * (n + 2))
+        elif law and law[0] not in (*PLAIN, "order"):
+            var = moments(law)[1]
+        else:
+            var = self.power(node, sp.Integer(2)) - self.mean(node) ** 2
+        var = sp.simplify(var)
+        factored = sp.factor(var)
+        if factored.count_ops() > MOST_STD_OPS:          # trop long à lire : on passe par la moyenne
+            square = self.raw(law, sp.Integer(2), values_of(node)) if law and law[0] not in PLAIN else self.power(node, sp.Integer(2))
+            return sp.sqrt(var), rf"\sqrt{{{_short(square)} - \mathbb{{E}}^{{2}}}}", [MEAN_NOTE]
+        e = sp.sqrt(min((var, factored), key=lambda x: x.count_ops()))
+        return e, _root(factored, values_of(node)), []
+
+    def _kept_std(self, node):
+        law, (low, high), outside, link = self._region(node)
+        _need(not link and not outside)
+        if law[0] == "uniform":
+            return ((law[2] if high is None else high) - (law[1] if low is None else low)) / sp.sqrt(12), None, []
+        if law[0] == "gamma" and law[1] == 1 and high is None:
+            return law[2], None, []
+        _need(law[0] == "normal" and None in (low, high))
+        m, v, cut, e = law[1], law[2], high if low is None else low, self.kept(node)[0]
+        gap = lambda c: r"\mathbb{E}" if c == 0 else r"\left(\mathbb{E} - " + (_wrapped(tex(c)) if "+" in tex(c) or "-" in tex(c) else tex(c)) + r"\right)"
+        return sp.sqrt(v - (e - m) * (e - cut)), rf"\sqrt{{{tex(v)} - {gap(m)} {gap(cut)}}}", [MEAN_NOTE]
+
+    def median(self, node):
+        e = self.middle(node)
+        return e, None, notes(e)
+
+    def middle(self, node):
+        """Médiane : la valeur dépassée une fois sur deux."""
+        law = self.literal.law(node)
+        if law and law[0] == "student":
+            return law[2]
+        if law:
+            e = upper(law, HALF)
+            _need(e is not None)
+            return e.subs(NormalInv(HALF), 0)
+        if node.op == "given":
+            return self.middle(node.inputs[0]) if self._unrelated(node) else self._kept_middle(node)
+        source = node.inputs[0] if node.op == "component" else node
+        if source.symbols:
+            return self._symbolic_middle(source, *source.symbols)
+        poly = {m: c for m, c in self.poly(node).items() if c != 0}
+        start = poly.pop((), sp.Integer(0))
+        _need(poly)
+        if len(poly) == 1:
+            ((m, c),) = poly.items()
+            if len(m) == 1 and m[0][0] is not node:         # c Xʳ + une constante : l'ordre est gardé, ou renversé
+                n, r = m[0]
+                up = float(sp.N(c.subs(values_of(node)))) * float(r) > 0
+                _need((r == 1 or self.positive(n)) and (up or not isinstance(self.solver.law(n), Discrete)))
+                return start + c * self.middle(n) ** r
+        # Somme de lois indépendantes, chacune symétrique : la médiane est la moyenne.
+        _need(all(len(m) == 1 and m[0][1] == 1 and self.even(m[0][0]) for m in poly))
+        self.monomial({m[0][0]: ONE for m in poly})
+        return self.mean(node)
+
+    def even(self, node):
+        """Loi continue et symétrique autour de sa moyenne."""
+        law = self.literal.law(node)
+        return bool(law) and law[0] in ("normal", "uniform", "student")
+
+    def _kept_middle(self, node):
+        law, (low, high), outside, link = self._region(node)
+        _need(not link and not outside)
+        if law[0] == "uniform":
+            return ((law[1] if low is None else low) + (law[2] if high is None else high)) / 2
+        over = (1 if low is None else 1 - self.cdf(law, low)) + (0 if high is None else 1 - self.cdf(law, high))
+        e = upper(law, over / 2)
+        _need(e is not None)
+        if law[0] == "gamma" and law[1] == 1 and high is None:
+            return low + law[2] * sp.log(2)
+        return e
+
+    def _symbolic_middle(self, source, name, args):
+        p = list(map(to_sympy, args))
+        if name == "gumbel":
+            return p[0] - p[1] * sp.log(sp.log(2))
+        if name == "gev":
+            return p[0] + p[1] * (sp.log(2) ** -p[2] - 1) / p[2]
+        if name == "quantiles":
+            return p[1]
+        if name == "beta":
+            return BetaInv(*p, HALF)
+        if name == "die":
+            return sp.ceiling(p[0] / 2)
+        if name == "geom":
+            return sp.ceiling(-sp.log(2) / sp.log(1 - p[0]))
+        _need(name == "triangle")
+        a, c, b = p
+        late = float(sp.N((2 * c - a - b).subs(values_of(source)))) >= 0          # de quel côté du sommet
+        return a + sp.sqrt((b - a) * (c - a) / 2) if late else b - sp.sqrt((b - a) * (b - c) / 2)
 
     @staticmethod
     def _check(value, law):
@@ -635,7 +808,12 @@ class Expected:
         return self.answers[node]
 
     def _kept_alone(self, node):
-        """Condition sur X lui-même, ou lois toutes normales."""
+        law, ends, outside, link = self._region(node)
+        e, line = _truncated(law, *ends, outside, link)
+        return e, line, _mass(law, *ends, outside)
+
+    def _region(self, node):
+        """(loi, bornes gardées, en dehors ?, lien) : condition sur X lui-même, ou lois toutes normales."""
         x, cond = node.inputs
         s = _about(cond, self.literal)
         if s is not x and (_bounds(cond, x, self.literal) or _bounds(cond, x, self.literal, no=True)):          # la condition porte sur a X + b
@@ -664,8 +842,7 @@ class Expected:
             low, high, outside = _clip(*ends, outside, inside.lo, inside.hi, values_of(node))
             ends = low, high
         _need(ends != (None, None))
-        e, line = _truncated(law, *ends, outside, link)
-        return e, line, _mass(law, *ends, outside)
+        return law, ends, outside, link
 
     def _gap_form(self, cond):
         """A − B, pour la condition A > B."""

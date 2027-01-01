@@ -1574,8 +1574,12 @@ const offTarget = d => Math.abs(d.pfa - d.target) > .05 * d.target;
 /** Médiane (en mode concis) et écart-type, quand ils existent. */
 function spreadOf(r) {
   const middle = r.complex ? undefined : r.quantiles?.find(([p]) => p === .5)?.[1], wide = r.no_mean || r.std === null || r.std === undefined ? undefined : r.std;
-  return [...(middle === undefined ? [] : [el("div", { className: "std median" }, "Médiane ", el("b", {}, withUnit(middle, r.unit)))]),
-    ...(wide === undefined ? [] : [el("div", { className: "std" }, "Écart-type ", el("b", {}, r.complex || !r.unit ? fmt(sure(wide, r.std_error)) : withUnit(sure(wide, r.std_error), r.unit)))])];
+  const line = (label, name, kind, value) => {
+    const tex = r.spread?.[kind]?.tex;
+    return el("div", { className: name, title: tex ? label + " : avec tes variables, puis sa valeur actuelle" : "" }, label + " ", ...(tex ? ["= ", el("b", {}, math(tex, false)), " "] : []), el("span", { className: "now" }, tex ? "≈ " : "", el("b", {}, value)));
+  };
+  return [...(middle === undefined ? [] : [line("Médiane", "std median", "median", withUnit(middle, r.unit))]),
+    ...(wide === undefined ? [] : [line("Écart-type", "std", "std", r.complex || !r.unit ? fmt(sure(wide, r.std_error)) : withUnit(sure(wide, r.std_error), r.unit))])];
 }
 function showResult(n) {
   const box = layer.querySelector(`[data-id="${n.id}"] .result`), r = results[keyOf(n.id)];
@@ -1614,6 +1618,11 @@ function showResult(n) {
     [...box.querySelectorAll(".mean")].at(-1).before(line);
     const k = line.clientWidth / f.offsetWidth;
     if (k < 1) f.style.transform = `scale(${Math.max(k, .6)})`;
+  }
+  // Une formule trop large pour le bloc se lit dans le panneau : ici, le nombre suffit.
+  for (const line of box.querySelectorAll(".std")) {
+    const f = line.querySelector("math");
+    if (f && line.clientWidth && f.getBoundingClientRect().width / view.k > line.clientWidth) line.replaceChildren(line.firstChild, line.lastChild), line.lastChild.firstChild.replaceWith("");
   }
   if (r.given > 0) box.append(el("div", { className: "true-in" }, "Condition vraie : ", el("b", {}, pct(r.given)), " des cas"));
   if (!r.exact && !r.raw && !r.early && !r.marginal?.length && !isEvent(n)) box.append(el("div", { className: "by-luck" }, "Loi simulée"));
@@ -2660,6 +2669,12 @@ function detail() {
   if (r?.expected && !r.detection) formulas.unshift(el("h2", {}, (r.vector ? "𝔼 de chaque élément" : "𝔼") + " en fonction de tes variables"), r.expected.tex
     ? el("div", { className: "formulas" }, math("E[X] = " + r.expected.tex), ...(r.expected.note ? [math(r.expected.note)] : []), el("p", {}, "Avec les valeurs actuelles : ", el("b", {}, mean({ ...r, mean: r.expected.value })), r.exact ? "" : ". Cette formule est exacte, même si le reste du bloc est simulé."))
     : el("p", {}, "Pas de formule simple avec tes variables ici : seule la valeur est connue."));
+  if (r?.spread && !r.detection) {
+    const rows = [["std", "Écart-type", "\\sigma = "], ["median", "Médiane", "\\text{médiane} = "]].filter(([k]) => r.spread[k]);
+    const at = r.expected ? 2 : 0;          // juste après l'espérance
+    formulas.splice(at, 0, ...rows.flatMap(([k, label, sign]) => [el("h2", {}, `${label}${r.vector ? " de chaque élément" : ""} en fonction de tes variables`),
+      el("div", { className: "formulas" }, math(sign + r.spread[k].tex), ...(r.spread[k].notes ?? []).map(t => math(t)), el("p", {}, "Avec les valeurs actuelles : ", el("b", {}, withUnit(r.spread[k].value, r.unit))))]));
+  }
   if (r && !r.error && !r.vector && !r.complex && !r.versus && r.metric === undefined) formulas.push(...developing(n, r));
   const said = phrase(r, isEvent(n), v => withUnit(v, r.unit)), words = said && el("p", { className: "said" }, said);
   if (r?.report && r.metric === undefined) parts.push(...R.full(r.report));

@@ -204,6 +204,9 @@ def document(graph, seed=0, draws=engine.DEFAULT_SAMPLES, title="projet", budget
             out.append("\\paragraph{Formule, avec les variables}\n" + equations(r["literal"]["lines"]))
         if (r.get("expected") or {}).get("tex"):
             out.append("\\paragraph{Espérance, avec les variables}\n" + equations(["E[X] = " + r["expected"]["tex"], *filter(None, [r["expected"].get("note")])]))
+        for key, title, sign in (("std", "Écart-type", r"\sigma = "), ("median", "Médiane", r"\text{médiane} = ")):
+            if line := (r.get("spread") or {}).get(key):
+                out.append(f"\\paragraph{{{title}, avec les variables}}\n" + equations([sign + line["tex"], *line.get("notes", [])]))
         if r.get("formula"):
             out.append("\\paragraph{Formule, avec les valeurs}\n" + equations([*r["formula"], *([r["expectation"]] if r.get("expectation") else [])]))
         elif not r["exact"]:
