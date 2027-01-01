@@ -1156,6 +1156,8 @@ class ExactSolver:
         if node.op in ("gt", "ge", "eq") and node.inputs[0] is node.inputs[1]:        # le même fil des deux côtés
             return Discrete.point(float(node.op != "gt"))
         shared = self._shared(node, env)
+        if shared is not None and node.op == "kth" and len(node.inputs) == 2 and not env and (pair := self._linked_pair(node)):
+            return pair
         if shared is None:
             return _combine(node, [self.law(i, env) for i in node.inputs])
         pivot = self.law(shared, env)
@@ -1550,6 +1552,12 @@ class ExactSolver:
             if zero.any():
                 cov = np.where(zero[:, None] | zero[None, :], 0, cov)
         return mean, cov, kinds.pop()
+
+    def _linked_pair(self, node):
+        """Le plus grand ou le plus petit de deux lois normales liées ; None si ce n'en est pas."""
+        from . import pairs
+        moments = self._moments(RV("stack", node.inputs))
+        return None if moments is None or moments[2] else pairs.law(moments[0], moments[1].real, node.params["k"] == 1)
 
     def _gaussian(self, node):
         moments = self._moments(node)

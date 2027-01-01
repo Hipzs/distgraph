@@ -4,6 +4,7 @@ Chaque étape a un titre, une phrase et des lignes LaTeX. Rien n'est recalculé 
 """
 from __future__ import annotations
 
+import math
 import re
 
 import numpy as np
@@ -257,6 +258,13 @@ def _compare(node, law, solver, ink):
 def _order(node, law, solver, ink):
     if isinstance(law, Discrete) and law.is_point:
         return []
+    if getattr(law, "pair", None):
+        (_, _), (va, vb, c), most = law.pair
+        sign = r"\le" if most else r"\ge"
+        if abs(c) >= (1 - 1e-12) * math.sqrt(va * vb):
+            return [step("Un seul tirage", "Les deux entrées viennent du même tirage : l'une se déduit de l'autre. On cherche pour quelles valeurs de ce tirage le résultat reste sous x.", r"F(x) = P(A \le x \text{ %s } B \le x)" % ("et" if most else "ou"))]
+        return [step("Deux lois normales liées", f"Les deux entrées partagent un tirage. Soit A vaut x et B est plus {'petit' if most else 'grand'}, soit c'est l'inverse : on additionne les deux cas.",
+                     rf"f(x) = f_A(x) \, P(B {sign} x \mid A = x) + f_B(x) \, P(A {sign} x \mid B = x)")]
     if _linked(node):
         return _by_cases(node, law, solver, ink)
     n, k = len(node.inputs), node.params["k"]

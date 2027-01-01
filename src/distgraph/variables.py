@@ -155,6 +155,17 @@ def to_sympy(x):
     """Expression sympy exacte ; les décimales deviennent des fractions."""
     import sympy as sp
     if not isinstance(x, Literal):
-        return sp.Rational(f"{x:.12g}") if not isinstance(x, int) else sp.Integer(x)
+        return _exact(x) if isinstance(x, float) and abs(x) > 1e-150 and not _exact(x).is_Rational else sp.Rational(f"{x:.12g}") if not isinstance(x, int) else sp.Integer(x)
     return _walk(x.code, lambda n: sp.Symbol(n, positive=True) if x.names[n] > 0 else sp.Symbol(n, real=True),
-                 lambda v: sp.Rational(repr(v)))
+                 _exact)
+
+
+def _exact(v):
+    """Le nombre écrit ; 1.4142135623730951 redevient √2."""
+    import sympy as sp
+    out = sp.Rational(repr(v))
+    if out.q > 10 ** 12:
+        square = sp.Rational(v ** 2).limit_denominator(1000)
+        if square > 0 and abs(math.sqrt(square) - abs(v)) <= 4e-16 * abs(v):
+            return sp.sqrt(square) * (1 if v > 0 else -1)
+    return out

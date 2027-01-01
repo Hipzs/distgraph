@@ -20,7 +20,7 @@
   <button id="redo" title="Ctrl+Maj+Z">Rétablir</button>
   <button id="choose" aria-pressed="false" title="Choisir plusieurs blocs avec un rectangle (Maj + glisser sur le fond)">Sélectionner</button>
   <button id="concise" aria-pressed="false" title="Sur chaque bloc : le nom et le résultat seulement. Touche un bloc pour l'ouvrir.">Concis</button>
-  <button id="concise-parts" title="Choisir ce qu'un bloc concis affiche">Contenu</button>
+  <button id="concise-parts" title="Choisir les sections que les blocs affichent">Contenu</button>
   <button id="fit">Tout voir</button>
   <button id="export-open" title="Chiffres, Excel, document LaTeX, code Python">Exporter</button>
 </header>
@@ -44,7 +44,7 @@
   </section>
   <aside id="inspector" aria-label="Détail du bloc"></aside>
 </main>
-<div id="bar"><button id="show-picker" class="main">+ Bloc</button><button id="show-detail" aria-pressed="false">Résultat</button><button id="show-concise" aria-pressed="false">Concis</button><button id="show-parts" aria-label="Choisir ce qu'un bloc concis affiche" hidden>▾</button></div>
+<div id="bar"><button id="show-picker" class="main">+ Bloc</button><button id="show-detail" aria-pressed="false">Résultat</button><button id="show-concise" aria-pressed="false">Concis</button><button id="show-parts" aria-label="Choisir les sections que les blocs affichent">▾</button></div>
 <dialog id="code">
   <h2>Le même calcul en Python</h2>
   <pre></pre>
@@ -103,7 +103,7 @@
 </dialog>
 <div id="drawer" role="dialog" aria-label="Menu" hidden></div>
 <div id="picker" role="dialog" aria-label="Ajouter un bloc" hidden></div>
-<div id="parts" role="dialog" aria-label="Contenu des blocs concis" hidden></div>
+<div id="parts" role="dialog" aria-label="Contenu des blocs" hidden></div>
 <div id="tip" hidden></div>
 <script src="app.js" type="module"></script>
 </html>

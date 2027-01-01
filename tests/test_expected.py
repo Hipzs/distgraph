@@ -96,3 +96,15 @@ def test_spread(kind, inputs, params, std, median):
     for k, value in (("std", r["std"]), ("median", r["quantiles"][2][1])):
         if k in got:
             assert got[k]["value"] == pytest.approx(value, rel=1e-4)
+
+
+@pytest.mark.parametrize("kind, inputs, params, var, five", [
+    ("uniform", "", {"a": 0, "b": "a"}, r"\frac{a^{2}}{12}", r"\frac{a}{20}"),
+    ("exponential", "", {"mean": "a"}, "a^{2}", r"a \ln{\left(\frac{20}{19} \right)}"),
+    ("normal", "", {"mu": "a", "sigma": "b"}, "b^{2}", r"a - 1{,}645 b"),
+])
+def test_variance_and_quantiles(kind, inputs, params, var, five):
+    r = expected(kind, inputs, **params)
+    assert r["spread"]["var"]["tex"] == var and r["spread"]["var"]["value"] == pytest.approx(r["std"] ** 2)
+    assert r["spread"]["quantiles"][0]["tex"] == five
+    assert [q["value"] for q in r["spread"]["quantiles"]] == pytest.approx([v for _, v in r["quantiles"]], rel=1e-4)

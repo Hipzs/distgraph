@@ -1299,17 +1299,26 @@ function connect(from, to, port, out = 0) {
 const CONCISE = "distgraph-concis";
 let concise = small.matches, openNode = null;          // allumé d'office sur téléphone, sauf choix contraire
 try { concise = (localStorage.getItem(CONCISE) ?? (concise ? "1" : "0")) === "1"; } catch { /* stockage refusé */ }
-// Ce que montre un bloc concis, au choix de chacun : [classe, nom, explication, d'office].
-const SECTIONS = [["ports", "Toutes les entrées et sorties", "« A, réel continu », « Y, réel discret »", true], ["kind", "Nom de base", "« Somme », « Uniforme »…", true], ["value", "Probabilité ou valeur", "quand le résultat est un nombre", true],
-  ["formula", "Formule", "la loi ou la densité", true], ["mean", "Moyenne", "", false], ["std", "Médiane et écart-type", "", false], ["chart", "Courbe", "", false]];
-const SECTIONS_KEY = "distgraph-concis-sections";
-let parts = new Set(SECTIONS.filter(p => p[3]).map(p => p[0]));
-try { const kept = JSON.parse(localStorage.getItem(SECTIONS_KEY)); if (Array.isArray(kept)) parts = new Set(SECTIONS.map(p => p[0]).filter(k => kept.includes(k))); } catch { /* stockage refusé ou abîmé */ }
+// Ce que montre un bloc, au choix de chacun, dans l'ordre du bloc : [classe, nom, explication, d'office en concis, d'office en entier].
+// `null` en entier : toujours là, donc pas proposé.
+const SECTIONS = [["ports", "Toutes les entrées et sorties", "« A, réel continu », « Y, réel discret »", true, null], ["kind", "Nom de base", "« Somme », « Uniforme »…", true, null],
+  ["chart", "Courbe", "", false, true], ["value", "Probabilité ou valeur", "quand le résultat est un nombre", true, true], ["formula", "Formule", "la loi ou la densité", true, true],
+  ["mean", "Moyenne", "", false, true], ["std", "Médiane et écart-type", "", false, false], ["var", "Variance", "", false, false], ["quantiles", "Quantiles", "5, 25, 75 et 95 %", false, false]];
+const KEPT_IN = { concise: "distgraph-concis-sections", full: "distgraph-sections" };
+const offered = mode => SECTIONS.filter(p => mode === "concise" || p[4] !== null), usual = mode => offered(mode).filter(p => p[mode === "concise" ? 3 : 4]).map(p => p[0]);
+const contents = Object.fromEntries(Object.entries(KEPT_IN).map(([mode, key]) => {
+  let kept = null;
+  try { kept = JSON.parse(localStorage.getItem(key)); } catch { /* stockage refusé ou abîmé */ }
+  return [mode, new Set(Array.isArray(kept) ? kept : usual(mode))];
+}));
+const modeNow = () => concise ? "concise" : "full", isConcise = n => concise && openNode !== n.id;
+/** Les sections à montrer sur ce bloc. */
+const sectionsOf = n => contents[isConcise(n) ? "concise" : "full"];
 function setParts(next) {
-  parts = new Set(next);
-  try { localStorage.setItem(SECTIONS_KEY, JSON.stringify([...parts])); } catch { /* idem */ }
-  if (!concise) setConcise(true); else render();
-  spread();
+  const mode = modeNow();
+  contents[mode] = new Set(next);
+  try { localStorage.setItem(KEPT_IN[mode], JSON.stringify([...next])); } catch { /* idem */ }
+  render(); spread();
 }
 /** Des blocs devenus plus hauts descendent ceux qu'ils recouvrent. */
 function spread() {
@@ -1324,11 +1333,11 @@ function spread() {
 function chooseParts(by) {
   const panel = $("#parts");
   if (!panel.hidden) { panel.hidden = true; return; }
-  const draw = () => panel.replaceChildren(el("b", {}, "Sur un bloc concis"), ...SECTIONS.map(([k, label, tell]) => {
-    const input = el("input", { type: "checkbox", checked: parts.has(k) });
-    input.onchange = () => setParts(input.checked ? [...parts, k] : [...parts].filter(p => p !== k));
+  const draw = () => panel.replaceChildren(el("b", {}, concise ? "Sur un bloc concis" : "Sur un bloc entier"), ...offered(modeNow()).map(([k, label, tell]) => {
+    const input = el("input", { type: "checkbox", checked: contents[modeNow()].has(k) });
+    input.onchange = () => { const now = contents[modeNow()]; setParts(input.checked ? [...now, k] : [...now].filter(p => p !== k)); };
     return el("label", {}, input, el("span", {}, label, ...(tell ? [el("small", {}, tell)] : [])));
-  }), el("div", { className: "end" }, button("Par défaut", () => { setParts(SECTIONS.filter(p => p[3]).map(p => p[0])); draw(); }), button("Fermer", () => { panel.hidden = true; by.focus(); })));
+  }), el("div", { className: "end" }, button("Par défaut", () => { setParts(usual(modeNow())); draw(); }), button("Fermer", () => { panel.hidden = true; by.focus(); })));
   draw(); panel.hidden = false;
   const r = by.getBoundingClientRect(), up = r.top > innerHeight / 2;
   panel.style.left = Math.max(8, Math.min(r.right - panel.offsetWidth, innerWidth - panel.offsetWidth - 8)) + "px";
@@ -1348,7 +1357,8 @@ function breaks(tex, all) {
 }
 /** La largeur qu'un bloc peut prendre sans toucher son voisin de droite. */
 function roomFor(n) {
-  const near = graph.nodes.filter(o => o.id !== n.id && o.x > n.x && Math.abs(o.y - n.y) < 200).map(o => o.x - n.x - 44);
+  const high = o => layer.querySelector(`[data-id="${o.id}"]`)?.offsetHeight || 200;
+  const near = graph.nodes.filter(o => o.id !== n.id && o.x > n.x && o.y < n.y + 200 && o.y + high(o) > n.y).map(o => o.x - n.x - 44);
   return Math.max(248, Math.min(400, ...near));
 }
 /** Les formules d'un bloc concis, en entier : sur la ligne du résultat, sinon dessous, coupées, puis rétrécies. */
@@ -1408,8 +1418,7 @@ function render() {
   const active = document.activeElement?.dataset?.key;
   layer.replaceChildren(...graph.nodes.map(renderNode));
   canvas.classList.toggle("compact", graph.nodes.length >= MANY); canvas.classList.toggle("concise", concise);
-  for (const [k] of SECTIONS) canvas.classList.toggle("see-" + k, parts.has(k));
-  $("#show-parts").hidden = !concise;
+  for (const [k] of SECTIONS) canvas.classList.toggle("see-" + k, contents.concise.has(k));
   for (const id of ["concise", "show-concise"]) $("#" + id).setAttribute("aria-pressed", concise);
   graph.nodes.forEach(showResult); showBusy();
   renderVariables(); renderMine(); drawWires(); inspect();
@@ -1571,15 +1580,33 @@ const way = r => r.raw ? "" : el("span", { className: "way " + (r.exact ? "by-fo
 const S = studies({ units, showValue, el, svg, button: (...x) => button(...x), table, fmt, pct, numeric, R, post, payload, node, changed, math, download, solutionChart, inspect: () => inspect(), keyOf, graph: () => graph, blocks: () => blocks, results: () => results, snapshot: () => snapshot, whole: () => whole(root),
   isChance: n => isChance({ from: n.id }), versusLabel: v => VERSUS[v.kind].label(v), unused: (n, p) => WHEN[n.type]?.[p.name]?.(n.params) === false || Object.entries(blocks[n.type].fallback).some(([port, name]) => name === p.name && graph.edges.some(e => e.to === n.id && e.port === +port)) });
 const offTarget = d => Math.abs(d.pfa - d.target) > .05 * d.target;
-/** Médiane (en mode concis) et écart-type, quand ils existent. */
+/** Une ligne de bloc : le nom, la formule avec les variables si on l'a, puis la valeur. */
+function factLine(label, tex, value, className = "") {
+  return el("div", { className: "fact " + className, title: tex ? label + " : avec tes variables, puis sa valeur actuelle" : "" },
+    el("span", {}, label + " ", ...(tex ? ["= ", el("span", { className: "letters" }, math(tex, false)), " "] : []), el("span", { className: "now" }, tex ? "≈ " : "", el("b", {}, value))));
+}
+/** Une unité au carré, pour la variance. */
+const squared = unit => !unit ? "" : " " + (/^[^\s/·*^]+$/.test(unit) ? unit : `(${unit})`) + "²";
+const lasting = r => r.no_mean || r.std === null || r.std === undefined ? undefined : r.std;
+/** Médiane, écart-type, variance, quantiles : les lignes de chaque section, vides s'ils n'existent pas. */
 function spreadOf(r) {
-  const middle = r.complex ? undefined : r.quantiles?.find(([p]) => p === .5)?.[1], wide = r.no_mean || r.std === null || r.std === undefined ? undefined : r.std;
-  const line = (label, name, kind, value) => {
-    const tex = r.spread?.[kind]?.tex;
-    return el("div", { className: name, title: tex ? label + " : avec tes variables, puis sa valeur actuelle" : "" }, label + " ", ...(tex ? ["= ", el("b", {}, math(tex, false)), " "] : []), el("span", { className: "now" }, tex ? "≈ " : "", el("b", {}, value)));
+  const middle = r.complex ? undefined : r.quantiles?.find(([p]) => p === .5)?.[1], wide = lasting(r), own = r.spread ?? {};
+  return {
+    std: [...(middle === undefined ? [] : [factLine("Médiane", own.median?.tex, withUnit(middle, r.unit))]),
+      ...(wide === undefined ? [] : [factLine("Écart-type", own.std?.tex, r.complex || !r.unit ? fmt(sure(wide, r.std_error)) : withUnit(sure(wide, r.std_error), r.unit))])],
+    var: wide === undefined ? [] : [factLine("Variance", own.var?.tex, fmt(sure(wide ** 2, r.std_error && 2 * wide * r.std_error)) + squared(r.unit))],
+    quantiles: r.complex ? [] : (r.quantiles ?? []).flatMap(([p, v], i) => p === .5 ? [] : [factLine(Math.round(p * 100) + " %", own.quantiles?.[i]?.tex, withUnit(sure(v, r.quantile_errors?.[i]), r.unit))]),
   };
-  return [...(middle === undefined ? [] : [line("Médiane", "std median", "median", withUnit(middle, r.unit))]),
-    ...(wide === undefined ? [] : [line("Écart-type", "std", "std", r.complex || !r.unit ? fmt(sure(wide, r.std_error)) : withUnit(sure(wide, r.std_error), r.unit))])];
+}
+/** Une formule trop large rétrécit ; au-delà, elle se lit dans le panneau et le nombre suffit ici. */
+function fitLetters(box) {
+  for (const f of box.querySelectorAll(".fact .letters")) {
+    const room = f.closest(".fact").clientWidth - 4, need = f.getBoundingClientRect().width / view.k, k = room / need;
+    if (!need || k >= 1) continue;
+    if (k >= .6) { f.style.fontSize = k * 100 + "%"; continue; }
+    const now = f.parentElement.querySelector(".now");
+    f.previousSibling.remove(); f.remove(); now.firstChild.replaceWith("");
+  }
 }
 function showResult(n) {
   const box = layer.querySelector(`[data-id="${n.id}"] .result`), r = results[keyOf(n.id)];
@@ -1607,46 +1634,45 @@ function showResult(n) {
   if (r.versus?.mixed || r.detection && r.detection.pd < r.detection.pfa * .9 || r.report?.some?.(p => p.text?.startsWith("Attention")))
     setTimeout(() => box.isConnected && box.append(el("div", { className: "twice warn" }, "⚠ Attention : lis l'explication dans Résultat.")));
   if (r.unrelated) setTimeout(() => box.isConnected && box.append(el("div", { className: "twice warn" }, `⚠ ${UNRELATED}`)));
-  if (r.versus) return box.replaceChildren(versusChart(n, r.versus, true) ?? "", el("div", { className: "mean" }, el("span", {}, VERSUS[r.versus.kind].label(r.versus) + " ", el("b", {}, versusValue(r))), way(r)));
+  const want = sectionsOf(n), short = isConcise(n), section = (key, ...inside) => want.has(key) && inside.some(Boolean) ? [el("div", { className: "section sec-" + key }, ...inside.filter(Boolean))] : [];
+  const number = (label, value) => el("div", { className: "mean" }, el("span", {}, label + " ", el("b", {}, value)), ...(short ? [] : [way(r)]));
+  if (r.versus) return box.replaceChildren(...section("chart", versusChart(n, r.versus, true) ?? ""), ...section("value", number(VERSUS[r.versus.kind].label(r.versus), versusValue(r))));
   const head = r.report && R.headline(r.report);
-  if (r.metric !== undefined && head) return box.replaceChildren(R.mini(r.report) ?? "", el("div", { className: "mean" }, el("span", {}, head[0] + " ", el("b", {}, head[1])), way(r)));
-  const symbolic = r.expected?.tex && !r.vector && !r.detection && /[a-zA-Z]/.test(r.expected.tex);
-  box.replaceChildren(r.detection ? rocChart(r.detection, true) : sparkline(r.plot), ...(head ? [el("div", { className: "mean" }, el("span", {}, head[0] + " ", el("b", {}, head[1])))] : []),
-    el("div", { className: "mean" + (r.vector || r.detection || isEvent(n) || r.nature === "point" ? "" : " average") }, r.vector ? el("span", {}, "dim = ", el("b", {}, r.dim)) : r.detection ? el("span", { title: "Probabilité de détection" }, "Pd ", el("b", {}, prob(r.detection.pd)), ...(offTarget(r.detection) ? [el("small", { className: "real-pfa", title: "Le seuil ne peut pas atteindre exactement la fausse alarme demandée" }, `Pfa réelle ${prob(r.detection.pfa)}, demandée ${prob(r.detection.target)}`)] : [])) : symbolic ? el("span", { title: "Valeur actuelle de l'espérance" }, "≈ ", el("b", {}, isEvent(n) ? chance(r.expected.value) : mean({ ...r, mean: r.expected.value }))) : isEvent(n) ? el("span", { title: "Probabilité que ce soit vrai" }, bound(r) ? "P " : "P = ", el("b", {}, eventChance(r))) : r.nature === "point" ? el("span", {}, blocks[n.type].output + " = ", el("b", {}, mean(r))) : r.no_mean ? el("span", { title: "Des valeurs immenses reviennent trop souvent" }, "pas de moyenne") : el("span", { title: "Espérance" }, "Moyenne 𝔼 ", el("b", {}, mean(r))), way(r)), ...(r.vector || r.detection || isEvent(n) || r.nature === "point" ? [] : spreadOf(r)));
-  if (symbolic) {
-    const f = el("span", {}, isEvent(n) ? "P = " : "𝔼 = ", el("b", {}, math(r.expected.tex, false))), line = el("div", { className: "symbolic", title: "Espérance en fonction de tes variables ; en entier dans le panneau de droite" }, f);
-    [...box.querySelectorAll(".mean")].at(-1).before(line);
-    const k = line.clientWidth / f.offsetWidth;
-    if (k < 1) f.style.transform = `scale(${Math.max(k, .6)})`;
-  }
-  // Une formule trop large pour le bloc se lit dans le panneau : ici, le nombre suffit.
-  for (const line of box.querySelectorAll(".std")) {
-    const f = line.querySelector("math");
-    if (f && line.clientWidth && f.getBoundingClientRect().width / view.k > line.clientWidth) line.replaceChildren(line.firstChild, line.lastChild), line.lastChild.firstChild.replaceWith("");
-  }
-  if (r.given > 0) box.append(el("div", { className: "true-in" }, "Condition vraie : ", el("b", {}, pct(r.given)), " des cas"));
-  if (!r.exact && !r.raw && !r.early && !r.marginal?.length && !isEvent(n)) box.append(el("div", { className: "by-luck" }, "Loi simulée"));
-  const all = r.literal?.lines ?? (r.formula.length ? r.formula : r.marginal ?? []);
-  if (concise && openNode !== n.id) {
-    if (!all.length || n.type === "constant" || !parts.has("formula")) return;
-    const pieces = all[0].startsWith("\\text{densité exacte") ? all.filter(t => /^f(_Y)?\(/.test(t)) : all.slice(0, 1);
+  if (r.metric !== undefined && head) return box.replaceChildren(...section("chart", R.mini(r.report) ?? ""), ...section("value", number(...head)));
+  const event = isEvent(n), plain = r.vector || r.detection || event || r.nature === "point", badge = short ? [] : [way(r)];
+  const letters = r.expected?.tex && !r.vector && !r.detection && /[a-zA-Z]/.test(r.expected.tex) ? r.expected.tex : null;
+  const value = !plain ? [] : letters ? [factLine(event ? "P" : blocks[n.type].output, letters, event ? chance(r.expected.value) : mean({ ...r, mean: r.expected.value }), "mean")]
+    : [el("div", { className: "mean" }, r.vector ? el("span", {}, "dim = ", el("b", {}, r.dim)) : r.detection ? el("span", { title: "Probabilité de détection" }, "Pd ", el("b", {}, prob(r.detection.pd)), ...(offTarget(r.detection) ? [el("short", { className: "real-pfa", title: "Le seuil ne peut pas atteindre exactement la fausse alarme demandée" }, `Pfa réelle ${prob(r.detection.pfa)}, demandée ${prob(r.detection.target)}`)] : []))
+      : event ? el("span", { title: "Probabilité que ce soit vrai" }, bound(r) ? "P " : "P = ", el("b", {}, eventChance(r))) : el("span", {}, blocks[n.type].output + " = ", el("b", {}, mean(r))))];
+  const average = plain ? [] : r.no_mean ? [el("div", { className: "fact", title: "Des valeurs immenses reviennent trop souvent" }, el("span", {}, "Pas de moyenne"))]
+    : [factLine("Moyenne 𝔼", letters, mean(letters ? { ...r, mean: r.expected.value } : r))];
+  (value[0] ?? average[0])?.append(...badge);
+  const top = head ? [el("div", { className: "mean" }, el("span", {}, head[0] + " ", el("b", {}, head[1])))] : [], lines = plain ? { std: [], var: [], quantiles: [] } : spreadOf(r);
+  const all = r.literal?.lines ?? (r.formula.length ? r.formula : r.marginal ?? []), lucky = short && !r.exact && !r.raw && !r.early && !r.marginal?.length && !event;
+  const pieces = n.type === "constant" ? [] : short ? (all[0]?.startsWith("\\text{densité exacte") ? all.filter(t => /^f(_Y)?\(/.test(t)) : all.slice(0, 1)) : all.slice(0, 1);
+  box.replaceChildren(...section("chart", r.detection ? rocChart(r.detection, true) : sparkline(r.plot)), ...section("value", ...top, ...(short && head ? [] : value)),
+    ...section("formula", pieces.length ? el("i", { hidden: true }) : null, lucky ? el("div", { className: "by-luck" }, "Loi simulée") : null),
+    ...section("mean", ...average), ...section("std", ...lines.std), ...section("var", ...lines.var), ...section("quantiles", ...lines.quantiles),
+    ...(r.given > 0 && !short ? [el("div", { className: "section" }, el("div", { className: "true-in" }, "Condition vraie : ", el("b", {}, pct(r.given)), " des cas"))] : []));
+  fitLetters(box);
+  const place = box.querySelector(".sec-formula");
+  if (!place || !pieces.length) return;
+  place.firstChild.remove();
+  if (short) {
     // Autant de morceaux qu'il en tient au-dessus du bloc suivant.
     const below = Math.min(...graph.nodes.filter(o => o.y > n.y && Math.abs(o.x - n.x) < 248).map(o => o.y - n.y - 12));
     for (let k = Math.min(3, pieces.length); k; k--) {
       const rest = pieces.length - k;
-      box.querySelector(".formula")?.remove(); card.style.width = "";
-      conciseFormula(n, box, [...pieces.slice(0, k), ...(rest ? [`… ${rest} autre${rest > 1 ? "s" : ""} morceau${rest > 1 ? "x" : ""} dans Résultat`] : [])]);
+      place.querySelector(".formula")?.remove(); card.style.width = "";
+      conciseFormula(n, place, [...pieces.slice(0, k), ...(rest ? [`… ${rest} autre${rest > 1 ? "s" : ""} morceau${rest > 1 ? "x" : ""} dans Résultat`] : [])]);
       if (card.offsetHeight <= below) break;
     }
     return;
   }
-  const main = r.literal?.lines[0] ?? r.formula[0] ?? r.marginal?.[0];
-  if (main && n.type !== "constant") {          // « X = 100 » est déjà écrit juste au-dessus
-    const f = el("span", {}, math(main, false), r.formula.length && !r.iid ? "" : " (chaque élément)"), line = el("div", { className: "formula", title: "Formule exacte ; détail dans le panneau de droite" }, f);
-    box.append(line);
-    const k = line.clientWidth / f.offsetWidth;
-    if (k < 1) f.style.transform = `scale(${Math.max(k, .6)})`;
-  }
+  const f = el("span", {}, math(pieces[0], false), r.formula.length && !r.iid ? "" : " (chaque élément)"), line = el("div", { className: "formula", title: "Formule exacte ; détail dans le panneau de droite" }, f);
+  place.append(line);
+  const k = line.clientWidth / f.offsetWidth;
+  if (k < 1) f.style.transform = `scale(${Math.max(k, .6)})`;
 }
 // Étiquette chaque port avec son type : celui qui passe dans le fil, ou celui attendu.
 function showPorts(n) {
@@ -2670,10 +2696,13 @@ function detail() {
     ? el("div", { className: "formulas" }, math("E[X] = " + r.expected.tex), ...(r.expected.note ? [math(r.expected.note)] : []), el("p", {}, "Avec les valeurs actuelles : ", el("b", {}, mean({ ...r, mean: r.expected.value })), r.exact ? "" : ". Cette formule est exacte, même si le reste du bloc est simulé."))
     : el("p", {}, "Pas de formule simple avec tes variables ici : seule la valeur est connue."));
   if (r?.spread && !r.detection) {
-    const rows = [["std", "Écart-type", "\\sigma = "], ["median", "Médiane", "\\text{médiane} = "]].filter(([k]) => r.spread[k]);
+    const rows = [["std", "Écart-type", "\\sigma = "], ["var", "Variance", "\\sigma^{2} = "], ["median", "Médiane", "\\text{médiane} = "]].filter(([k]) => r.spread[k]);
     const at = r.expected ? 2 : 0;          // juste après l'espérance
     formulas.splice(at, 0, ...rows.flatMap(([k, label, sign]) => [el("h2", {}, `${label}${r.vector ? " de chaque élément" : ""} en fonction de tes variables`),
-      el("div", { className: "formulas" }, math(sign + r.spread[k].tex), ...(r.spread[k].notes ?? []).map(t => math(t)), el("p", {}, "Avec les valeurs actuelles : ", el("b", {}, withUnit(r.spread[k].value, r.unit))))]));
+      el("div", { className: "formulas" }, math(sign + r.spread[k].tex), ...(r.spread[k].notes ?? []).map(t => math(t)), el("p", {}, "Avec les valeurs actuelles : ", el("b", {}, k === "var" ? fmt(r.spread[k].value) + squared(r.unit) : withUnit(r.spread[k].value, r.unit))))]),
+      ...(r.spread.quantiles ? [el("h2", {}, `Quantiles${r.vector ? " de chaque élément" : ""} en fonction de tes variables`), el("div", { className: "formulas" },
+        ...r.spread.quantiles.flatMap((q, i) => q && i !== 2 ? [math(`q_{${[5, 25, 50, 75, 95][i]}\\,\\%} = ${q.tex} \\approx ${fmt(q.value).replace(",", "{,}")}`)] : []),
+        ...[...new Set(r.spread.quantiles.flatMap(q => q?.notes ?? []))].map(t => math(t)))] : []));
   }
   if (r && !r.error && !r.vector && !r.complex && !r.versus && r.metric === undefined) formulas.push(...developing(n, r));
   const said = phrase(r, isEvent(n), v => withUnit(v, r.unit)), words = said && el("p", { className: "said" }, said);
@@ -2710,7 +2739,7 @@ function detail() {
         el("div", { className: "scroll" }, table(["Re", "Im", "Module"], r.plot.x.map((x, i) => [fmt(x), fmt(r.plot.y[i]), fmt(Math.hypot(x, r.plot.y[i]))])))));
   } else if (r) {
     const stat = (l, v, e) => el("div", {}, el("span", {}, l), el("b", {}, withUnit(sure(v, e), r.unit)), ...(e > 0 && v != null ? [el("small", {}, "± " + withUnit(e, r.unit, 2))] : []));
-    const spread = [stat("Écart-type", r.std, r.std_error), stat("Médiane", r.quantiles[2][1], r.quantile_errors?.[2])], event = isEvent(n);
+    const spread = [stat("Écart-type", r.std, r.std_error), ...(lasting(r) === undefined || isEvent(n) ? [] : [el("div", {}, el("span", {}, "Variance"), el("b", {}, fmt(sure(r.std ** 2, r.std_error && 2 * r.std * r.std_error)) + squared(r.unit)))]), stat("Médiane", r.quantiles[2][1], r.quantile_errors?.[2])], event = isEvent(n);
     if (event) formulas.push(el("p", {}, "Le bloc vaut 1 si l'événement arrive, et 0 sinon. Sa moyenne 𝔼[Y] est donc exactement la probabilité de l'événement."), el("div", { className: "stats" }, stat("𝔼", r.mean, r.stderr), ...spread));
     parts.push(event ? el("div", { className: "stats two" }, el("div", {}, el("span", {}, "Probabilité"), el("b", {}, eventChance(r))), r.exact ? el("div", {}, el("span", {}, "Valeur précise"), el("b", {}, fmt(r.mean, 6))) : el("div", {}, el("span", {}, "Erreur type"), el("b", {}, bound(r) ? "—" : "± " + chance(r.stderr)))) : el("div", { className: "stats" }, ...(r.nature === "point" ? [stat("Valeur", r.mean, r.stderr)] : [stat("Moyenne 𝔼", r.mean, r.stderr), ...spread])), ...(r.unit ? [el("p", {}, `Résultat en ${r.unit}. Les courbes et les autres chiffres sont dans cette unité, sans préfixe.`)] : []), ...(r.adc ? converted(r.adc) : []), ...formulas);
     if (words) parts.splice(formulas.length ? parts.indexOf(formulas[0]) : parts.length, 0, words);

@@ -437,6 +437,13 @@ def describe(node, solver):
         return [r"P(S \le s) = \sum_n P(N=n) \, P(X_1+\ldots+X_n \le s)"] + _where(count, "N") + _where(amount, "X")
     if node.op == "map":
         return [r"Y = g(X) \text{, lue sur la table de points}"] + _where(solver.law(node.inputs[0]))
+    if node.op == "kth" and getattr(law, "pair", None):
+        import sympy as sp
+
+        from . import pairs
+        from .expected import _short
+        means, covs, greatest = law.pair
+        return pairs.lines([sp.nsimplify(m, rational=True) for m in means], [sp.nsimplify(round(v, 12), rational=True) for v in covs], greatest, {}, lambda e: _short(sp.N(e, 15) if e.atoms(sp.Pow) else e))
     pivot = solver._shared(node, {})
     if pivot is not None and isinstance(solver.law(pivot), Continuous):
         source, region = solver.law(pivot), solver._region(node, pivot)

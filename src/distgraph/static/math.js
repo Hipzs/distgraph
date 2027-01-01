@@ -46,6 +46,7 @@ export function math(tex, display = true) {
     if (c === "int") return m("mo", ["∫"], { largeop: "true" });
     if (c === "left") { const open = toks[i++], r = row(x => x === "\\right"); i++; return m("mrow", [m("mo", [open]), ...r, m("mo", [toks[i++]])]); }
     if (c === "text") return m("mtext", [raw().replace(/^\s|\s$/g, "\u00a0")]);
+    if (c === "mathbb") return m("mi", [raw() === "E" ? "𝔼" : "?"]);
     if (c === "mathcal") return m("mi", [[...raw()].map(x => CAL[x] ?? x).join("")]);
     if (c === "mathbf") { const s = raw(); return m("mi", [SYM[s.slice(1)] ?? s], { style: "font-weight:bold" }); }
     if (c === "," || c === ";") return m("mspace", [], { width: c === "," ? "0.17em" : "0.6em" });

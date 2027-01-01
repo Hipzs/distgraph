@@ -91,6 +91,11 @@ class NormalInv(_Inverse):
     symbol = staticmethod(lambda pr: r"\Phi^{-1}")
 
 
+class StudentInv(_Inverse):
+    compute = staticmethod(lambda n, q: stats.t.isf(q, n))
+    symbol = staticmethod(lambda pr, n: rf"F_{{{pr._print(n)}}}^{{-1}}")
+
+
 class GammaInv(_Inverse):
     compute = staticmethod(special.gammainccinv)
     symbol = staticmethod(lambda pr, k: rf"P_{{{pr._print(k)}}}^{{-1}}")
@@ -1174,6 +1179,9 @@ def describe_literal(node, solver, flipped=False):
     if not law or not _symbols(law):
         if line and solver.solver.law(node).exact and any(s.name in line[3] for s in values_of(node)):          # la loi reste en chiffres, la relation garde ses lettres
             return {"lines": [f"Y = {line[3]}"], "expectation": f"E[Y] = {line[3].replace('X', 'E[X]')}" + (_equals(solver.solver.law(node).mean) if math.isfinite(solver.solver.law(node).mean) else "")}
+        from . import pairs
+        if node.op == "kth" and (found := pairs.literal(node, solver)):
+            return {"lines": found, "expectation": ""}
         from .general import general
         found = None if law else general(node, solver, flipped)
         return found and {"lines": found, "expectation": ""}

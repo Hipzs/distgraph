@@ -16,7 +16,7 @@ from .derivation import Phi
 from .engine import NUMBERS, OPAQUE, RV, NotExact, _is_event
 from .formulas import condition, given_probability, num
 from .laws import Discrete
-from .literal import DB, HALF, BetaCdf, BetaInv, Letters, NormalInv, StudentCdf, _below, _bounds, _mass, _wrapped, meaning, moments, notes, size_of, tex, upper, values_of
+from .literal import DB, HALF, BetaCdf, BetaInv, Letters, NormalInv, StudentInv, StudentCdf, _below, _bounds, _mass, _wrapped, meaning, moments, notes, size_of, tex, upper, values_of
 from .literal import expectation as known_line
 from .variables import to_sympy
 from .writing import latex
@@ -94,6 +94,17 @@ def _root(var, env):
     return above if lower == "1" else rf"\frac{{{above}}}{{{lower}}}"
 
 
+def _quantile(law, p):
+    """Quantile p d'une loi littérale."""
+    if law[0] == "uniform":
+        return law[1] + (law[2] - law[1]) * p
+    if law[0] == "order" and sp.simplify(law[2] - law[3]) == 0 and law[1][0] in ("rayleigh", "gamma") and (law[1][0] == "rayleigh" or law[1][1] == 1):          # le plus petit garde la même famille
+        law = (*law[1][:-1], law[1][-1] / law[2])
+    e = upper(law, 1 - p)
+    _need(e is not None)
+    return e.replace(lambda x: isinstance(x, sp.log) and x.args[0].is_Rational and x.args[0] < 1, lambda x: -sp.log(1 / x.args[0]))
+
+
 class Expected:
     def __init__(self, literal):
         self.literal, self.solver, self.memo, self.polys = literal, literal.solver, {}, {}
@@ -129,7 +140,7 @@ class Expected:
         return {"tex": body, "value": [value.real, value.imag] if node.is_complex else value.real} if body else {"tex": None}
 
     def spread(self, node, law, known):
-        """{"std", "median"} : écart-type et médiane en fonction des variables, quand une forme simple existe.
+        """{"std", "var", "median", "quantiles"} : chacun en fonction des variables, quand une forme simple existe.
 
         `known` : le résumé affiché, dont les nombres servent de contrôle."""
         if node.dim:
@@ -143,18 +154,24 @@ class Expected:
             known = law.summary()
         if not values_of(node) or node.op in ("metric", "versus", "detect"):
             return {}
-        middle = None if node.is_complex else next((q for p, q in known.get("quantiles") or [] if p == .5), None)
-        found = {"std": (self.std, known.get("std"), known.get("std_error")),
-                 "median": (self.median, middle, (known.get("quantile_errors") or [0, 0, 0])[2])}
-        return {k: line for k, (way, value, error) in found.items() if value is not None and (line := self._written(way, node, law, value, error))}
+        out, std, error = {}, known.get("std"), known.get("std_error") or 0
+        if std is not None:
+            out["std"] = self._written(self.std, node, law, std, error)
+            out["var"] = self._written(self.variance, node, law, std ** 2, 2 * std * error, squared=True)
+        errors = known.get("quantile_errors") or [0] * 5
+        cuts = [] if node.is_complex else [self._written(lambda n, p=p: self.quantile(n, sp.Rational(str(p))), node, law, value, e) for (p, value), e in zip(known.get("quantiles") or [], errors)]
+        if cuts:
+            out["median"] = cuts[2]
+            out["quantiles"] = cuts if any(cuts[:2] + cuts[3:]) else None
+        return {k: v for k, v in out.items() if v}
 
-    def _written(self, way, node, law, value, error):
+    def _written(self, way, node, law, value, error, squared=False):
         try:
             e, body, notes = way(node)
             if not e.free_symbols:
                 return None
             got = complex(sp.N(e.subs(values_of(node)).doit()))
-            scale = float(law.std)
+            scale = float(law.std) ** (2 if squared else 1)
             _need(math.isfinite(value) and abs(got.imag) < 1e-9 * max(1, abs(got.real)))
             _need(abs(got.real - value) <= (1e-4 * max(scale if math.isfinite(scale) else 0, abs(value), 1e-300) if law.exact else 6 * (error or 0)))
             return {"tex": body or _short(e), "value": got.real} | ({"notes": notes} if notes else {})
@@ -163,11 +180,19 @@ class Expected:
 
     def std(self, node):
         """(écart-type, son écriture si elle est à part, notes)."""
+        var, body, notes = self.variance(node)
+        if body:
+            return sp.sqrt(var), rf"\sqrt{{{body}}}", notes
+        e = sp.sqrt(min((var, factored := sp.factor(var)), key=lambda x: x.count_ops()))
+        return e, _root(factored, values_of(node)), []
+
+    def variance(self, node):
+        """(variance, son écriture si elle est à part, notes)."""
         if node.op == "given" and not self.literal.law(node):
-            return self.std(node.inputs[0]) if self._unrelated(node) else self._kept_std(node)
+            return self.variance(node.inputs[0]) if self._unrelated(node) else self._kept_variance(node)
         if _is_event(node):
             p = sp.factor_terms(self.mean(node))
-            return sp.sqrt(p * (1 - p)), rf"\sqrt{{{_short(p)} \left(1 - {_short(p)}\right)}}" if p.count_ops() < 8 and not p.is_Add else r"\sqrt{P \left(1 - P\right)}", []
+            return p * (1 - p), rf"{_short(p)} \left(1 - {_short(p)}\right)" if p.count_ops() < 8 and not p.is_Add else r"P \left(1 - P\right)", []
         law = self.literal.law(node)
         if law and law[0] == "order" and law[1][0] == "uniform":
             (_, a, b), n, k = law[1:]
@@ -177,43 +202,49 @@ class Expected:
         else:
             var = self.power(node, sp.Integer(2)) - self.mean(node) ** 2
         var = sp.simplify(var)
-        factored = sp.factor(var)
-        if factored.count_ops() > MOST_STD_OPS:          # trop long à lire : on passe par la moyenne
+        if sp.factor(var).count_ops() > MOST_STD_OPS:          # trop long à lire : on passe par la moyenne
             square = self.raw(law, sp.Integer(2), values_of(node)) if law and law[0] not in PLAIN else self.power(node, sp.Integer(2))
-            return sp.sqrt(var), rf"\sqrt{{{_short(square)} - \mathbb{{E}}^{{2}}}}", [MEAN_NOTE]
-        e = sp.sqrt(min((var, factored), key=lambda x: x.count_ops()))
-        return e, _root(factored, values_of(node)), []
+            return var, rf"{_short(square)} - \mathbb{{E}}^{{2}}", [MEAN_NOTE]
+        return var, None, []
 
-    def _kept_std(self, node):
+    def _kept_variance(self, node):
         law, (low, high), outside, link = self._region(node)
         _need(not link and not outside)
         if law[0] == "uniform":
-            return ((law[2] if high is None else high) - (law[1] if low is None else low)) / sp.sqrt(12), None, []
+            return ((law[2] if high is None else high) - (law[1] if low is None else low)) ** 2 / 12, None, []
         if law[0] == "gamma" and law[1] == 1 and high is None:
-            return law[2], None, []
+            return law[2] ** 2, None, []
         _need(law[0] == "normal" and None in (low, high))
         m, v, cut, e = law[1], law[2], high if low is None else low, self.kept(node)[0]
         gap = lambda c: r"\mathbb{E}" if c == 0 else r"\left(\mathbb{E} - " + (_wrapped(tex(c)) if "+" in tex(c) or "-" in tex(c) else tex(c)) + r"\right)"
-        return sp.sqrt(v - (e - m) * (e - cut)), rf"\sqrt{{{tex(v)} - {gap(m)} {gap(cut)}}}", [MEAN_NOTE]
+        return v - (e - m) * (e - cut), rf"{tex(v)} - {gap(m)} {gap(cut)}", [MEAN_NOTE]
 
-    def median(self, node):
-        e = self.middle(node)
-        return e, None, notes(e)
+    def quantile(self, node, p):
+        """(valeur sous laquelle on tombe avec la probabilité p, son écriture, notes)."""
+        e = self.below(node, p).subs(NormalInv(HALF), 0)
+        shown, told = e, []
+        for inverse in sorted(e.atoms(NormalInv, StudentInv), key=str):          # Φ⁻¹(0,95) s'écrit 1,645 : c'est un nombre
+            if inverse.free_symbols:
+                continue
+            value, *args, q = float(sp.N(inverse)), *inverse.args
+            size = num(abs(value))
+            shown = shown.subs(inverse, (-1 if value < 0 else 1) * sp.Symbol(f"@{size}@", positive=True))
+            name = r"\Phi" if not args else f"F_{{{tex(args[0])}}}"
+            told.append(rf"{size} = {name}^{{-1}}\left({num(float(max(q, 1 - q)))}\right)")
+        return e, _short(shown) if told else None, [*told, *notes(shown)]
 
-    def middle(self, node):
-        """Médiane : la valeur dépassée une fois sur deux."""
+    def below(self, node, p):
+        """La valeur sous laquelle on tombe avec la probabilité p, un nombre."""
         law = self.literal.law(node)
         if law and law[0] == "student":
-            return law[2]
+            return law[2] + (law[3] * StudentInv(law[1], 1 - p) if p != HALF else 0)
         if law:
-            e = upper(law, HALF)
-            _need(e is not None)
-            return e.subs(NormalInv(HALF), 0)
+            return _quantile(law, p)
         if node.op == "given":
-            return self.middle(node.inputs[0]) if self._unrelated(node) else self._kept_middle(node)
+            return self.below(node.inputs[0], p) if self._unrelated(node) else self._kept_below(node, p)
         source = node.inputs[0] if node.op == "component" else node
         if source.symbols:
-            return self._symbolic_middle(source, *source.symbols)
+            return self._symbolic_below(source, *source.symbols, p)
         poly = {m: c for m, c in self.poly(node).items() if c != 0}
         start = poly.pop((), sp.Integer(0))
         _need(poly)
@@ -223,9 +254,9 @@ class Expected:
                 n, r = m[0]
                 up = float(sp.N(c.subs(values_of(node)))) * float(r) > 0
                 _need((r == 1 or self.positive(n)) and (up or not isinstance(self.solver.law(n), Discrete)))
-                return start + c * self.middle(n) ** r
+                return start + c * self.below(n, p if up else 1 - p) ** r
         # Somme de lois indépendantes, chacune symétrique : la médiane est la moyenne.
-        _need(all(len(m) == 1 and m[0][1] == 1 and self.even(m[0][0]) for m in poly))
+        _need(p == HALF and all(len(m) == 1 and m[0][1] == 1 and self.even(m[0][0]) for m in poly))
         self.monomial({m[0][0]: ONE for m in poly})
         return self.mean(node)
 
@@ -234,36 +265,38 @@ class Expected:
         law = self.literal.law(node)
         return bool(law) and law[0] in ("normal", "uniform", "student")
 
-    def _kept_middle(self, node):
+    def _kept_below(self, node, p):
         law, (low, high), outside, link = self._region(node)
         _need(not link and not outside)
         if law[0] == "uniform":
-            return ((law[1] if low is None else low) + (law[2] if high is None else high)) / 2
-        over = (1 if low is None else 1 - self.cdf(law, low)) + (0 if high is None else 1 - self.cdf(law, high))
-        e = upper(law, over / 2)
-        _need(e is not None)
+            a, b = law[1] if low is None else low, law[2] if high is None else high
+            return a + (b - a) * p
         if law[0] == "gamma" and law[1] == 1 and high is None:
-            return low + law[2] * sp.log(2)
+            return low + law[2] * sp.log(1 / (1 - p))
+        over = lambda c, edge: edge if c is None else 1 - self.cdf(law, c)          # probabilité de dépasser chaque borne
+        e = upper(law, (1 - p) * over(low, 1) + p * over(high, 0))
+        _need(e is not None)
         return e
 
-    def _symbolic_middle(self, source, name, args):
+    def _symbolic_below(self, source, name, args, q):
         p = list(map(to_sympy, args))
+        late = lambda x: float(sp.N(x.subs(values_of(source)))) >= 0
         if name == "gumbel":
-            return p[0] - p[1] * sp.log(sp.log(2))
+            return p[0] - p[1] * sp.log(sp.log(1 / q))
         if name == "gev":
-            return p[0] + p[1] * (sp.log(2) ** -p[2] - 1) / p[2]
+            return p[0] + p[1] * (sp.log(1 / q) ** -p[2] - 1) / p[2]
         if name == "quantiles":
+            _need(q == HALF)
             return p[1]
         if name == "beta":
-            return BetaInv(*p, HALF)
+            return BetaInv(*p, q)
         if name == "die":
-            return sp.ceiling(p[0] / 2)
+            return sp.ceiling(p[0] * q)
         if name == "geom":
-            return sp.ceiling(-sp.log(2) / sp.log(1 - p[0]))
+            return sp.ceiling(sp.log(1 / (1 - q)) / -sp.log(1 - p[0]))
         _need(name == "triangle")
         a, c, b = p
-        late = float(sp.N((2 * c - a - b).subs(values_of(source)))) >= 0          # de quel côté du sommet
-        return a + sp.sqrt((b - a) * (c - a) / 2) if late else b - sp.sqrt((b - a) * (b - c) / 2)
+        return a + sp.sqrt(q * (b - a) * (c - a)) if late((c - a) - q * (b - a)) else b - sp.sqrt((1 - q) * (b - a) * (b - c))          # de quel côté du sommet
 
     @staticmethod
     def _check(value, law):
@@ -668,8 +701,12 @@ class Expected:
 
     def _kth(self, node, r):
         """Le plus grand ou le plus petit de plusieurs blocs."""
-        _need(r == 1)
         xs, k = node.inputs, node.params["k"]
+        if r == 2 and len(xs) == 2 and (gap := self.literal.law(RV("sub", tuple(xs)))) and gap[0] == "normal":          # formule de Clark, au carré
+            s, (a, b) = sp.sqrt(gap[2]), xs
+            z = (gap[1] if k == 1 else -gap[1]) / s
+            return self.power(a, r) * Phi(z) + self.power(b, r) * Phi(-z) + (1 if k == 1 else -1) * (self.mean(a) + self.mean(b)) * s * bell(z)
+        _need(r == 1)
         if len(xs) == 1:
             return self.mean(xs[0])
         laws = [self.literal.law(x) for x in xs]
