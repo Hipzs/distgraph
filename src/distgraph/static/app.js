@@ -1283,8 +1283,8 @@ const CONCISE = "distgraph-concis";
 let concise = small.matches, openNode = null;          // allumé d'office sur téléphone, sauf choix contraire
 try { concise = (localStorage.getItem(CONCISE) ?? (concise ? "1" : "0")) === "1"; } catch { /* stockage refusé */ }
 // Ce que montre un bloc concis, au choix de chacun : [classe, nom, explication, d'office].
-const SECTIONS = [["kind", "Nom de base", "« Somme », « Uniforme »…", true], ["sort", "Réel ou complexe", "et la taille d'un vecteur", true], ["value", "Probabilité ou valeur", "quand le résultat est un nombre", true],
-  ["formula", "Formule", "la loi ou la densité", true], ["mean", "Moyenne", "", false], ["std", "Écart-type", "", false], ["chart", "Courbe", "", false], ["ports", "Noms des entrées et sorties", "", false]];
+const SECTIONS = [["kind", "Nom de base", "« Somme », « Uniforme »…", true], ["sort", "Sortie", "« Y, réel continu »", true], ["value", "Probabilité ou valeur", "quand le résultat est un nombre", true],
+  ["formula", "Formule", "la loi ou la densité", true], ["mean", "Moyenne", "", false], ["std", "Écart-type", "", false], ["chart", "Courbe", "", false], ["ports", "Toutes les entrées et sorties", "« A, réel continu », une ligne chacune", false]];
 const SECTIONS_KEY = "distgraph-concis-contenu";
 let parts = new Set(SECTIONS.filter(p => p[3]).map(p => p[0]));
 try { const kept = JSON.parse(localStorage.getItem(SECTIONS_KEY)); if (Array.isArray(kept)) parts = new Set(SECTIONS.map(p => p[0]).filter(k => kept.includes(k))); } catch { /* stockage refusé ou abîmé */ }
@@ -1633,7 +1633,7 @@ function showPorts(n) {
   const r = results[keyOf(n.id)];
   box.classList.remove("t-real", "t-complex");
   if (typeOf(r)) box.classList.add("t-" + typeOf(r));
-  box.querySelector(".sort").textContent = typeOf(r) ? (r.complex ? "complexe" : "réel") + (r.vector ? " × " + r.dim : "") : "";          // écrit en mode concis
+  box.querySelector(".sort").replaceChildren((b.outputs ?? [b.output])[0] ?? "", el("small", {}, typeOf(r) ? typeName(r) : ""));          // en mode concis, les mêmes mots que sur la prise
 }
 
 const portAt = (id, sel) => {
