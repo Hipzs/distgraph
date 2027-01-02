@@ -52,7 +52,7 @@ def test_discrete():
 
 def test_simulated_and_mixed():
     x = normal()
-    s = of(x * normal() + x)            # le même tirage deux fois : simulé
+    s = of(x * normal() + x * normal() + x * normal() + x)            # quatre tirages liés : simulé
     assert not s["exact"] and s["skew"] == pytest.approx(0, abs=.15)
     p = of(normal() * normal())
     assert p["exact"] and p["kurtosis"] == pytest.approx(9, rel=.01) and p["skew"] == pytest.approx(0, abs=.15)

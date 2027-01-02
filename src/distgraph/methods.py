@@ -47,6 +47,8 @@ def method(node, solver, ink=None):
         if solver.iid(node):
             return method(node[0], solver, ink)
         law = solver.law(node)
+        if node in solver.meshed:
+            return _cells(node, solver)
         if node.op == "versus":
             return _likelihood(node)
         if node.dim or not isinstance(law, (Continuous, Discrete)):
@@ -55,6 +57,14 @@ def method(node, solver, ink=None):
         return rule(node, law, solver, ink) if rule else []
     except NotExact:
         return []
+
+
+def _cells(node, solver):
+    n = len(solver.meshed[node])
+    return [step("Retour aux tirages de départ", "Les entrées partagent un même tirage : on ne peut pas multiplier leurs probabilités. On repart donc "
+                 + ("du tirage dont tout dépend." if n == 1 else f"des {n} tirages dont tout dépend, qui sont indépendants entre eux.")),
+            step("Découpage en cases", "On découpe leurs valeurs possibles en petites cases, et on calcule le résultat dans chacune. Une case qui contient un saut est recoupée."),
+            step("Addition", "On additionne les probabilités des cases où le résultat vaut y ou moins. Deux découpages de finesses différentes doivent s'accorder ; les probabilités sont justes à 0,002 près.")]
 
 
 def _closed(law):

@@ -152,7 +152,7 @@ def test_kolmogorov_limit_and_power_agree_with_scipy():
 
 def test_simulated_inputs_and_result_is_a_number():
     x, y = N(0, 1), N(0, 1)
-    hard = dg.maximum(x * y, x)
+    hard = dg.maximum(x * y, x * N(0, 1), x * N(0, 1))
     d = dg.law_distance(hard, N(0, 1))
     assert not d.exact and 0 < d.mean() < 1 and d.std() == pytest.approx(0, abs=1e-12)
     assert (d + 1).mean() == pytest.approx(d.mean() + 1)

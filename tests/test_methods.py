@@ -59,6 +59,9 @@ def test_each_operation_names_its_rule(nodes, wires, first, piece):
 def test_nothing_is_claimed_for_a_starting_law_or_a_simulation():
     assert not titles(run({"g": X}, ""))
     r = run({"x": X, "q": ("apply", "q", {"f": "exp"}), "g": ("add", "g", {})}, "x>q:0 x>g:0 q>g:0")
+    assert r["exact"] and r["numeric"] and titles(r) == ["Retour aux tirages de départ", "Découpage en cases", "Addition"]
+    many = {c: ("normal", c, {}) for c in "abc"} | {"p" + c: ("mul", "p" + c, {}) for c in "abc"}
+    r = run({"x": X, **many, "g": ("add", "g", {})}, " ".join(f"x>p{c}:0 {c}>p{c}:0 p{c}>g:0" for c in "abc"))
     assert not r["exact"] and not titles(r)
 
 

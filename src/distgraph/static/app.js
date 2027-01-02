@@ -1411,7 +1411,7 @@ function select(id) {
   selected = id;
   if (concise && openNode && openNode !== id) unfold(null);
   document.querySelectorAll(".node").forEach(e => e.classList.toggle("selected", e.dataset.id === id));
-  inspect(); around();
+  inspect(); drawWires();
 }
 
 function render() {
@@ -1576,7 +1576,13 @@ function renderNode(n) {
 }
 const R = reports({ el, svg, fmt, pct, prob: p => prob(p), table, ticks, path: p => path(p), tipAt, swatch, hideTip: () => { $("#tip").hidden = true; } });
 /** Étiquette d'un résultat : calculé par des formules, ou estimé par des tirages au hasard. */
-const way = r => r.raw ? "" : el("span", { className: "way " + (r.exact ? "by-formula" : "by-draws"), title: r.exact ? "Calculé à partir des formules, sans tirage au hasard" : "Estimé par des tirages au hasard : le résultat est approché" }, r.exact ? "Analytique" : "Monte Carlo");
+const WAYS = {
+  "by-formula": ["Analytique", "Calculé à partir des formules, sans tirage au hasard"],
+  "by-cells": ["Calcul numérique", "Sans tirage au hasard, mais sans formule courte : les probabilités sont additionnées case par case, à environ 0,002 près"],
+  "by-draws": ["Monte Carlo", "Estimé par des tirages au hasard : le résultat est approché"],
+};
+const wayOf = r => r.raw ? "" : !r.exact ? "by-draws" : r.numeric ? "by-cells" : "by-formula";
+const way = r => r.raw ? "" : el("span", { className: "way " + wayOf(r), title: WAYS[wayOf(r)][1] }, WAYS[wayOf(r)][0]);
 const S = studies({ units, showValue, el, svg, button: (...x) => button(...x), table, fmt, pct, numeric, R, post, payload, node, changed, math, download, solutionChart, inspect: () => inspect(), keyOf, graph: () => graph, blocks: () => blocks, results: () => results, snapshot: () => snapshot, whole: () => whole(root),
   isChance: n => isChance({ from: n.id }), versusLabel: v => VERSUS[v.kind].label(v), unused: (n, p) => WHEN[n.type]?.[p.name]?.(n.params) === false || Object.entries(blocks[n.type].fallback).some(([port, name]) => name === p.name && graph.edges.some(e => e.to === n.id && e.port === +port)) });
 const offTarget = d => Math.abs(d.pfa - d.target) > .05 * d.target;
@@ -1615,7 +1621,7 @@ function showResult(n) {
   const card = box.closest(".node"), known = r && !r.error;
   card.classList.toggle("letters-soon", waitingLetters && !!r);
   card.style.width = "";          // élargi seulement pour une longue formule, en mode concis
-  card.classList.toggle("by-formula", !!known && !r.raw && r.exact); card.classList.toggle("by-draws", !!known && !r.raw && !r.exact);
+  for (const k in WAYS) card.classList.toggle(k, !!known && wayOf(r) === k);
   showPorts(n);
   for (const row of card.querySelectorAll("[data-plane]")) row.hidden = !graph.edges.some(e => e.to === n.id && source(e)?.complex);
   for (const row of card.querySelectorAll("[data-many]")) row.hidden = !graph.edges.some(e => e.to === n.id && source(e)?.vector);
@@ -1726,14 +1732,22 @@ function unplug(e, touch) {
   }
   cut = null; graph.edges.splice(graph.edges.indexOf(e), 1); status(""); changed();
 }
+/** Les blocs dont dépend le bloc sélectionné, directement ou non. */
+function upstream(id) {
+  const above = new Set(), todo = [id];
+  for (const at of todo) for (const e of graph.edges) if (e.to === at && e.from !== id && !above.has(e.from)) { above.add(e.from); todo.push(e.from); }
+  return above;
+}
 function drawWires() {
   around();
+  const above = selected && !picked ? upstream(selected) : new Set();
+  for (const box of layer.children) box.classList.toggle("upstream", above.has(box.dataset.id));
   wires.replaceChildren(...graph.edges.map(e => {
     const d = curve(portAt(e.from, `.out[data-out="${e.out ?? 0}"]`), portAt(e.to, `[data-port="${e.port}"]`));
     const t = guess(e.from, e.out), hit = svg("path", { d, class: "wire-hit" }), g = svg("g");
     hit.append(svg("title", {}, "Cliquer pour débrancher"));
     hit.addEventListener("click", ev => unplug(e, ev.pointerType === "touch"));
-    g.append(hit, svg("path", { d, class: `wire${cut === e ? " cut" : ""}${t ? t.complex ? " t-complex" : " t-real" : ""}${t?.vector ? " vector" : ""}${source(e)?.nature === "point" && !source(e).vector ? " fixed" : ""}` }));
+    g.append(hit, svg("path", { d, class: `wire${cut === e ? " cut" : ""}${t ? t.complex ? " t-complex" : " t-real" : ""}${t?.vector ? " vector" : ""}${source(e)?.nature === "point" && !source(e).vector ? " fixed" : ""}${above.has(e.from) && (e.to === selected || above.has(e.to)) ? " upstream" : ""}` }));
     return g;
   }));
 }
@@ -2681,9 +2695,11 @@ function detail() {
   })));
   const formulas = r?.marginal?.length ? [el("h2", {}, "Formule exacte de chaque élément, pris seul"), el("div", { className: "formulas" }, ...r.marginal.map(f => math(f))),
     el("p", {}, "La loi jointe de tous les éléments, elle, est simulée.")]
-    : r?.formula?.length ? [el("h2", {}, "Formule exacte"), el("div", { className: "formulas" }, ...r.formula.map(f => math(f)))]
+    : r?.formula?.length ? [el("h2", {}, r.numeric ? "Ce qui est calculé" : "Formule exacte"), el("div", { className: "formulas" }, ...r.formula.map(f => math(f)))]
     : r && !r.error && !r.raw ? [el("p", {}, "Pas de formule exacte ici : résultat simulé.")] : [];
   if (r?.expectation && !r.detection) formulas.push(el("h2", {}, r.marginal?.length || r.iid ? "𝔼 de chaque élément" : "𝔼"), el("div", { className: "formulas" }, math(r.expectation)));
+  if (r?.glossary?.length) formulas.push(el("h2", {}, "Les fonctions de ces formules"), ...r.glossary.map(g => el("div", { className: "meaning" },
+    el("p", {}, el("b", {}, math(g.name, false)), " : ", g.text), ...(g.tex.length ? [el("div", { className: "formulas" }, ...g.tex.map(t => math(t)))] : []))));
   if (r?.method) formulas.push(el("h2", {}, "Comment c'est calculé"), stepList(r.method));
   if (r?.unrelated) parts.push(el("p", { className: "error" }, UNRELATED + " Un copier-coller de X, ou une « Copie indépendante », est un autre tirage : branche la condition sur X lui-même."));
   if (r?.given > 0) formulas.push(el("p", {}, `La condition est vraie dans ${pct(r.given)} des cas. La sortie est un nouveau tirage, indépendant de X.`));
@@ -2756,7 +2772,7 @@ function detail() {
     if (r.plot.cut) parts.push(el("p", {}, `Hors du dessin : ${pct(r.plot.cut)} des valeurs, très loin du centre.`));
     if (r.plot.atoms?.length) parts.push(el("h2", {}, "Masses ponctuelles, hors courbe"),
       el("div", { className: "scroll" }, table(["x", "P(X = x)"], r.plot.atoms.map(([x, p]) => [fmt(x), pct(p)]))));
-    parts.push(el("p", {}, r.exact ? "Calcul exact." : `Simulé sur ${r.n.toLocaleString("fr-FR")} tirages${r.even ? ", répartis régulièrement pour réduire l'erreur" : ""}.${r.no_mean ? "" : " « ± » donne l'erreur type de chaque chiffre."}`), warning(r));
+    parts.push(el("p", {}, r.numeric ? "Calcul numérique, sans tirage au hasard : les probabilités sont justes à environ 0,002 près. Une probabilité plus petite que cela n'est pas fiable." : r.exact ? "Calcul exact." : `Simulé sur ${r.n.toLocaleString("fr-FR")} tirages${r.even ? ", répartis régulièrement pour réduire l'erreur" : ""}.${r.no_mean ? "" : " « ± » donne l'erreur type de chaque chiffre."}`), warning(r));
     parts.push(el("h2", {}, "Quantiles"), table(r.quantiles.map(([p]) => Math.round(p * 100) + " %"), [r.quantiles.map(([, v], i) => fmt(sure(v, r.quantile_errors?.[i])))]));
     if (n.type !== "threshold" && !b.law) parts.splice(parts.indexOf(formulas[0]), 0, ...S.solving(n, r));
     parts.push(...sampling(n), el("details", { open: !!open }, el("summary", {}, "Table des valeurs"),

@@ -79,7 +79,7 @@ def test_detection_gaussian_discrete_and_simulated():
     from distgraph import die
     assert detect(die(), die() + 1, 0.2).mean() == pytest.approx(2 / 6)       # seuil 5 : P(6) = 1/6 <= 0.2
     x, y = exponential(), exponential()
-    h0, h1 = x * exponential() + x, (y * exponential() + y) * 3
+    h0, h1 = (x * exponential() + x * exponential() + x * exponential(), (y * exponential() + y * exponential() + y * exponential()) * 3)
     d = detect(h0, h1, 0.01)
     assert not d.exact and 0.01 < d.mean() < 0.2
     with pytest.raises(ValueError, match="trop faible"):

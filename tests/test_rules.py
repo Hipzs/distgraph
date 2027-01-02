@@ -49,9 +49,11 @@ def test_comparison_uses_the_difference():
 
 def test_rules_need_independence():
     x = uniform(0, 1)
-    assert not (x + x * uniform(0, 1)).law().exact
+    linked = x + x * uniform(0, 1)
+    assert linked.formula() is None and linked.mean() == pytest.approx(.75, abs=.001)
     y = exponential(1)
-    assert not ((y + exponential(2)) + y).law().exact
+    twice = (y + exponential(2)) + y
+    assert twice.formula() is None and twice.mean() == pytest.approx(4, abs=.002)
 
 
 def test_close_parameters_are_not_trusted():

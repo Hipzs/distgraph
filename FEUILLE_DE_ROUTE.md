@@ -53,6 +53,7 @@ Une action terminée passe dans « Déjà fait » et perd son numéro ; les autr
 ### Calculs et blocs
 
 - **Loi conditionnelle calculée** : la loi de X sachant la condition s'écrit elle-même, et X > Y ou X + Y > 2 se calculent sans simulation. La densité est écrite en entier. Sommes, produits et quotients de lois continues indépendantes aussi.
+- **Entrées liées, quelles que soient les lois** : quand deux entrées partagent un tirage (X et X + Z), le résultat est calculé case par case au lieu d'être simulé, jusqu'à trois tirages de départ. Étiquette « Calcul numérique », juste à environ 0,002 près.
 - **Loi conditionnelle à un seuil** : la condition se règle dans le bloc, et sa deuxième sortie la donne à d'autres blocs. Un avertissement signale une condition sans lien avec X.
 - **Formule libre** : un bloc où tu écris ta propre formule, par exemple `P*V/(R*T)`, au lieu d'enchaîner dix blocs.
 - **Brancher son propre calcul** : coller les résultats de son calcul, point par point, dans « Fonction donnée par points ». Un programme extérieur ne se branche pas.
@@ -66,6 +67,8 @@ Une action terminée passe dans « Déjà fait » et perd son numéro ; les autr
 
 ### Comprendre un résultat
 
+- **Les fonctions des formules** : Φ, φ, Γ, F₁, f_X… sont expliquées dans le panneau Résultat, avec la formule de chaque entrée.
+- **Blocs en amont** : choisir un bloc fait briller tous ceux dont il dépend.
 - **Le résultat en français** : une phrase sous les chiffres, « environ 2 fois sur 3, tu obtiens entre 126 et 174 ».
 - **Lire une barre d'un toucher** : toucher un dessin, sur le bloc ou dans le panneau, donne la probabilité de la valeur touchée.
 - **Calcul à l'envers** : tu donnes le résultat voulu (une probabilité, un quantile, une moyenne) et l'outil trouve les réglages qui y mènent.

@@ -387,6 +387,8 @@ def _scaled_law(line, law, solver):
 def describe(node, solver):
     """Lignes LaTeX ; la première est la principale. Suppose le calcul exact."""
     law = solver.law(node)
+    if node in solver.meshed:
+        return _meshed(node, solver)
     if node.op == "detect":
         h0, h1 = map(solver.law, node.inputs)
         pfa = num(node.params["pfa"])
@@ -457,6 +459,26 @@ def describe(node, solver):
         return [r"P(Y=y) = \sum_s P(S=s) \, P(Y=y \mid S=s)", r"S = \text{tirage partagé entre les entrées}"]
     laws = [solver.law(i) for i in node.inputs]
     return _operation(node, laws, law)
+
+
+def _meshed(node, solver):
+    """Entrées liées : somme des probabilités de tous les tirages de départ qui donnent y ou moins."""
+    sums, densities, steps, names = "", "", "", []
+    for k, s in enumerate(solver.meshed[node], 1):
+        names.append(f"s_{{{k}}}")
+        if isinstance(solver.law(s), Discrete):
+            sums += rf"\sum_{{s_{{{k}}}}} P(S_{{{k}}}=s_{{{k}}}) \, "
+        else:
+            densities += rf"f_{{{k}}}(s_{{{k}}}) \, "
+            steps += rf"ds_{{{k}}} \, "
+    drawn = r",\, ".join(names)
+    if node.op in ("gt", "ge", "eq"):
+        where, left = {"gt": "A > B", "ge": r"A \ge B", "eq": "A = B"}[node.op], None
+        left = f"P({where})"
+    else:
+        where, left = rf"g({drawn}) \le y", r"P(Y \le y)"
+    told = [rf"S_{{{k}}} \text{{ : {_plain(name)}}}" for k, s in enumerate(solver.meshed[node], 1) if (name := solver.names.get(s))]
+    return [rf"{left} = {sums}\int_{{{where}}} {densities}{steps[:-3]}", *([rf"Y = g({drawn}) \text{{ : le calcul de ce bloc}}"] if left != f"P({where})" else []), *told]
 
 
 def _versus_plane(kind, options, d, a, b, value):

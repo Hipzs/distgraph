@@ -1070,6 +1070,8 @@ class ExactSolver:
     def __init__(self):
         self.memo, self.failed, self.cases = {}, {}, 0
         self.names = {}         # nœud -> nom du bloc, pour l'écrire dans les formules
+        self.cells = False      # vrai pendant `last_chance`
+        self.meshed = {}        # nœud calculé par `mesh` -> tirages de départ parcourus
         self.pivots = {}        # (x, condition) -> variable commune par laquelle on est passé
         self.how = {}           # (x, condition) -> façon dont la loi conditionnelle a été trouvée, pour l'écrire
         self.forms = {}
@@ -1158,9 +1160,24 @@ class ExactSolver:
         try:
             return self._joined(node, env)
         except NotExact:
-            if env or (found := self._mesh(node)) is None:
+            if env or not self.cells or (found := self._mesh(node)) is None:
                 raise
             return found
+
+    def last_chance(self, node):
+        """Loi d'un nœud sans formule exacte, avec le droit de découper en cases. Une probabilité trop petite pour cela est refusée."""
+        from .mesh import SMALL
+        self.cells, self.failed = True, {}
+        try:
+            law = self.law(node)
+            rare = [node.params["p"]] if node.op == "threshold" else [node.params["pfa"], law.mean] if node.op == "detect" else [law.mean] if _is_event(node) else []
+            if self.numeric(node) and any(min(p, 1 - p) < SMALL for p in rare):
+                self.memo.pop((node, frozenset()), None)
+                self.meshed.pop(node, None)
+                raise NotExact
+            return law
+        finally:
+            self.cells = False
 
     def _joined(self, node, env):
         """Combine les entrées ; si elles partagent un tirage, cas par cas selon sa valeur."""
@@ -1567,13 +1584,16 @@ class ExactSolver:
         from . import mesh
         if node.dim or node.is_complex or len(node.inputs) < 2:
             return None
+        mine = [self._draws(i) for i in node.inputs]
+        if not any(a & b for k, a in enumerate(mine) for b in mine[:k]):
+            return None          # entrées indépendantes : ce n'est pas le lien qui bloque
         if node.op in ("gt", "ge", "eq"):          # A > B : le signe de A − B
-            gap = self.law(node.inputs[0] - node.inputs[1])
+            apart = node.inputs[0] - node.inputs[1]
+            gap = self.law(apart)
+            if apart in self.meshed:
+                self.meshed[node] = self.meshed[apart]
             p = 0.0 if node.op == "eq" else float(gap.sf(0))
             return Discrete([1, 0], [p, 1 - p]) if isinstance(gap, Continuous) else None
-        everything = self._draws(node)
-        if everything is None or not any(a & b for k, a in enumerate(map(self._draws, node.inputs)) for b in list(map(self._draws, node.inputs))[:k]):
-            return None
         axes, todo = {}, list(node.inputs)
         while todo:
             n = todo.pop()
@@ -1595,7 +1615,7 @@ class ExactSolver:
         for n in axes:
             kept.setdefault(frozenset(self._draws(n)), []).append(n)
         groups = list(kept.values())
-        if any(len(g) > 1 and any(n.op != "component" for n in g) for g in groups) or any(a & b for k, a in enumerate(kept) for b in list(kept)[:k]):
+        if any(len(g) > 1 and (any(n.op != "component" for n in g) or len({n.params["i"] for n in g}) > 1) for g in groups) or any(a & b for k, a in enumerate(kept) for b in list(kept)[:k]):
             return None
         fixed = {n: self.law(n).values[0] for n in _reaches(node, set(axes))[1] if n.op in NUMBERS}
 
@@ -1603,13 +1623,24 @@ class ExactSolver:
             sampler = Sampler(len(values[0]), None)
             sampler.cache |= {n: v for g, v in zip(groups, values) for n in g} | fixed
             return sampler.sample(node)
-        out = mesh.solve([axes[g[0]] for g in groups], run)
-        if out is not None:
-            out.mesh = [g[0] for g in groups]
+        if (out := mesh.solve([axes[g[0]] for g in groups], run)) is not None:
+            self.meshed[node] = [g[0] for g in groups]
         return out
 
+    def numeric(self, node):
+        """Le résultat passe-t-il par un découpage en cases, ici ou en amont ?"""
+        todo, seen = [node], set()
+        while todo:
+            n = todo.pop()
+            if n in self.meshed:
+                return True
+            if n not in seen:
+                seen.add(n)
+                todo.extend(n.inputs)
+        return False
+
     def _draws(self, node, stop=None):
-        """Tirages de départ de node, sans passer par `stop` ; chaque élément d'un vecteur de tirages indépendants compte à part. None : hors de portée."""
+        """Tirages de départ de node, sans passer par `stop` ; chaque élément d'un vecteur de tirages indépendants compte à part."""
         out, todo, seen = set(), [node], set()
         while todo:
             n = todo.pop()
@@ -2576,6 +2607,14 @@ def evaluate(nodes, n_samples=DEFAULT_SAMPLES, seed=0, solver=None, each=None):
             simulated.append(node)
         except ValueError as e:
             out[node] = e
+    for node in list(simulated):
+        solver.cases = 0
+        try:
+            out[node] = solver.last_chance(node)
+            simulated.remove(node)
+            each(nodes.index(node), out[node])
+        except (NotExact, ValueError):
+            pass
     if simulated:
         n_samples = min(n_samples, max(2_000, MAX_STORED // _stored(simulated)))
     samplers = {}

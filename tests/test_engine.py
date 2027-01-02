@@ -98,9 +98,10 @@ def test_continuous_matches_simulation(make):
 
 def test_simulation_fallback():
     x = from_scipy(stats.expon())
-    r = x + maximum(x, 1)
-    assert not r.exact
-    assert r.mean() == pytest.approx(2 + np.exp(-1), abs=0.02)
+    r = x + maximum(x, 1)          # entrées liées : découpage en cases
+    assert r.exact and r.mean() == pytest.approx(2 + np.exp(-1), abs=0.002)
+    r = sum((x * normal(1, 1) for _ in range(3)), x)          # quatre tirages de départ : simulé
+    assert not r.exact and r.mean() == pytest.approx(4, abs=0.05)
 
 
 def test_mixed_law_separates_point_masses():

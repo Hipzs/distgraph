@@ -326,7 +326,9 @@ class Graph:
                 form = self.solver.learnable(self._built[i])
                 if form:
                     out[i]["learn"] = {"key": form[0], "values": form[1]}
-                if literal and law.exact:
+                if law.exact and self.solver.numeric(self._built[i]):
+                    out[i]["numeric"] = True
+                if literal and law.exact and self._built[i] not in self.solver.meshed:
                     out[i]["literal"] = describe_literal(self._built[i], literal, flipped)
                     if out[i]["literal"] and self.nodes[i]["type"] == "compare" and self.nodes[i].get("params", {}).get("op") in ("in", "out"):
                         lines = out[i]["literal"]["lines"]
@@ -336,6 +338,7 @@ class Graph:
                     out[i]["expected"] = line
                 if literal and out[i]["nature"] != "point" and (lines := expected.spread(self._built[i], law, out[i])):
                     out[i]["spread"] = lines
+                out[i]["glossary"] = self._glossary(i, out[i], literal, flipped) if law.exact else []
                 if self._built[i].op == "convert" and not self._built[i].dim:
                     out[i]["adc"] = adc.report(self.laws[self.wires[i][0][0]], **self._built[i].params)
                 if self.nodes[i]["type"] == "given":
@@ -364,6 +367,17 @@ class Graph:
         for p, i in self.ports.items():
             out[p] = {"error": str(self.laws[p])} if isinstance(self.laws[p], ValueError) else out[i]
         return {i: r for i, r in out.items() if i in self.top or i in self.ports} | {i: self._profile(*p, nature, options) for i, p in self.profiled.items()}
+
+    def _glossary(self, i, seen, literal, flipped):
+        """Le sens des fonctions citées dans les formules du bloc."""
+        from .glossary import glossary
+        written, spread = seen.get("literal") or {}, seen.get("spread") or {}
+        lines = [*seen["formula"], seen["expectation"], *written.get("lines", []), written.get("expectation", "")]
+        lines += [t for s in seen.get("method", []) for t in s["lines"]]
+        for part in [seen.get("expected"), *(spread.get(k) for k in ("std", "var", "median")), *(spread.get("quantiles") or [])]:
+            if part and part.get("tex"):
+                lines += [part["tex"], *(part.get("notes") or ([part["note"]] if part.get("note") else []))]
+        return glossary(self._built[i], self.solver, [t for t in lines if t], literal, self.variables, flipped)
 
     def _report(self, i, law):
         """Explications d'un bloc : tableaux, courbes et phrases, prêts à afficher."""

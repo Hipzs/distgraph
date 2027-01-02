@@ -634,7 +634,7 @@ def lines(l):
         mu, v = p
         d = sp.Symbol("x", real=True) - mu
         return [rf"X \sim \mathcal{{N}}\left({tex(mu)},\, {tex(v)}\right)",
-                rf"f(x) = \frac{{1}}{{{tex(sp.sqrt(2 * sp.pi * v))}}} e^{{-\frac{{\left({tex(d)}\right)^{{2}}}}{{{tex(2 * v)}}}}}"]
+                rf"f(x) = \frac{{1}}{{{tex(sp.sqrt(2 * sp.pi * v))}}} e^{{-\frac{{{'x' if mu == 0 else rf'{chr(92)}left({tex(d)}{chr(92)}right)'}^{{2}}}}{{{tex(2 * v)}}}}}"]
     if kind == "cn":
         mu, v = p
         z = "|z|^{2}" if mu == 0 else rf"|z-\left({tex(mu)}\right)|^{{2}}"

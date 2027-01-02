@@ -101,6 +101,7 @@ export const TERMS = {
   continuous: { name: "Continu", say: "Toutes les valeurs d'un intervalle sont possibles, comme une taille ou une durée. On dessine une courbe, et le port du bloc est rond.", pic: area(0, 7) + line(curve(f)), match: ["continu"] },
   correlation: { name: "Corrélation", say: "De −1 à 1 : est-ce que deux quantités montent ensemble (vers 1), s'opposent (vers −1), ou ne suivent aucune droite (0) ? Elle ne dit pas que l'une cause l'autre.", pic: cloud, match: ["Corrélation", "Corrélation entre éléments", "Corrélation entre éléments (module)"] },
   exact: { name: "Analytique", say: "Le résultat vient d'une formule, sans tirage au hasard : il est le même à chaque fois.", pic: line(curve(bell(3.5, 1.1))), match: ["Analytique"] },
+  numeric: { name: "Calcul numérique", say: "Pas de tirage au hasard, mais pas de formule courte non plus : on découpe les valeurs possibles en petites cases et on additionne leurs probabilités. Le résultat est le même à chaque fois, juste à environ 0,002 près.", pic: sticks([.1, .34, .78, 1, .7, .4, .08]) + line(curve(bell(3.5, 1.1)), "two"), match: ["Calcul numérique"] },
   montecarlo: { name: "Monte Carlo", say: "Le résultat est estimé en tirant un très grand nombre de valeurs au hasard. Il est donc approché : plus il y a de tirages, plus il est précis.", pic: sticks([.1, .34, .78, 1, .7, .4, .08]) + line(curve(bell(3.1, 1.25, .36)), "two"), match: ["Monte Carlo"] },
   clipping: { name: "Saturation", say: "Quand un signal dépasse ce que l'appareil sait mesurer, il reste bloqué à la valeur limite. C'est la part des valeurs concernées.", pic: line(curve(x => .2 + .3 * Math.sin(1.8 * x)), "dash") + line(curve(x => .2 + Math.max(-.16, Math.min(.16, .3 * Math.sin(1.8 * x))))), match: ["Saturé"] },
   quantization: { name: "Quantification et rapport signal / erreur", say: "Un appareil numérique arrondit chaque valeur au niveau le plus proche. Le rapport compare la puissance du signal à celle de cette erreur : chaque bit de plus gagne environ 6 dB.", pic: line(curve(x => .2 + .17 * Math.sin(1.1 * x)), "dash") + line(curve(x => .2 + .085 * Math.max(-1.5, Math.min(1.5, Math.floor(2 * Math.sin(1.1 * x)) + .5)))), match: ["Erreur efficace", "Signal / erreur"] },
@@ -117,6 +118,6 @@ export const CHAPTERS = {
   "Dépendance et corrélation": ["correlation"],
   "Tests et décision": ["threshold", "pfa", "pd", "roc"],
   "Signal et transmission": ["clipping", "quantization"],
-  "Calcul et simulation": ["exact", "montecarlo"],
+  "Calcul et simulation": ["exact", "numeric", "montecarlo"],
 };
 export const BY_WORD = Object.fromEntries(Object.entries(TERMS).flatMap(([id, t]) => t.match.map(w => [w, id])));
